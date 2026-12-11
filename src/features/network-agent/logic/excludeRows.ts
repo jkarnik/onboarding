@@ -1,6 +1,6 @@
 import type { NetworkAgentState } from '../types'
 import { deviceCluster } from './clusters'
-import { answeredTo, answeredToLabel, listFor } from './deviceCredentials'
+import { answeredToLabel, listFor } from './deviceCredentials'
 import { answersPing } from './deviceStatus'
 import { foundDevices, pingRespondersFound } from './discovery'
 import { exclusionOf, ruleText, type DeviceExclusion } from './exclusions'
@@ -9,6 +9,7 @@ import { oncePerState } from './memo'
 import type { PingResponder } from './pingResponders'
 import { profilePolling } from './polling'
 import { profileIdOf } from './profiles'
+import { answeredToNow } from './secretAccess'
 import type { AlsoBy } from './sharedDevices'
 
 // Step 4's table of devices: a row for each device discovery has found, in the order it found them,
@@ -137,11 +138,12 @@ function statusOf(
   return { ...how, alsoBy: null }
 }
 
-// The credential a device answered to, as the row says it: "SNMPv3 user nr-poller". The credential
-// that `answeredTo` names is found in the list the device is tried with (`listFor`), so a cluster
-// with its own list is read as its own.
+// The credential a device answers to now, as the row says it: "SNMPv3 user nr-poller". The credential
+// that `answeredToNow` names is found in the list the device is tried with (`listFor`), so a cluster
+// with its own list is read as its own. A device whose machine can't read the secret has moved on to the
+// next credential it accepts, or to none (answeredToNow).
 function answeredToOf(s: NetworkAgentState, device: Readonly<Device>): string | null {
-  const answered = answeredTo(device, s)
+  const answered = answeredToNow(device, s)
   if (answered === null) return null
   const credential = listFor(device, s).all.find((c) => c.id === answered.credentialId)
   return credential === undefined ? null : answeredToLabel(answered, credential)

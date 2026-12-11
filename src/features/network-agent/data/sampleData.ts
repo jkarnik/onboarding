@@ -1,5 +1,7 @@
 import type { SnmpCredential } from '../logic/credentials'
-import type { DataRegion, ExclusionRule, ImageRegistry, Machine, PollingState } from '../types'
+import type {
+  DataRegion, ExclusionRule, ImageRegistry, Machine, PollingState, SecretManagerSettings,
+} from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
 
@@ -41,12 +43,14 @@ export const TOKEN_EXPIRY = '24 hours'
 // as typed: blank adds nothing. `clusters` are the ids of the clusters a machine is set up for, the
 // machine's NR_CLUSTERS, none for a machine of the setup. `registry` and `version` are what the image
 // is built from: a company's registry pins the version, and New Relic's registry (or none given) names
-// its `latest`.
+// its `latest`. `secrets` are the setup's secret manager, given while a credential in force is kept in
+// one (commandSecrets in logic/secretManagers.ts), and add that cloud's access settings.
 export interface InstallCommandOptions {
   proxy?: string
   registry?: ImageRegistry
   version?: string
   clusters?: readonly string[]
+  secrets?: SecretManagerSettings
 }
 
 // A company registry's address as the command names it: trimmed, and without a closing slash. Whatever
@@ -68,10 +72,39 @@ function agentImage({ registry, version }: InstallCommandOptions): string {
   return `${address === '' ? 'newrelic' : address}/network-agent:${version ?? 'latest'}`
 }
 
+// The access settings a secret manager adds to the command, one line each, as New Relic's docs write them:
+// placeholders for the customer to fill in on the machine, in `$YOUR_…` form. Only Azure's vault name and
+// GCP's project ID are known, from step 2 (trimmed), and stand in their place until they are typed. GCP's
+// key file is mounted at an absolute path, so the container finds it wherever the command is run from.
+function secretLines({ kind, vaultName, projectId }: SecretManagerSettings): string[] {
+  if (kind === 'aws') {
+    return [
+      '  -e AWS_ACCESS_KEY_ID=$YOUR_AWS_ACCESS_KEY_ID \\',
+      '  -e AWS_SECRET_ACCESS_KEY=$YOUR_AWS_SECRET_ACCESS_KEY \\',
+      '  -e AWS_REGION=$YOUR_AWS_REGION \\',
+    ]
+  }
+  if (kind === 'azure') {
+    return [
+      `  -e KT_AZURE_KEY_VAULT_NAME=${vaultName.trim() || '$YOUR_KEY_VAULT_NAME'} \\`,
+      '  -e AZURE_CLIENT_ID=$YOUR_CLIENT_ID \\',
+      '  -e AZURE_CLIENT_SECRET=$YOUR_CLIENT_SECRET \\',
+      '  -e AZURE_TENANT_ID=$YOUR_TENANT_ID \\',
+      '  -e AZURE_SUBSCRIPTION_ID=$YOUR_SUBSCRIPTION_ID \\',
+    ]
+  }
+  return [
+    '  -v $YOUR_LOCAL_SERVICE_ACCOUNT_KEY_FILE_PATH:/gcp_snmp_sa_key.json \\',
+    '  -e GOOGLE_APPLICATION_CREDENTIALS=/gcp_snmp_sa_key.json \\',
+    `  -e GOOGLE_CLOUD_PROJECT=${projectId.trim() || '$YOUR_PROJECT_ID'} \\`,
+  ]
+}
+
 // The command that installs the agent on a machine. Its lines are the docker run line and the socket,
-// then the proxy and the clusters when there are any, then the join token, and last the image on a line of
-// its own: a company registry's address makes the image a long line, and with the token in front of it the
-// command box cut the pinned version off. Every line but the last ends in a backslash.
+// then the proxy and the clusters when there are any, then the secret manager's access settings when a
+// credential is kept in one, then the join token, and last the image on a line of its own: a company
+// registry's address makes the image a long line, and with the token in front of it the command box cut
+// the pinned version off. Every line but the last ends in a backslash.
 export function installCommand(token: string, options: InstallCommandOptions = {}): string {
   const proxy = options.proxy?.trim() ?? ''
   const clusters = options.clusters ?? []
@@ -80,6 +113,7 @@ export function installCommand(token: string, options: InstallCommandOptions = {
     '  -v /var/run/docker.sock:/var/run/docker.sock \\',
     ...(proxy === '' ? [] : [`  -e HTTPS_PROXY=${proxy} \\`]),
     ...(clusters.length === 0 ? [] : [`  -e NR_CLUSTERS=${clusters.join(',')} \\`]),
+    ...(options.secrets === undefined ? [] : secretLines(options.secrets)),
     `  -e NR_JOIN_TOKEN=${token} \\`,
     `  ${agentImage(options)}`,
   ].join('\n')
@@ -108,6 +142,12 @@ export const SAMPLE_CREDENTIALS: SnmpCredential[] = [
     privPassphrase: 'Acme-priv-2026',
   },
 ]
+
+// The sample's secret manager entry, which a credential kept in a secret manager stands for in the mock:
+// AWS Secrets Manager, the secret named here, holding the SNMPv3 user `nr-poller`. New Relic keeps only
+// the name, so in the mock every secret holds this user, whatever its name or cloud
+// (credentialMatch in logic/deviceCredentials.ts, which names the same user).
+export const SAMPLE_SECRET = { kind: 'aws', name: 'snmp/acme-retail-v3', user: 'nr-poller' } as const
 
 // The IP exclusion the presenter's sample sets along with step 2: 10.10.30.0/24, a lab of 64 of
 // the 10,214 devices discovery finds. It is a `range` rule in the review slice, as every IP

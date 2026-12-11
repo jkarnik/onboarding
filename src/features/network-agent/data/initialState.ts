@@ -52,8 +52,10 @@ export function initialState(): NetworkAgentState {
       // No cluster yet, and the first one will be number 1.
       clusters: [],
       nextClusterSeq: 1,
-      // The devices have not been said to send traps.
+      // The devices have not been said to send traps. Credentials are kept in AWS's secret manager,
+      // with no vault name or project ID, until another is picked.
       traps: false,
+      secretManager: { kind: 'aws', vaultName: '', projectId: '' },
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     // No rule takes any device out. The first rule is `rule-1`. The customer has excluded no device
@@ -107,8 +109,9 @@ export function initialState(): NetworkAgentState {
     // No change has been saved yet, so the setup history has no versions.
     history: { versions: [] },
     // No machine holds a role yet, none is joining, the Demo's flow volume is not raised, no cluster
-    // has been grown, put in another network or removed, and with monitoring not started no container has
-    // either.
+    // has been grown, put in another network or removed, and with monitoring not started no container
+    // has either. No machine has run a command made with other settings, so none has to run it again,
+    // and none is cut off from its secret.
     fleet: {
       roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
       joining: 0,
@@ -116,6 +119,8 @@ export function initialState(): NetworkAgentState {
       containers: {},
       grownClusters: [],
       otherNetwork: [],
+      commandRerun: {},
+      secretUnreadable: [],
       removedClusters: {},
       heldKinds: {},
     },

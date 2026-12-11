@@ -1,6 +1,6 @@
 import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
-import { credentialsInForce, deviceCluster, savedSnapshot } from './clusters'
-import { credentialLabel, credentialProblem, type SnmpCredential } from './credentials'
+import { clustersInForce, credentialsInForce, deviceCluster, savedSnapshot } from './clusters'
+import { credentialLabel, credentialProblem, inSecretManager, type SnmpCredential } from './credentials'
 import type { Device } from './inventory'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
@@ -15,7 +15,9 @@ import type { TargetEntry } from './targets'
 // firewalls and switches accept nr-poller, and everything else at the head office, the lab and every
 // store accept the community acme-ro-7Rq2; stores also accept stores-ro-4Lp9. A device at any other
 // address is taken as the lab's. A v2c credential matches by its community string, a v3 one by its
-// user name, so a credential the sample has not met accepts nothing anywhere.
+// user name, so a credential the sample has not met accepts nothing anywhere. A credential kept in a
+// secret manager has no user name here, since New Relic keeps only the secret's name: whatever its name,
+// the mock's secret holds the user nr-poller (SAMPLE_SECRET in sampleData.ts), so it matches that one.
 const DATA_CENTERS = parseTargets('10.10.0.0/20\n10.10.16.0/21').entries
 const HEAD_OFFICE = parseTargets('10.10.24.0/22').entries
 const STORES = parseTargets('10.64.0.0/16').entries
@@ -40,6 +42,7 @@ export function credentialMatch(c: SnmpCredential): string {
     if (c.community === ACME_COMMUNITY) return ACME_MATCH
     return c.community === STORES_COMMUNITY ? STORES_MATCH : NO_MATCH
   }
+  if (inSecretManager(c)) return NR_USER
   return c.user === NR_USER || c.user === DC_USER ? c.user : NO_MATCH
 }
 
@@ -132,8 +135,18 @@ export interface AnsweredTo {
 // answers the first allowed credential other than the one it answered before (none, when it had none
 // to leave or there is no other), and one that is 'none' answers nothing.
 export function answeredTo(device: Device, s: NetworkAgentState): AnsweredTo | null {
+  return answeredToWithout(device, s, () => false)
+}
+
+// answeredTo with the credentials `skip` names left out of what the device is tried with, as when the
+// machine that polls it can't read the secret a credential is kept in (answeredToNow, secretAccess.ts).
+// A credential skipped is still counted in `position`, which is its place as step 2 shows the list, and
+// a device whose only accepted credential is skipped has no usual one to leave, so it answers nothing.
+export function answeredToWithout(
+  device: Device, s: NetworkAgentState, skip: (c: SnmpCredential) => boolean,
+): AnsweredTo | null {
   const { all, shown, cluster } = listFor(device, s)
-  const allowed = all.filter((c) => credentialProblem(c) === null)
+  const allowed = all.filter((c) => credentialProblem(c) === null && !skip(c))
   const usual = allowed.find((c) => acceptsInForce(device, c, cluster, s))
   const change: 'switched' | 'none' | undefined = s.devices.credentialChanged[device.id]
   if (change === 'none' || usual === undefined) return null
@@ -143,12 +156,14 @@ export function answeredTo(device: Device, s: NetworkAgentState): AnsweredTo | n
   return { credentialId: answered.id, position, cluster }
 }
 
-// What a device's credential is called on screen: "SNMPv3 user nr-poller", or "SNMPv2c community 2"
-// for a community, by its place in the list, so a community string is never shown. A cluster's own
-// list adds the cluster's name before it: "Stores · SNMPv2c community 1". `c` is the credential
-// `a.credentialId` names.
+// What a device's credential is called on screen: "SNMPv3 user nr-poller", "SNMPv3 secret snmp/acme-retail-v3"
+// for one kept in a secret manager (New Relic knows the secret, not the user), or "SNMPv2c community 2" for
+// a community, by its place in the list, so a community string is never shown. A cluster's own list adds
+// the cluster's name before it: "Stores · SNMPv2c community 1". `c` is the credential `a.credentialId` names.
 export function answeredToLabel(a: AnsweredTo, c: SnmpCredential): string {
-  const what = `${credentialLabel(c)} ${c.version === 'v3' ? c.user : a.position}`
+  const what = inSecretManager(c)
+    ? `SNMPv3 secret ${c.secretName.trim()}`
+    : `${credentialLabel(c)} ${c.version === 'v3' ? c.user : a.position}`
   return a.cluster === null ? what : `${a.cluster.name} · ${what}`
 }
 
@@ -156,8 +171,9 @@ export function answeredToLabel(a: AnsweredTo, c: SnmpCredential): string {
 // credential is in and the sample's credential it matches (`${owner}|${match}`), and not its id, so a
 // credential moved in the list is the same answer, and so is the same credential put back under a new
 // id after it was removed, while one edited in place to another match is not; `owner` is the cluster
-// whose own list it is from, null for the setup's; `kind` is "SNMPv2c community 2" or "SNMPv3 user nr-poller", the place
-// counted in that list so a community string is never shown, and `label` has the cluster's name
+// whose own list it is from, null for the setup's; `kind` is "SNMPv2c community 2", "SNMPv3 user
+// nr-poller" or, for a credential kept in a secret manager, "SNMPv3 secret snmp/acme-retail-v3", the
+// place counted in that list so a community string is never shown, and `label` has the cluster's name
 // before it when the list is a cluster's ("Stores · SNMPv2c community 1").
 export interface Answer {
   identity: string
@@ -168,10 +184,9 @@ export interface Answer {
 }
 
 function answerOf(
-  match: string, version: SnmpCredential['version'], what: string | number,
+  match: string, version: SnmpCredential['version'], kind: string,
   owner: { id: string; name: string } | null,
 ): Answer {
-  const kind = `${credentialLabel({ version })} ${what}`
   return {
     identity: `${owner?.id ?? ''}|${match}`, owner: owner?.id ?? null, version, kind,
     label: owner === null ? kind : `${owner.name} · ${kind}`,
@@ -186,8 +201,11 @@ export function answerNow(device: Device, s: NetworkAgentState): Answer | null {
     : listFor(device, s).all.find((c) => c.id === answered.credentialId)
   if (answered === null || credential === undefined) return null
   const { cluster } = answered
-  const what = credential.version === 'v3' ? credential.user : answered.position
-  return answerOf(matchInForce(credential, cluster, s), credential.version, what, cluster)
+  // A credential kept in a secret manager is named by its secret (answeredToLabel), not by a user.
+  return answerOf(
+    matchInForce(credential, cluster, s), credential.version,
+    answeredToLabel({ ...answered, cluster: null }, credential), cluster,
+  )
 }
 
 // The clusters of the baseline of go live with their ranges read, once for each baseline.
@@ -210,11 +228,19 @@ function clusterName(id: string, s: NetworkAgentState): string {
   return s.monitor.clusters.find((c) => c.id === id)?.name ?? s.fleet.removedClusters[id]?.name ?? id
 }
 
+// The credential step 2 still lists for a key of the baseline's matches: the setup's, or the own list of
+// the cluster that owns it. Undefined once it, or its cluster, is gone.
+function listedCredential(s: NetworkAgentState, owner: string | null, id: string): SnmpCredential | undefined {
+  if (owner === null) return credentialsInForce(s).find((c) => c.id === id)
+  return clustersInForce(s).find((c) => c.id === owner)?.ownCredentials.find((c) => c.id === id)
+}
+
 // What the device answered to when monitoring started: the first credential of the list the baseline
 // (`golive.baseline`) tried it with, its cluster's own list or the setup's, that it accepts by the
 // matches the baseline kept, as discovery found its devices (answersToCredential in discovery.ts).
 // The credential may be gone from step 2 since, so it is named from its match, a community by its
-// place in the baseline's list and a user by its name. Null when the device accepted none, and for a
+// place in the baseline's list and a user by its name, unless step 2 still lists it kept in a secret
+// manager, which names it by its secret as answeredToLabel does. Null when the device accepted none, and for a
 // baseline that kept no matches or none at all (a save made before they were kept).
 export function answerAtBaseline(device: Device, s: NetworkAgentState): Answer | null {
   const { baseline } = s.golive
@@ -227,7 +253,10 @@ export function answerAtBaseline(device: Device, s: NetworkAgentState): Answer |
   if (i < 0) return null
   const match = matches[matchKey(cluster?.id ?? null, list[i])]
   const owner = cluster === null ? null : { id: cluster.id, name: clusterName(cluster.id, s) }
+  const listed = listedCredential(s, cluster?.id ?? null, list[i])
+  const v3 = listed !== undefined && inSecretManager(listed)
+    ? `SNMPv3 secret ${listed.secretName.trim()}` : `${credentialLabel({ version: 'v3' })} ${match}`
   return match === NR_USER || match === DC_USER
-    ? answerOf(match, 'v3', match, owner)
-    : answerOf(match, 'v2c', i + 1, owner)
+    ? answerOf(match, 'v3', v3, owner)
+    : answerOf(match, 'v2c', `${credentialLabel({ version: 'v2c' })} ${i + 1}`, owner)
 }

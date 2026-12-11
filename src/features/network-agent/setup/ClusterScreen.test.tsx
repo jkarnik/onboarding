@@ -132,6 +132,37 @@ test("a new cluster's own credentials take its id once it is saved", async () =>
   ])
 })
 
+test("a cluster's secret shares the setup's one manager: the line counts the setup's secret, and Cancel keeps a change of manager", async () => {
+  // The sample filled in an advanced setup keeps its SNMPv3 user (cred-2) in AWS Secrets Manager.
+  updateState((s) => filledSample({ ...startSetup(s), mode: 'advanced' as const }))
+  expect(getState().monitor.credentials.map((c) => 'secretName' in c)).toEqual([false, true])
+  const onClose = open()
+  const before = getState().monitor.credentials
+  const group = screen.getByRole('group', { name: 'SNMP credentials for this cluster' })
+  await userEvent.click(within(group).getByRole('button', { name: 'Its own' }))
+  await userEvent.click(screen.getByRole('button', { name: '+ Add SNMPv3 user' }))
+  const choice = screen.getByRole('radiogroup', { name: 'Where SNMPv3 user 1 is kept' })
+  const line = 'A setup uses one secret manager, so this applies to every credential kept in one.'
+  expect(screen.queryByText(line)).not.toBeInTheDocument()
+  await userEvent.click(within(choice).getByRole('radio', { name: 'In your secret manager' }))
+  // One secret in the draft and one in the setup's list: the line shows, though they are two lists.
+  expect(screen.getByLabelText('Secret manager')).toHaveValue('aws')
+  expect(screen.getByText(line)).toBeInTheDocument()
+
+  // The manager is the setup's, so a pick is saved at once, with the cluster still a draft.
+  await userEvent.selectOptions(screen.getByLabelText('Secret manager'), 'Azure Key Vault')
+  expect(getState().monitor.secretManager.kind).toBe('azure')
+  await userEvent.type(box('Key vault name'), 'acme-netops')
+  expect(getState().monitor.secretManager.vaultName).toBe('acme-netops')
+  expect(getState().monitor.clusters).toEqual([])
+
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(onClose).toHaveBeenCalledTimes(1)
+  expect(getState().monitor.clusters).toEqual([])
+  expect(getState().monitor.credentials).toBe(before)
+  expect(getState().monitor.secretManager).toEqual({ kind: 'azure', vaultName: 'acme-netops', projectId: '' })
+})
+
 // With notes on, inside the layout that numbers the pins, as StepMonitor's note tests render a screen. The
 // layout counts a width it can't measure as wide, so the cards are listed in its rail, by their labels.
 const openNoted = () => render(

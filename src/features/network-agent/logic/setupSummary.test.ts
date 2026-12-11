@@ -14,12 +14,13 @@ import { failMachine } from './failover'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
 import { joinMachine } from './joining'
 import {
-  removeCredential, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
-  setTargetsText,
+  addCredential, removeCredential, replaceCredential, setFlow, setFlowRate, setNeverScanText, setSyslog,
+  setSyslogRate, setTargetsText,
 } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { REPLACE_WAIT_TICKS, startReplacement } from './recovery'
+import { setSecretManagerKind, setSecretProjectId, setSecretVaultName } from './secretManagers'
 import { discoveryLine, runDiscoveryNow, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
@@ -29,7 +30,8 @@ import { advance } from './simulation'
 import { provisionHeader } from './sizing'
 import {
   connectInRegion, customizedOf, dcJoined, discovered, filledSample, fleetOf, idsOf, liveOver, nameOf,
-  pollEvery, running, savedAs, settle, testCluster, withCluster, withClustersLive, withoutRules,
+  pollEvery, running, savedAs, secretLive, settle, testCluster, withCluster, withClustersLive,
+  withoutRules,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -316,6 +318,70 @@ test('the credentials line counts the credentials saved, a new one once it is', 
   const third = { id: 'cred-3', version: 'v2c' as const, community: 'acme-ro-9Kx4' }
   const s = saved({ credentials: [...SAMPLE_CREDENTIALS, third] })
   expect(monitorLine(s, CREDENTIALS)).toBe('3 credentials')
+})
+
+// A credential kept in a secret manager has a line of its own right after the credentials line, while one
+// is in force (commandSecrets): the manager as the customer reads it, then the secrets' names, which are
+// all New Relic holds of them. It follows step 2 as it stands, as the commands do, and a simple setup has
+// no such line, since its credentials are all kept in New Relic. The advanced fill keeps cred-2 in AWS.
+const SECRET_LINE = 'Secret manager: AWS Secrets Manager · snmp/acme-retail-v3'
+let kept: NetworkAgentState | null = null
+function secretAcme(): NetworkAgentState {
+  kept ??= secretLive()
+  return kept
+}
+const lineAfterCredentials = (s: NetworkAgentState): string => {
+  const { lines } = section(s, 'monitor')
+  return lines[lines.indexOf(monitorLine(s, CREDENTIALS)) + 1]
+}
+const hasSecretLine = (s: NetworkAgentState): boolean =>
+  section(s, 'monitor').lines.some((line) => line.startsWith('Secret manager:'))
+
+test('a credential kept in a secret manager has a line after the credentials, a simple setup none', () => {
+  const s = secretAcme()
+  expect(monitorLine(s, CREDENTIALS)).toBe('2 credentials')
+  expect(lineAfterCredentials(s)).toBe(SECRET_LINE)
+  expect(section(s, 'monitor').lines).toHaveLength(section(acme(), 'monitor').lines.length + 1)
+  expect(hasSecretLine(acme())).toBe(false)
+  expect(lineAfterCredentials(acme())).toBe(FLOW_LINE)
+})
+
+test.each([
+  ['Azure', (s: NetworkAgentState) => setSecretVaultName(setSecretManagerKind(s, 'azure'), 'acme-netops'),
+    'Secret manager: Azure Key Vault acme-netops · snmp/acme-retail-v3'],
+  ['GCP', (s: NetworkAgentState) => setSecretProjectId(setSecretManagerKind(s, 'gcp'), 'acme-net-prod'),
+    'Secret manager: GCP Secret Manager, project acme-net-prod · snmp/acme-retail-v3'],
+  ['Azure with no vault name yet', (s: NetworkAgentState) => setSecretManagerKind(s, 'azure'),
+    'Secret manager: Azure Key Vault · snmp/acme-retail-v3'],
+])('the secret manager line names %s the way its commands do', (_name, change, line) => {
+  expect(lineAfterCredentials(change(secretAcme()))).toBe(line)
+})
+
+test('several secrets are named together in the order of the list, and a secret with no name yet is left out', () => {
+  const third = replaceCredential(addCredential(secretAcme(), 'v3'), {
+    id: 'cred-3', version: 'v3', secretName: ' snmp/acme-core-v3 ',
+  })
+  expect(lineAfterCredentials(applyLiveMonitor(third)))
+    .toBe('Secret manager: AWS Secrets Manager · snmp/acme-retail-v3, snmp/acme-core-v3')
+  const nameless = replaceCredential(secretAcme(), { id: 'cred-2', version: 'v3', secretName: '  ' })
+  expect(lineAfterCredentials(nameless)).toBe('Secret manager: AWS Secrets Manager')
+})
+
+test('the secret manager line goes once nothing in force is kept in one', () => {
+  const back = replaceCredential(secretAcme(), {
+    id: 'cred-2', version: 'v3', user: 'nr-poller', authProtocol: 'SHA',
+    authPassphrase: 'Acme-auth-2026', privProtocol: 'AES', privPassphrase: 'Acme-priv-2026',
+  })
+  expect(hasSecretLine(back)).toBe(false)
+})
+
+// A credential held only by step 2 isn't in force (commandSecrets), so the line, which says the answers in
+// effect as the others do, doesn't name it before step 2 is saved.
+test('a secret added in step 2 and not saved is not in the line', () => {
+  const added = replaceCredential(addCredential(secretAcme(), 'v3'), {
+    id: 'cred-3', version: 'v3', secretName: 'snmp/acme-core-v3',
+  })
+  expect(lineAfterCredentials(added)).toBe(SECRET_LINE)
 })
 
 // A credential with nothing in it is not tried (a discovery takes the complete ones), so it is not

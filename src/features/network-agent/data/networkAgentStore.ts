@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { createPersistedStore, usePersistedStore } from '../../../lib/persistedStore'
 import { recordVersions } from '../logic/history'
+import { settleSecretAccess } from '../logic/secretAccess'
 import { pickedSetup, setupView, withSetup } from '../logic/setups'
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
 import { initialAccount, initialState } from './initialState'
@@ -60,7 +61,10 @@ function viewOf(a: NetworkAgentAccount, setup: NetworkAgentState): NetworkAgentS
 }
 
 // Runs fn on the view of the account's setup with this id and writes what it gives back to that
-// setup, past the recorder (recordVersions in logic/history.ts) first: once monitoring is live, the
+// setup, past two steps first. The machines that must run their command again are settled
+// (settleSecretAccess in logic/secretAccess.ts) here and not in the reducers, because a great many
+// of them change the settings the commands carry: the credentials, a cluster's own list, the
+// manager. Then the recorder (recordVersions in logic/history.ts): once monitoring is live, the
 // versions the change made are added to the history the setup holds, so no screen or tick has to
 // record its own. fn must build on the view it is given. What it gives back is saved to this setup
 // whatever id it has, so a change can't land in another setup, but nothing else is put right: a
@@ -77,7 +81,7 @@ function changeSetup(
   const view = viewOf(a, setup)
   const next = fn(view)
   if (next === view) return a
-  return withSetup(a, { ...recordVersions(view, next), id })
+  return withSetup(a, { ...recordVersions(view, settleSecretAccess(view, next)), id })
 }
 
 // getState() is the picked setup as the rest of the app sees it, with the profiles the setups share

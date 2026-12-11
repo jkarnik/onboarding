@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { Cluster, NetworkAgentState } from '../types'
 import { PAGE_SIZE, effectiveMonitoring, pageOf } from './deviceRows'
+import { devicesPolledBy } from './deviceStatus'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
   chosenIds, excludeLineCounts, excludeRows, excludeShowCounts, monitoredIds, movedIds,
@@ -15,11 +16,12 @@ import {
 import { fillSampleMonitor } from './monitor'
 import { setOverride } from './polling'
 import { addScheduled, ignoreScheduled, pendingDevices } from './scheduled'
+import { cutSecretAccess } from './secretAccess'
 import { startSetup } from './setup'
 import { alsoMonitoredBy, OUTSIDE_AGENT } from './sharedDevices'
 import {
   DC_IDS, LINKWAVE_IDS, accountOf, connectInRegion, eventFound, filledSample, idsOf, labLive, liveOver,
-  testCluster, withCluster,
+  nameOf, secretLive, testCluster, withCluster,
 } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, with its three
@@ -950,4 +952,25 @@ test('the devices that answer only ping and were chosen are the ones with "Don\'
   expect(chosenIds(chosen).has(second.id)).toBe(false)
   // One a rule excludes is out, so there is nothing to take back.
   expect(chosenIds(addExclusionRule(chosen, 'hostname', first.ip)).has(first.id)).toBe(false)
+})
+
+// Task 9 (phase 16): the row says what the device answers to now, so a device whose machine can't read
+// the secret it was found with moves on to the next credential it accepts, or to none.
+test("a device whose machine can't read the secret shows the credential it answers to now", () => {
+  const polled = (s: NetworkAgentState): Set<string> => new Set(devicesPolledBy(s, nameOf(1)))
+  const answers = (s: NetworkAgentState, ids: Set<string>) =>
+    new Set(excludeRows(s, '', 'all').filter(({ id }) => ids.has(id)).map((row) => row.answeredTo))
+
+  const kept = secretLive()
+  const theirs = polled(kept)
+  expect(theirs.size).toBeGreaterThan(0)
+  expect(answers(kept, theirs)).toEqual(new Set(['SNMPv3 secret snmp/acme-retail-v3']))
+  const cut = cutSecretAccess(kept)
+  expect(answers(cut, theirs)).toEqual(new Set([null]))
+  // The devices of other machines say what they said.
+  const others = new Set(devicesPolledBy(kept, nameOf(2)))
+  expect(answers(cut, others)).toEqual(answers(kept, others))
+
+  const withUser = secretLive({ dcPoller: true })
+  expect(answers(cutSecretAccess(withUser), polled(withUser))).toEqual(new Set(['SNMPv3 user dc-poller']))
 })

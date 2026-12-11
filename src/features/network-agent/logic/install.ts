@@ -5,6 +5,7 @@ import type {
   DataRegion, ImageRegistry, Machine, NetworkAgentState, PreflightCheckId, PreflightStatus,
 } from '../types'
 import { joinReplacement } from './recovery'
+import { commandSecrets } from './secretManagers'
 import { machineName } from './setupNames'
 import { AGENT_VERSION, UPGRADE_VERSION, upgradeFinished } from './upgrade'
 
@@ -139,12 +140,18 @@ export function imageList(version: string): string {
 }
 
 // What the install command takes from the setup: its proxy and registry, and the version its machines
-// run now (installVersion). A machine set up for clusters takes their ids, which only the caller that
-// knows the machine has, so they come in as `clusters` and are left out when none are given.
+// run now (installVersion), and its secret manager's settings while a credential in force is kept in one
+// (commandSecrets), so every command carries them: step 1's, step 6's, each cluster's, the Overview's and a
+// replacement's. A machine set up for clusters takes their ids, which only the caller that knows the machine
+// has, so they come in as `clusters` and are left out when none are given.
 export function commandOptions(s: NetworkAgentState, clusters?: readonly string[]): InstallCommandOptions {
   const { proxy, registry } = s.install
-  const version = installVersion(s)
-  return clusters === undefined ? { proxy, registry, version } : { proxy, registry, version, clusters }
+  const secrets = commandSecrets(s)
+  return {
+    proxy, registry, version: installVersion(s),
+    ...(clusters === undefined ? {} : { clusters }),
+    ...(secrets === null ? {} : { secrets }),
+  }
 }
 
 // A setup in step 1 that has no machine and no region yet. No machine joins until a region is picked,

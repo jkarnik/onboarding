@@ -2,7 +2,7 @@ import { CONTAINER_START_TICKS } from '../logic/containers'
 import { MACHINE_ROLES } from '../logic/roles'
 import type { FleetState } from '../types'
 import type { DataKind } from '../logic/sizing'
-import { booleanOr, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
+import { booleanOr, isName, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
 
 // The fleet part of the saved state: which machine holds which role, how many machines are still to
 // join, whether the Demo's flow volume is raised, and how far each machine's container has got. The
@@ -57,6 +57,25 @@ function normalizeContainers(
   return containers
 }
 
+// The settings each machine's command was made with: a machine's name and the key of the settings. Each
+// entry is checked on its own, so one that is damaged is left out and the others are kept: a name
+// that is empty, or a key that is not text. `initial` is returned when there is nothing to repair
+// them from. Whether the name is a saved machine, and what a key says, are for the logic, which skips
+// a name it does not know and reads a key it does not know as settings that are not today's. A name
+// every object has, like `__proto__`, cannot change what the record inherits, because a key is text
+// and assigning text to `__proto__` does nothing: it is left out.
+function normalizeCommandRerun(
+  saved: unknown,
+  initial: FleetState['commandRerun'],
+): FleetState['commandRerun'] {
+  if (!isRecord(saved)) return initial
+  const commandRerun: FleetState['commandRerun'] = {}
+  for (const [name, key] of Object.entries(saved)) {
+    if (isName(name) && typeof key === 'string') commandRerun[name] = key
+  }
+  return commandRerun
+}
+
 // The kinds of data a cluster can keep on machines of its own, in the order a list of them is given.
 const KEPT_KINDS: readonly DataKind[] = ['flow', 'syslog']
 
@@ -103,7 +122,9 @@ function normalizeHeldKinds(
 // number from 0 up, and -0 comes back as 0 (tickCountOr). `grownClusters` is a list of cluster ids,
 // repaired as a list of names (namesOr), so a save from before the Demo could grow clusters loads
 // with none. `otherNetwork` is repaired the same way, so a save from before the Demo could put a
-// cluster in another network loads with none. `removedClusters` is repaired entry by entry
+// cluster in another network loads with none, and `secretUnreadable` is repaired the same way, as
+// the machines' names. A save from before a secret manager could be used has no `commandRerun` or
+// `secretUnreadable`, and loads with none. `removedClusters` is repaired entry by entry
 // (normalizeRemovedClusters), and so is `heldKinds` (normalizeHeldKinds), and a save from before either
 // loads with none. A field that is not part of the state is not kept.
 export function normalizeFleet(saved: unknown, initial: FleetState): FleetState {
@@ -115,6 +136,8 @@ export function normalizeFleet(saved: unknown, initial: FleetState): FleetState 
     containers: normalizeContainers(saved.containers, initial.containers),
     grownClusters: namesOr(saved.grownClusters, initial.grownClusters),
     otherNetwork: namesOr(saved.otherNetwork, initial.otherNetwork),
+    commandRerun: normalizeCommandRerun(saved.commandRerun, initial.commandRerun),
+    secretUnreadable: namesOr(saved.secretUnreadable, initial.secretUnreadable),
     removedClusters: normalizeRemovedClusters(saved.removedClusters, initial.removedClusters),
     heldKinds: normalizeHeldKinds(saved.heldKinds, initial.heldKinds),
   }

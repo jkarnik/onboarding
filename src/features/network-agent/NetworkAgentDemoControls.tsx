@@ -19,6 +19,7 @@ import { placeClusters } from './logic/places'
 import { growSmallClusters, raiseFlowVolume } from './logic/roleCapacity'
 import { clusterRoleFill, clusterStandIns } from './logic/roles'
 import { triggerScheduledDiscovery } from './logic/scheduled'
+import { cutSecretAccess, rerunCommands } from './logic/secretAccess'
 import { sendTraps, trapsInForce } from './logic/traps'
 import { failImagePull, offerUpgrade, releaseMissingVersion } from './logic/upgrade'
 import type { NetworkAgentState } from './types'
@@ -361,6 +362,20 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(changeDeviceCredentials)}
       >
         Change a credential on the devices
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={cutSecretAccess(state) === state}
+        onClick={() => updateState(cutSecretAccess)}
+      >
+        A machine can't read a secret
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={rerunCommands(state) === state}
+        onClick={() => updateState(rerunCommands)}
+      >
+        Run the command again on the listed machines
       </Button>
       <Button
         variant="ghost"

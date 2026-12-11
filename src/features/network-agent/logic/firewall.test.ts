@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import type { DataRegion, MonitorState, NetworkAgentState } from '../types'
+import type { DataRegion, MonitorState, NetworkAgentState, SecretManagerSettings } from '../types'
 import { CONTROL_PLANE, REGION_ENDPOINTS, RULES_NEED_REGION, firewallRules } from './firewall'
+import type { SnmpCredential } from './credentials'
 import { setDefault } from './polling'
+import { secretLive } from './testStates'
 
 const withRegion = (
   region: DataRegion, monitor: Partial<MonitorState> = {}, proxy = '',
@@ -102,4 +104,54 @@ test('every region has its endpoints and its control plane', () => {
     JP: 'network-agent.service.jp.nr-data.net',
   })
   expect(RULES_NEED_REGION).toBe('Choose a data region to see the exact firewall rules.')
+})
+
+// A credential kept in the setup's secret manager adds one outbound rule, right after the registry's and
+// before the devices', through the proxy as the other 443 rules are. Which cloud, and the vault or project
+// a rule names, come from step 2.
+const KEPT: SnmpCredential = { id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' }
+const keptIn = (secretManager: Partial<SecretManagerSettings>, proxy = '', region: DataRegion = 'EU') =>
+  withRegion(region, {
+    credentials: [{ id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' }, KEPT],
+    secretManager: { kind: 'aws', vaultName: '', projectId: '', ...secretManager },
+  }, proxy)
+
+test('a credential kept in AWS Secrets Manager adds its rule as the fourth, before the devices', () => {
+  const rules = firewallRules(keptIn({}, '', 'EU')).map((r) => r.text)
+  expect(rules[3]).toBe('Outbound TCP 443 to secretsmanager.<your AWS region>.amazonaws.com (AWS Secrets Manager)')
+  expect(rules[2]).toBe('Outbound TCP 443 to Docker Hub and Quay.io')
+  expect(rules[4]).toBe('Outbound UDP 161 and ICMP echo (ping) to the devices')
+  expect(rules).toHaveLength(5)
+})
+
+test("the same holds in the advanced live setup whose fill keeps cred-2 there", () => {
+  const live = secretLive()
+  const eu = { ...live, install: { ...live.install, region: 'EU' as const } }
+  const rules = firewallRules(eu).map((r) => r.text)
+  expect(rules[3]).toBe('Outbound TCP 443 to secretsmanager.<your AWS region>.amazonaws.com (AWS Secrets Manager)')
+  expect(rules[4]).toBe('Outbound UDP 161 and ICMP echo (ping) to the devices')
+})
+
+test("Azure's rule names the vault from step 2 and the sign-in, or a placeholder while the vault is blank", () => {
+  expect(firewallRules(keptIn({ kind: 'azure', vaultName: ' acme-netops ' }))[3].text)
+    .toBe('Outbound TCP 443 to acme-netops.vault.azure.net and login.microsoftonline.com (Azure Key Vault)')
+  expect(firewallRules(keptIn({ kind: 'azure' }))[3].text)
+    .toBe('Outbound TCP 443 to <your key vault>.vault.azure.net and login.microsoftonline.com (Azure Key Vault)')
+})
+
+test("GCP's rule names the secret manager and the token endpoint, whatever the project", () => {
+  expect(firewallRules(keptIn({ kind: 'gcp', projectId: 'acme-net-prod' }))[3].text)
+    .toBe('Outbound TCP 443 to secretmanager.googleapis.com and oauth2.googleapis.com (GCP Secret Manager)')
+})
+
+test('the secret manager rule goes through the proxy like the other 443 rules, and the devices stay direct', () => {
+  const rules = firewallRules(keptIn({}, 'http://proxy.acme.com:3128')).map((r) => r.text)
+  expect(rules[3]).toBe('Outbound TCP 443 through the proxy (http://proxy.acme.com:3128) to secretsmanager.<your AWS region>.amazonaws.com (AWS Secrets Manager)')
+  expect(rules[4]).toBe('Outbound UDP 161 and ICMP echo (ping) to the devices')
+})
+
+test('no such rule while nothing is kept in a secret manager, whichever cloud is picked', () => {
+  const none = withRegion('EU', { secretManager: { kind: 'azure', vaultName: 'acme-netops', projectId: '' } })
+  expect(firewallRules(none).map((r) => r.text).join('\n')).not.toMatch(/Secrets? Manager|Key Vault/)
+  expect(firewallRules(none)).toHaveLength(4)
 })

@@ -45,6 +45,20 @@ test('a saved simple setup with a polling override loads as advanced', () => {
   expect([s.mode, s.polling.overrides]).toEqual(['advanced', { 'ruckus-icx': { snmp: 30 } }])
 })
 
+// A setup switched to simple before phase 16 could not hold a secret, but a save from a demo that kept
+// cred-2 in a secret manager and then went back to simple (a refusal that was not yet there) holds one, and
+// a simple setup has no way to move it back.
+test('a saved simple setup with a credential in the secret manager loads as advanced', () => {
+  const saved = {
+    mode: 'simple',
+    monitor: { credentials: [{ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' }] },
+  }
+  const s = normalizeNetworkAgent(saved, initialState())
+  expect([s.mode, s.monitor.credentials]).toEqual([
+    'advanced', [{ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' }],
+  ])
+})
+
 // The check reads the setup once it is normalized, so a cluster the normalizer drops doesn't count.
 test('a saved simple setup whose only cluster is dropped stays simple', () => {
   const s = normalizeNetworkAgent({ mode: 'simple', monitor: { clusters: [{ ...WEST, id: '' }] } }, initialState())

@@ -1,6 +1,6 @@
 import type { Note } from '../../../components/notes/types'
 
-// The text of the notes on the Network Agent's running screens: thirteen on the Overview, one on
+// The text of the notes on the Network Agent's running screens: fourteen on the Overview, one on
 // the setup picker in the header and one on the setup summary. It lives here, apart from the
 // screens, so a note is quick to add or reword. A screen hands one of these notes to `Noted`, which
 // pins it to its element. Each behaviour note explains one element in a What happens part and a
@@ -23,6 +23,7 @@ export type LiveNoteKey =
   | 'liveDeviceStatus'
   | 'liveDevicesLine'
   | 'liveCredentialAlerts'
+  | 'liveSecretAccess'
   | 'liveClusters'
   | 'liveTraps'
   | 'liveAccessLists'
@@ -332,6 +333,28 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
       {
         label: 'Backend',
         text: "Only the device's allowed list is tried, never another cluster's.",
+      },
+    ],
+  },
+
+  liveSecretAccess: {
+    id: 'liveSecretAccess',
+    title: "A machine can't read a secret",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "One alert per secret names the secret manager and the machines that can't read it. " +
+          'Their devices go on with their other credentials in order; one left with none stops ' +
+          "SNMP polling, and ping still says whether it's online.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'A machine finds out when it loads its config (no permission, the secret deleted, the ' +
+          'secret manager unreachable), reports which secret, and polls each device with the ' +
+          'next credential the device accepts.',
       },
     ],
   },

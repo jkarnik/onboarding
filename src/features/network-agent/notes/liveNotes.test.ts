@@ -4,7 +4,7 @@ import { LIVE_NOTES } from './liveNotes'
 const entries = Object.entries(LIVE_NOTES)
 
 test('has a note for each element of the running screens', () => {
-  // Thirteen on the Overview, one on the setup picker in the header and one on the setup summary.
+  // Fourteen on the Overview, one on the setup picker in the header and one on the setup summary.
   // Sorted, so the order the file lists them in doesn't matter.
   expect(Object.keys(LIVE_NOTES).sort()).toEqual([
     'headerPicker',
@@ -13,6 +13,7 @@ test('has a note for each element of the running screens', () => {
     'liveCredentialAlerts',
     'liveDeviceStatus',
     'liveDevicesLine',
+    'liveSecretAccess',
     'liveTraps',
     'liveUpgradeImages',
     'overviewCapacity',
@@ -40,6 +41,7 @@ test('each note is titled for its element', () => {
     liveDeviceStatus: 'Online or offline comes from ping, not the metrics stream',
     liveDevicesLine: 'Devices',
     liveCredentialAlerts: 'Credential alerts',
+    liveSecretAccess: "A machine can't read a secret",
     liveClusters: 'Clusters',
     liveTraps: 'Traps',
     liveAccessLists: 'Access lists',
@@ -61,7 +63,7 @@ test("each note's id is its key and every part has text", () => {
 
 test('behaviour notes start with What happens, then Backend', () => {
   const behaviour = entries.filter(([, note]) => note.kind === 'behaviour')
-  expect(behaviour).toHaveLength(13)
+  expect(behaviour).toHaveLength(14)
   for (const [key, note] of behaviour) {
     // The key goes into both sides, so a failure names the note.
     expect([key, note.parts.slice(0, 2).map((p) => p.label)]).toEqual([
@@ -234,6 +236,30 @@ test('liveCredentialAlerts says polling carries on with another allowed credenti
       {
         label: 'Backend',
         text: "Only the device's allowed list is tried, never another cluster's.",
+      },
+    ],
+  })
+})
+
+test('liveSecretAccess says one alert for each secret, and what a device does without it', () => {
+  expect(LIVE_NOTES.liveSecretAccess).toEqual({
+    id: 'liveSecretAccess',
+    title: "A machine can't read a secret",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'One alert per secret names the secret manager and the machines that can\'t read it. ' +
+          'Their devices go on with their other credentials in order; one left with none stops ' +
+          "SNMP polling, and ping still says whether it's online.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'A machine finds out when it loads its config (no permission, the secret deleted, the ' +
+          'secret manager unreachable), reports which secret, and polls each device with the ' +
+          'next credential the device accepts.',
       },
     ],
   })

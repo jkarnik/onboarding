@@ -6,9 +6,11 @@ import {
 import type { ExclusionRule, NetworkAgentState } from '../types'
 import { addCluster, setClusterCredentials, setClusterTargets } from './clusterEdits'
 import { newCredential, type SnmpCredential } from './credentials'
+import { answeredTo } from './deviceCredentials'
 import { skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
 import { excludeCounts } from './exclusions'
 import { connectAgentNow } from './install'
+import { monitoredLoads } from './load'
 import {
   addCredential,
   addTargetAddress,
@@ -30,8 +32,9 @@ import {
   volumeProblem,
 } from './monitor'
 import { scopeRuns, sizeOfRuns } from './scanRuns'
-import { startSetup } from './setup'
-import { filledSample, testCluster, withCluster } from './testStates'
+import { setSecretManagerKind, setSecretProjectId, setSecretVaultName } from './secretManagers'
+import { setSetupMode, startSetup } from './setup'
+import { filledSample, live, secretLive, testCluster, withCluster } from './testStates'
 
 const empty = initialState()
 const started = startSetup(empty)
@@ -161,6 +164,7 @@ test('fills the sample values during setup, and only then', () => {
     clusters: [],
     nextClusterSeq: 1,
     traps: false,
+    secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(filled.status).toBe('setup')
   expect(started.monitor).toEqual(initialState().monitor) // the state that went in is not changed
@@ -172,6 +176,57 @@ test('fills the sample values during setup, and only then', () => {
   const live: NetworkAgentState = { ...empty, status: 'live' }
   expect(fillSampleMonitor(empty)).toBe(empty)
   expect(fillSampleMonitor(live)).toBe(live)
+})
+
+// The setup in advanced mode, where the sample keeps Acme's SNMPv3 user in AWS Secrets Manager.
+const advanced = setSetupMode(started, 'advanced')
+
+test('in an advanced setup the fill keeps cred-2 in AWS Secrets Manager', () => {
+  const filled = fillSampleMonitor(advanced)
+  expect(filled.monitor.credentials).toEqual([
+    SAMPLE_CREDENTIALS[0], { id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' },
+  ])
+  expect(filled.monitor.secretManager).toEqual({ kind: 'aws', vaultName: '', projectId: '' })
+  expect(filled.monitor.nextCredentialSeq).toBe(3)
+  // New Relic keeps none of the user or its passphrases, so none of them is in what the fill saved.
+  const saved = JSON.stringify(filled.monitor)
+  for (const gone of ['nr-poller', 'Acme-auth-2026', 'Acme-priv-2026']) expect(saved).not.toContain(gone)
+  // The secret is complete, and AWS needs no vault or project, so the filled step 2 can start discovery.
+  expect(startDiscoveryProblem(filled)).toBeNull()
+  expect(filled.monitor.credentials[0]).not.toBe(SAMPLE_CREDENTIALS[0])
+  expect(fillSampleMonitor(filled)).toBe(filled)
+  expect(advanced.monitor).toEqual(initialState().monitor) // the state that went in is not changed
+})
+
+test('the advanced fill puts the manager back to AWS and keeps the rest of the sample', () => {
+  const azure = setSecretVaultName(setSecretManagerKind(advanced, 'azure'), 'acme-netops')
+  const { monitor } = fillSampleMonitor(azure)
+  expect(monitor.secretManager).toEqual({ kind: 'aws', vaultName: '', projectId: '' })
+  expect(monitor).toMatchObject({ targetsText: SAMPLE_TARGETS_TEXT, flow: true, syslog: true, flowRate: '12,000' })
+})
+
+test('a simple setup\'s fill is as it was: the SNMPv3 user typed in, and the manager left as it is', () => {
+  const azure = setSecretVaultName(setSecretManagerKind(started, 'azure'), 'acme-netops')
+  const { monitor } = fillSampleMonitor(azure)
+  expect(monitor.credentials).toEqual(SAMPLE_CREDENTIALS)
+  expect(monitor.secretManager).toEqual({ kind: 'azure', vaultName: 'acme-netops', projectId: '' })
+})
+
+test('secretLive is live() in an advanced setup with cred-2 in the secret manager, and nobody to run a command again', () => {
+  const plain = live()
+  const kept = secretLive()
+  expect(kept.mode).toBe('advanced')
+  expect(kept.status).toBe('live')
+  expect(kept.monitor.credentials[1]).toEqual({ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' })
+  expect(kept.monitor.secretManager).toEqual({ kind: 'aws', vaultName: '', projectId: '' })
+  expect(kept.fleet.commandRerun).toEqual({})
+  expect(kept.fleet.secretUnreadable).toEqual([])
+  expect(kept.fleet.roles).toEqual(plain.fleet.roles)
+  // The secret holds the sample's user, so every device answers to the credential it answered to before.
+  const answers = (s: NetworkAgentState) =>
+    monitoredLoads(s).map(({ device }) => [device.id, answeredTo(device, s)?.credentialId ?? null])
+  expect(answers(kept)).toEqual(answers(plain))
+  expect(answers(kept).filter(([, credential]) => credential === 'cred-2').length).toBeGreaterThan(0)
 })
 
 test('filling replaces what was typed, and the next credential still gets a new id', () => {
@@ -192,6 +247,7 @@ test('filling replaces what was typed, and the next credential still gets a new 
     clusters: [],
     nextClusterSeq: 1,
     traps: false,
+    secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(idsOf(addCredential(filled, 'v3'))).toEqual(['cred-1', 'cred-2', 'cred-4'])
 
@@ -614,6 +670,36 @@ test('with nothing else to scan, the sentences about the setup\'s own lists stil
   // The main list swallowed by Never scan is fine while a cluster scans.
   const clustered = withCluster(setTargetsText(setNeverScanText(ready, '10.10.0.0/16'), '10.10.5.0/24'), testCluster('west', 'West', '10.30.0.0/24'))
   expect(startDiscoveryProblem(clustered)).toBeNull()
+})
+
+// The sample with its SNMPv3 user, cred-2, kept in the secret manager under this name, beside cred-1's
+// complete community string.
+const secretKept = (name = 'snmp/acme-retail-v3'): NetworkAgentState =>
+  replaceCredential(fillSampleMonitor(started), { id: 'cred-2', version: 'v3', secretName: name })
+
+test('a secret manager that needs a name holds discovery back, though the community string is complete', () => {
+  expect(startDiscoveryProblem(secretKept())).toBeNull() // AWS needs neither
+  const azure = setSecretManagerKind(secretKept(), 'azure')
+  expect(startDiscoveryProblem(azure)).toBe("Enter the key vault's name.")
+  expect(startDiscoveryProblem(setSecretVaultName(azure, 'acme-netops'))).toBeNull()
+  const gcp = setSecretManagerKind(secretKept(), 'gcp')
+  expect(startDiscoveryProblem(gcp)).toBe('Enter the project ID.')
+  expect(startDiscoveryProblem(setSecretProjectId(gcp, 'acme-net-prod'))).toBeNull()
+  // Nothing is kept there, so there is nothing to ask for.
+  expect(startDiscoveryProblem(setSecretManagerKind(fillSampleMonitor(started), 'azure'))).toBeNull()
+})
+
+test('the manager is asked about after the credentials and before the volumes', () => {
+  const azure = setSecretManagerKind(secretKept(), 'azure')
+  // Volumes come after it: a Yes with no number still waits for the vault's name.
+  expect(startDiscoveryProblem(setFlowRate(azure, ''))).toBe("Enter the key vault's name.")
+  expect(startDiscoveryProblem(setFlowRate(setSecretVaultName(azure, 'acme-netops'), ''))).toBe(NEED_FLOW_VOLUME)
+  // A credential comes before it: with no complete credential, that is what is said first.
+  const unnamed = setSecretManagerKind(secretKept(' '), 'azure')
+  const noneComplete = removeCredential(unnamed, 'cred-1')
+  expect(startDiscoveryProblem(noneComplete)).toBe(NEED_CREDENTIAL)
+  // And the lines and the clusters come before the credentials, as they did.
+  expect(startDiscoveryProblem(setTargetsText(azure, ''))).toBe(NEED_TARGET)
 })
 
 test('addTargetAddress puts an address on its own line at the end of the main list', () => {

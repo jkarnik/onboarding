@@ -10,6 +10,7 @@ import {
   REGION_FIRST, REGISTRY_ADDRESS_FIRST, isAgentConnected, machineSummary, markCopied, preflightDone,
   regionLocked, registryAddressMissing, setInstallAccount, setInstallProxy, setInstallRegion,
 } from '../logic/install'
+import { rerunMachines } from '../logic/secretAccess'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { renameSetup, setupNameProblem } from '../logic/setups'
 import { SETUP_NOTES } from '../notes/setupNotes'
@@ -19,6 +20,7 @@ import { InstallCommand, REGION_NEEDED, REGISTRY_NEEDED } from './InstallCommand
 import { InstallField } from './InstallField'
 import { PreflightList } from './PreflightList'
 import { RegistrySection } from './RegistrySection'
+import { RerunCommands } from './RerunCommands'
 import { SetupModeChoice } from './SetupModeChoice'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
@@ -95,7 +97,10 @@ function MachineCard({ machine }: { machine: Machine }) {
 // chosen. Once the setup is live the name is text and no field, with a link to the setup summary, where
 // it is changed: a name saved at each key would make a version of the history for each letter. The proxy
 // and the registry's address stay fields once live, and for the same reason they save when the field is
-// left or Enter is pressed and not at each key (InstallField). The step's notes are pinned in page order:
+// left or Enter is pressed and not at each key (InstallField). Under the command's two lines, above the
+// connection panel, the step lists the machines that ran the command before it carried the secret
+// manager's access settings, each group with its own command to copy (RerunCommands), while there are
+// any; with none it takes no room. The step's notes are pinned in page order:
 // the choice, the firewall rules, the region, the proxy, the registry choice (two notes, advanced only),
 // the command's box, the Copy button and the connection panel. The command's box keeps its note, which is
 // about where every machine's config comes from, before a region is picked too. The panel is one box, from
@@ -205,6 +210,12 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
       <p style={{ ...NOTE, margin: '4px 0 0' }}>
         That's the only command. Everything after it happens here, with no config files.
       </p>
+      {/* The machines that ran the command before it carried the secret manager's access settings. */}
+      {rerunMachines(state).length > 0 && (
+        <div style={{ margin: '16px 0 0' }}>
+          <Noted note={SETUP_NOTES.installRerun}><RerunCommands /></Noted>
+        </div>
+      )}
       {showPanel && (
         <Noted note={SETUP_NOTES.installConnect}>
           {connected ? (

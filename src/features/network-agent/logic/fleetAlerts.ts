@@ -12,6 +12,7 @@ import { clusterMachines } from './places'
 import { pingedMeanwhile } from './plan'
 import { listOf } from './planText'
 import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
+import { secretAlerts } from './secretAccess'
 import type { DataKind } from './sizing'
 import { countOf } from './targets'
 import { clusterTrapAddress, trapAddress } from './trapAddresses'
@@ -369,14 +370,24 @@ export function refuseFailoverSample(s: NetworkAgentState): NetworkAgentState {
   return { ...s, devices: { ...s.devices, refuseFailover: [...s.devices.refuseFailover, ...added] } }
 }
 
+// The machines that can't read a secret, once monitoring has started: one problem for each secret, its
+// alert's headline ("nyc-netagent-01 can't read snmp/acme-retail-v3 from AWS Secrets Manager."), and the
+// alert's other lines are for the Overview's alert to say (secretAlerts, secretAccess.ts). The devices
+// the cut moved raise no problem of their own (credentialProblems read answeredTo), so one cause is
+// one problem.
+function secretProblems(s: NetworkAgentState): Problem[] {
+  return secretAlerts(s).map(({ lines }) => agentProblem(lines[0]))
+}
+
 // The agent and machine issues: the machines upgrading, then the clusters waiting for their machines,
 // then those whose flow or syslog the setup's machines carry until their own are in, then the devices
 // moved to ping only that their SNMP machines ping until a Ping only machine connects, then the clusters'
-// machines that have no work, and last the machines whose clusters were removed.
+// machines that have no work, then the machines whose clusters were removed, and last the machines that
+// can't read a secret.
 function agentProblems(s: NetworkAgentState): Problem[] {
   return [
     ...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s), ...pingedMeanwhileProblems(s),
-    ...idleProblems(s), ...removedProblems(s),
+    ...idleProblems(s), ...removedProblems(s), ...secretProblems(s),
   ]
 }
 

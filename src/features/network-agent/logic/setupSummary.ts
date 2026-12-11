@@ -11,6 +11,7 @@ import { intervalWords, missedPingsWords, overrideOf } from './polling'
 import { profileRows } from './profiles'
 import { addressSpan } from './routing'
 import { discoveryLine } from './scheduled'
+import { commandSecrets, managerWords, secretCredentials } from './secretManagers'
 import { FLOW_PATH, setupPath } from './setup'
 import { NO_VOLUME, ROLE_LABELS, VOLUME_NOUN, provisionHeader, volumeText } from './sizing'
 import type { DataKind } from './sizing'
@@ -152,6 +153,19 @@ function neverScanLine({ neverScanText }: Answers): string {
 // tried, so it is not counted).
 const credentialsLine = ({ credentials }: Answers): string => countOf(credentials, 'credential')
 
+// Where the credentials kept in a secret manager are, while any in force is (commandSecrets, which the
+// commands and the firewall rule read too): "Secret manager: AWS Secrets Manager · snmp/acme-retail-v3",
+// the manager as the customer reads it and then the names of the secrets, trimmed and in list order, which
+// is all New Relic holds of them. A secret with no name yet is left out, and the manager stands alone when
+// none has one. Null when no credential in force is kept in one, which a simple setup never has.
+function secretManagerLine(s: NetworkAgentState): string | null {
+  const manager = commandSecrets(s)
+  if (manager === null) return null
+  const names = secretCredentials(s).map(({ secretName }) => secretName.trim()).filter((name) => name !== '')
+  const where = names.length === 0 ? managerWords(manager) : `${managerWords(manager)} · ${names.join(', ')}`
+  return `Secret manager: ${where}`
+}
+
 // Step 2's IP exclusions and the devices they remove together: "IP exclusions: 10.10.30.0/24, Data
 // center's 10.10.19.0/27 · 91 devices", the setup's ranges as typed and then each line of each cluster's
 // own, named by its cluster as step 4's line names them (clusterExclusions), joined as Never scan's entries
@@ -231,16 +245,19 @@ export function scanLine(s: NetworkAgentState): string | null {
 const UNSAVED = "Step 2 has changes that aren't saved."
 
 // The lines of What to monitor: the saved answers, with what step 2's IP exclusions remove after Never
-// scan, then flow and syslog with their volumes and whether traps are on, a line for each cluster in force
-// (clustersInForce, the clusters as saved), in list order, and last the Overview's line about the last
-// discovery. A simple setup has no cluster, so no such line.
+// scan and, after the credentials, where the ones kept in a secret manager are, then flow and syslog with
+// their volumes and whether traps are on, a line for each cluster in force (clustersInForce, the clusters
+// as saved), in list order, and last the Overview's line about the last discovery. A simple setup has no
+// cluster, so no such line, and no secret manager.
 function monitorLines(s: NetworkAgentState): string[] {
   const answers = answersOf(s)
+  const secrets = secretManagerLine(s)
   return [
     rangesLine(answers),
     neverScanLine(answers),
     ipExclusionsLine(s),
     credentialsLine(answers),
+    ...(secrets === null ? [] : [secrets]),
     dataLine(s, answers, 'flow'),
     dataLine(s, answers, 'syslog'),
     trapsLine(s),
