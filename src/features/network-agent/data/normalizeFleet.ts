@@ -1,6 +1,7 @@
 import { CONTAINER_START_TICKS } from '../logic/containers'
 import { MACHINE_ROLES } from '../logic/roles'
 import type { FleetState } from '../types'
+import type { DataKind } from '../logic/sizing'
 import { booleanOr, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
 
 // The fleet part of the saved state: which machine holds which role, how many machines are still to
@@ -56,12 +57,55 @@ function normalizeContainers(
   return containers
 }
 
-// The six fields are repaired on their own, so a field that is damaged does not cost the good
+// The kinds of data a cluster can keep on machines of its own, in the order a list of them is given.
+const KEPT_KINDS: readonly DataKind[] = ['flow', 'syslog']
+
+// The clusters removed after go live that a machine is still named for, by id. Each entry is checked on
+// its own, so one that is damaged is left out and the others are kept: an entry that is not an object
+// with a name that is a string, and the key `__proto__`, which every object has. The kinds an entry
+// kept are cut to flow and syslog, each once and in that order, and are none when they are not a list.
+// `initial` is returned when there is nothing to repair them from.
+function normalizeRemovedClusters(
+  saved: unknown,
+  initial: FleetState['removedClusters'],
+): FleetState['removedClusters'] {
+  if (!isRecord(saved)) return initial
+  const removed: FleetState['removedClusters'] = {}
+  for (const [id, entry] of Object.entries(saved)) {
+    if (id === '__proto__' || !isRecord(entry) || typeof entry.name !== 'string') continue
+    const listed: unknown = entry.kept
+    const kept = Array.isArray(listed) ? KEPT_KINDS.filter((kind) => listed.includes(kind)) : []
+    removed[id] = { name: entry.name, kept }
+  }
+  return removed
+}
+
+// The kinds of data each cluster's machines have held since go live, by cluster id. Each entry is checked
+// on its own: the kinds are cut to flow and syslog, each once and in that order, and an entry that is not
+// a list, holds none of them, or has the key `__proto__`, which every object has, is dropped. `initial` is
+// returned when there is nothing to repair them from.
+function normalizeHeldKinds(
+  saved: unknown,
+  initial: FleetState['heldKinds'],
+): FleetState['heldKinds'] {
+  if (!isRecord(saved)) return initial
+  const held: FleetState['heldKinds'] = {}
+  for (const [id, listed] of Object.entries(saved)) {
+    if (id === '__proto__' || !Array.isArray(listed)) continue
+    const kinds = KEPT_KINDS.filter((kind) => listed.includes(kind))
+    if (kinds.length > 0) held[id] = kinds
+  }
+  return held
+}
+
+// The fields are repaired on their own, so a field that is damaged does not cost the good
 // ones beside it, and what comes back is valid and loads again as it is. `joining` is a whole
 // number from 0 up, and -0 comes back as 0 (tickCountOr). `grownClusters` is a list of cluster ids,
 // repaired as a list of names (namesOr), so a save from before the Demo could grow clusters loads
 // with none. `otherNetwork` is repaired the same way, so a save from before the Demo could put a
-// cluster in another network loads with none. A field that is not part of the state is not kept.
+// cluster in another network loads with none. `removedClusters` is repaired entry by entry
+// (normalizeRemovedClusters), and so is `heldKinds` (normalizeHeldKinds), and a save from before either
+// loads with none. A field that is not part of the state is not kept.
 export function normalizeFleet(saved: unknown, initial: FleetState): FleetState {
   if (!isRecord(saved)) return initial
   return {
@@ -71,5 +115,7 @@ export function normalizeFleet(saved: unknown, initial: FleetState): FleetState 
     containers: normalizeContainers(saved.containers, initial.containers),
     grownClusters: namesOr(saved.grownClusters, initial.grownClusters),
     otherNetwork: namesOr(saved.otherNetwork, initial.otherNetwork),
+    removedClusters: normalizeRemovedClusters(saved.removedClusters, initial.removedClusters),
+    heldKinds: normalizeHeldKinds(saved.heldKinds, initial.heldKinds),
   }
 }

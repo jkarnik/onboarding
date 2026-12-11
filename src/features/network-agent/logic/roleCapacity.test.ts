@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
-import { clusterGroups, clusterPlans, clusterShares } from './clusterPlan'
+import { addCluster, setClusterFlow, setClusterFlowRate, setClusterTargets } from './clusterEdits'
+import { carriedClusters, carriedOver, clusterGroups, clusterPlans, clusterShares } from './clusterPlan'
 import { machineShare, startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
@@ -19,7 +20,7 @@ import { PING_PER_MACHINE, provisionRows, roleNeeds } from './sizing'
 import {
   DATA_CENTER_ONLY, HQ_ONLY, dcFlow, dcLive, dcPartlyLive, discovered, nameOf, pollEvery,
   sampleReady, savedAs, savedCluster, settle, smallClusters, startedFleet, withClustersLive,
-  withDataCenter,
+  withDataCenter, withDataCenterLive,
 } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
@@ -783,4 +784,134 @@ test('a machine named for one of two clusters the shared machine takes is for it
     [PAIR, [SHARING_MACHINE]],
   ])
   expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+// A cluster whose flow moved onto machines of its own after go live (carriedClusters, 09 Task 1b):
+// Data center (10.10.0.0/20 and 10.10.16.0/21, 4,000 flow records a second) is added to the whole fleet,
+// started, and saved, so the setup's machines carry its flow until its own take it. Its plan: 3 SNMP
+// polling machines, then 3 for flow, in the order the machines that join are given work. Until they are
+// in its alert reads only what its own machines hold, so being short of machines, which the carry is,
+// says nothing of its own here: the Overview's problem says the rest (fleetAlerts.ts).
+const dcCarried = (): NetworkAgentState => {
+  let s = addCluster(startedFleet(), 'Data center')
+  s = setClusterTargets(s, 'data-center', '10.10.0.0/20\n10.10.16.0/21')
+  return applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'data-center', true), 'data-center', '4000'))
+}
+
+const withDcJoined = (s: NetworkAgentState, count: number): NetworkAgentState => {
+  let joined = s
+  for (let i = 0; i < count; i++) joined = joinMachine(joined, { clusters: DC })
+  return joined
+}
+
+test("a carried cluster's flow with no machine of its own has no alert, as the setup's machines carry it", () => {
+  const s = dcCarried()
+  expect(carriedClusters(s)).toHaveLength(1)
+  expect(placesOf(s, 'flow', 'data-center')).toHaveLength(0)
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+test("a carried cluster's alert reads what its machines hold, so its first of 3 flow machines is not full", () => {
+  const s = dcCarried()
+  const first = withDcJoined(s, clusterPlans(s)[0].machines + 1)
+  expect(placesOf(first, 'flow', 'data-center')).toHaveLength(1)
+  // Its 4,000 over the one machine would be 200%, but the machine holds 1,333 of it, 67% of what it takes.
+  expect(clusterCapacityAlerts(first)).toEqual([])
+  expect(clusterCapacityAlerts(withDcJoined(first, 1))).toEqual([])
+})
+
+test('with every place held the carry is over, and its 4,000 over 3 machines is 67%, no alert', () => {
+  const s = dcCarried()
+  const all = withDcJoined(s, clusterPlans(s)[0].machines + 3)
+  expect(carriedClusters(all)).toEqual([])
+  expect(clusterCapacityAlerts(all)).toEqual([])
+})
+
+// A cluster added after go live that is short of its SNMP polling machines (09 phase review I2): the
+// devices whose block has no machine are still polled by the setup's machines (carriedOver), so the
+// alert reads what the machines in hold and not the whole cluster over them. Data center's plan is 3
+// SNMP polling machines for its 2,280 devices; the first holds 710 of them.
+test("a cluster added after go live says nothing of its SNMP polling while its machines join", () => {
+  const s = dcCarried()
+  for (const count of [1, 2]) {
+    const joined = withDcJoined(s, count)
+    expect(clusterGroups(joined)[0].machines).toHaveLength(count)
+    // Devices are still carried by the setup's machines, and the whole cluster's load is over what
+    // the machines in take (221% with one in, 111% with two).
+    expect(carriedOver(joined).length).toBeGreaterThan(0)
+    expect(clusterCapacityAlerts(joined)).toEqual([])
+  }
+  expect(carriedOver(withDcJoined(s, 3))).toEqual([])
+  expect(clusterCapacityAlerts(withDcJoined(s, 3))).toEqual([])
+})
+
+test('a cluster in force at go live with part of its SNMP polling machines in alerts as it did', () => {
+  // Data center kept its flow and syslog from the start and nothing is carried for it, so its 2,280
+  // devices read over the one machine in, 221% of what it takes, and over two, 111%.
+  const started = withDataCenterLive()
+  expect(carriedOver(started)).toEqual([])
+  const one = joinMachine(started, { clusters: DC })
+  expect(clusterCapacityAlerts(one)[0]).toMatchObject({
+    role: 'snmp', percent: 221, text: 'Data center is at 221% of what its 1 machine takes',
+  })
+  const two = joinMachine(one, { clusters: DC })
+  expect(clusterCapacityAlerts(two)[0]).toMatchObject({
+    role: 'snmp', percent: 111, text: 'Data center is at 111% of what its 2 machines take',
+  })
+})
+
+// West (10.64.0.0/22, 868 devices) and North (10.64.4.0/22, 852) added after go live and saved, the
+// two taking one machine named for both. West is grown (`fleet.grownClusters`): its devices load four
+// times, so its plan needs 7 machines and its carried devices count at four times, as clusterPlan's
+// tests have them.
+const westNorthAdded = (grown: string[]): NetworkAgentState => {
+  const west = setClusterTargets(addCluster(startedFleet(), 'West'), 'west', '10.64.0.0/22')
+  const both = setClusterTargets(addCluster(west, 'North'), 'north', '10.64.4.0/22')
+  const added = applyLiveMonitor(both)
+  return { ...added, fleet: { ...added.fleet, grownClusters: grown } }
+}
+
+test("a grown cluster's carried devices are left out at four times the load, so its one machine is not full", () => {
+  const s = joinMachine(westNorthAdded(['west']), { clusters: ['west'] })
+  // The setup's machines carry West's other 752 devices and all of North's 852, which has no machine.
+  expect(carriedOver(s)).toHaveLength(752 + 852)
+  // Its 3,472 over the one machine would read 337%. Left out at one times each, 2,720 would still read 264%.
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+test('a grown cluster mid-carry still alerts when the machine it shares holds more than it takes', () => {
+  const s = joinMachine(westNorthAdded(['west']), { clusters: ['west', 'north'] })
+  expect(carriedOver(s)).toHaveLength(752)
+  // The shared machine holds West's first block, 464 of its load, and North's 852: 1,316 of the 1,030
+  // it takes, 128%. The 3,008 of West's load that the setup's machines carry is not on it.
+  expect(clusterCapacityAlerts(s)).toEqual([{
+    role: 'snmp',
+    text: 'West and North need more than this machine takes. Set up another machine for one of them.',
+    percent: 128,
+    actions: ['add-machine'],
+    clusters: ['west', 'north'],
+  }])
+})
+
+// Data center kept its syslog (800 messages a second, no machine of its own) from go live and not its
+// flow; its flow is turned on after go live, 4,000 a second (1b-iii minor 2(a)).
+const dcSyslogThenFlow = (): NetworkAgentState => {
+  const kept = savedCluster(sampleReady(), 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
+    syslog: true, syslogRate: '800',
+  })
+  const started = settle(startRoles(settle(skipDiscovery(startDiscovery(kept)))))
+  const flow = setClusterFlowRate(setClusterFlow(started, 'data-center', true), 'data-center', '4000')
+  return applyLiveMonitor(flow)
+}
+
+test("a carried cluster's other kind, which it kept from the start, still has no machines yet", () => {
+  const s = dcSyslogThenFlow()
+  expect(carriedClusters(s).map(({ kinds }) => kinds)).toEqual([['flow']])
+  expect(clusterCapacityAlerts(s)).toEqual([{
+    role: 'syslog',
+    text: "Data center's syslog has no machines yet",
+    percent: 100,
+    actions: ['add-machine'],
+    clusters: DC,
+  }])
 })

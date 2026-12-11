@@ -107,7 +107,8 @@ export function initialState(): NetworkAgentState {
     // No change has been saved yet, so the setup history has no versions.
     history: { versions: [] },
     // No machine holds a role yet, none is joining, the Demo's flow volume is not raised, no cluster
-    // has been grown or put in another network, and with monitoring not started no container has either.
+    // has been grown, put in another network or removed, and with monitoring not started no container has
+    // either.
     fleet: {
       roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
       joining: 0,
@@ -115,6 +116,8 @@ export function initialState(): NetworkAgentState {
       containers: {},
       grownClusters: [],
       otherNetwork: [],
+      removedClusters: {},
+      heldKinds: {},
     },
     // The Demo has not made anything happen to a device: none is offline, none has stopped answering
     // SNMP or ping, no credential was changed, none refuses the failover, and no trap has come in.

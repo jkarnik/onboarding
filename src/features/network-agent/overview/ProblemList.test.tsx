@@ -9,9 +9,15 @@ import type { Problem } from '../logic/fleetAlerts'
 import { joinMachine } from '../logic/joining'
 import { monitoredLoads } from '../logic/load'
 import { setOfflineAfter } from '../logic/polling'
-import { discovered, live, settle, upgrading } from '../logic/testStates'
+import {
+  addCluster, removeCluster, setClusterFlow, setClusterFlowRate, setClusterTargets,
+} from '../logic/clusterEdits'
+import { applyLiveMonitor } from '../logic/discovery'
+import { includeDevice } from '../logic/exclusions'
+import { buildInventory } from '../logic/inventory'
+import { dcLive, discovered, live, settle, startedFleet, upgrading } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
-import { ProblemList, ProblemRow } from './ProblemList'
+import { ProblemList, ProblemRow, commandRows } from './ProblemList'
 
 // The notes add a pin and a card to a row, and these tests are about the rows.
 beforeEach(() => {
@@ -206,9 +212,114 @@ test('a problem with clusters shows their command', () => {
   expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
 })
 
+// An empty list of clusters is the command of a machine set up for none, which a problem about machines
+// that have no work shows, as it asks for their command to be run again without a cluster.
+test("a problem with an empty list of clusters shows the setup's own command", () => {
+  updateState(() => withOffline(0))
+  const problem: Problem = {
+    kind: 'agent', label: 'Agent or machine issue', text: 'nyc-netagent-05 was set up for Data center',
+    clusters: [],
+  }
+  render(<ProblemRow problem={problem} />)
+
+  const command = screen.getByText(/docker run/)
+  expect(command.textContent).not.toContain('NR_CLUSTERS')
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(screen.getByText('Run this command again on each machine, without a cluster.')).toBeInTheDocument()
+  expect(screen.queryByText('Run this command on a new machine.')).not.toBeInTheDocument()
+})
+
+// A problem may say what to do with the command in its own `lead`, which stands above the command in
+// place of "Run this command again on each machine, without a cluster.": the devices moved to ping only
+// ask for a new Ping only machine. A problem of machines left over from a cluster keeps the usual lead.
+test("a problem's own lead stands in place of the setup command's usual one, and the others keep theirs", () => {
+  updateState(() => withOffline(0))
+  const waiting: Problem = {
+    kind: 'agent', label: 'Agent or machine issue', clusters: [], lead: 'Run this command on a new machine.',
+    text: '58 devices moved to ping only are pinged by their SNMP machines until a Ping only machine connects.',
+  }
+  const removed: Problem = {
+    kind: 'agent', label: 'Agent or machine issue', clusters: [],
+    text: 'nyc-netagent-05 was set up for Data center, which no longer exists.',
+  }
+  render(<><ProblemRow problem={waiting} /><ProblemRow problem={removed} /></>)
+
+  const [first, second] = [rowOf('58 devices moved'), rowOf('nyc-netagent-05')]
+  const [newMachine, again] = [
+    'Run this command on a new machine.', 'Run this command again on each machine, without a cluster.',
+  ]
+  expect(within(first).getByText(newMachine)).toBeInTheDocument()
+  expect(within(first).queryByText(again)).not.toBeInTheDocument()
+  expect(within(second).getByText(again)).toBeInTheDocument()
+  expect(within(second).queryByText(newMachine)).not.toBeInTheDocument()
+  // Above its command, in each row.
+  for (const [row, lead] of [[first, newMachine], [second, again]] as const) {
+    const [command, text] = [within(row).getByText(/docker run/), within(row).getByText(lead)]
+    expect(text.compareDocumentPosition(command) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+})
+
 test('a problem without clusters shows no command', () => {
   updateState(() => withOffline(0))
   render(<ProblemList />)
 
   expect(screen.queryByText(/docker run/)).not.toBeInTheDocument()
+})
+
+// The problems of machines with no work and of a removed cluster end their sentence before the command, and
+// have a lead that says it all: run it again on each machine, without a cluster or with another cluster's.
+test('the problems of machines with no work and of a removed cluster have a lead of their own', () => {
+  updateState(() => settle(removeCluster(dcLive(), 'data-center')))
+  render(<ProblemList />)
+
+  const row = rowOf('nyc-netagent-02')
+  expect(row.textContent).not.toContain('Run their command again')
+  expect(within(row).getByText(
+    "Run this command again on each machine, without a cluster, or run another cluster's command.",
+  )).toBeInTheDocument()
+  expect(within(row).getByText(/docker run/).textContent).not.toContain('NR_CLUSTERS')
+})
+
+// A command is shown once for each pair of clusters and lead, on the first problem that has the pair: two
+// problems that ask for the same thing don't stack the same block twice, and the setup's own command under
+// two different leads stays twice.
+const problem = (text: string, more: Partial<Problem> = {}): Problem =>
+  ({ kind: 'agent', label: 'Agent or machine issue', text, ...more })
+
+test('the first problem of each pair of clusters and lead shows the command, and the rest do not', () => {
+  const [one, same, other, none] = [
+    problem('one', { clusters: ['west'] }), problem('same', { clusters: ['west'] }),
+    problem('other', { clusters: ['west', 'north'] }), problem('none'),
+  ]
+  expect([...commandRows([one, same, other, none])]).toEqual([one, other])
+  // The same clusters under a lead of their own are another pair.
+  const led = problem('led', { clusters: ['west'], lead: 'Run it.' })
+  expect([...commandRows([one, same, led, problem('led again', { clusters: ['west'], lead: 'Run it.' })])])
+    .toEqual([one, led])
+})
+
+test("the setup's own command stays under two different leads, and shows once under the same one", () => {
+  const [again, newMachine, again2] = [
+    problem('a', { clusters: [] }), problem('b', { clusters: [], lead: 'Run this command on a new machine.' }),
+    problem('c', { clusters: [] }),
+  ]
+  expect([...commandRows([again, newMachine, again2])]).toEqual([again, newMachine])
+})
+
+test('a cluster that waits and has its flow carried shows its command once', () => {
+  // West is added after go live keeping flow, and a camera of its range that nobody monitored before is
+  // included by hand, so the fleet says West waits for its machine and that its flow is waiting too.
+  const camera = buildInventory().find((d) => d.ip.startsWith('10.64.1.') && d.category === 'camera')!
+  let s = setClusterTargets(addCluster(startedFleet(), 'West'), 'west', '10.64.0.0/22')
+  s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', '4000'))
+  updateState(() => includeDevice(s, camera.id))
+  render(<ProblemList />)
+
+  expect(screen.getByText('West is waiting for its machine')).toBeInTheDocument()
+  expect(screen.getByText(/^West's flow is waiting for its machines/)).toBeInTheDocument()
+  expect(screen.getAllByText(/docker run/)).toHaveLength(1)
+  expect(screen.getAllByText('Run this command on a new machine.')).toHaveLength(1)
+  // It stands under the first of the two.
+  const first = rowOf('West is waiting')
+  expect(within(first).getByText(/docker run/).textContent).toContain('NR_CLUSTERS=west')
 })

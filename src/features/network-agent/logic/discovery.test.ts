@@ -10,8 +10,8 @@ import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } f
 import type { SnmpCredential } from './credentials'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryTicksFor,
-  discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, profileNameOf, skipDiscovery,
-  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery,
+  discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, profileNameOf, savedMonitor, skipDiscovery,
+  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery, trapsAnswerInForce,
 } from './discovery'
 import { answeredTo } from './deviceCredentials'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
@@ -20,7 +20,7 @@ import { excludeRows } from './excludeRows'
 import { buildInventory } from './inventory'
 import {
   addCredential, clusterNoCredential, moveCredential, removeCredential, replaceCredential, setFlow,
-  setNeverScanText, setSyslog, setTargetsText, startDiscoveryProblem,
+  setNeverScanText, setSyslog, setTargetsText, setTraps, startDiscoveryProblem,
 } from './monitor'
 import { startSetup } from './setup'
 import { advance } from './simulation'
@@ -88,11 +88,15 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
+      traps: false,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
       flowRate: '12,000',
       syslogRate: '3,000',
       clusters: [],
       credentialMatches: { 'cred-1': 'acme-community', 'cred-2': 'nr-poller' },
+      credentialFingerprints: {
+        'cred-1': expect.stringMatching(/^[0-9a-f]{1,8}$/), 'cred-2': expect.stringMatching(/^[0-9a-f]{1,8}$/),
+      },
     },
     extraScan: null,
   })
@@ -931,8 +935,9 @@ test('editing step 2 after discovery has started does not change the view', () =
   // It goes on over the snapshot, not over what step 2 says now.
   expect(discoveryView(tick(edited, 30))).toEqual(endOf(started()))
   // Once it is done, step 2 is an edit waiting for Save, and a credential taken out of it is out of force
-  // at once (the snapshot keeps no secret to hold it in force): nothing answers to those two any more.
-  expect(discoveryView(tick(noCredentials, 30)).found).toBe(0)
+  // at once (the snapshot keeps no secret to hold it in force): nothing answers to those two any more, but
+  // every device the discovery found stays found.
+  expect(discoveryView(tick(noCredentials, 30)).found).toBe(endOf(started()).found)
 })
 
 test('only the progress is saved, not the devices found', () => {
@@ -1199,6 +1204,27 @@ test('the fingerprint covers the credentials a cluster keeps of its own, and onl
     .not.toBe(fingerprint(dc(ownList)))
 })
 
+// Each complete credential has a fingerprint of its own, by the key its match has, so the history can
+// tell which list was edited in place: the setup's apart from a cluster's own.
+test('the snapshot keeps a fingerprint of each complete credential, the setup\'s and each cluster\'s own', () => {
+  const prints = (s: NetworkAgentState) => snapshotOfStep2(s).credentialFingerprints
+  const ownList = { credentials: 'own' as const, ownCredentials: [own], nextCredentialSeq: 2 }
+  const dc = (more: Partial<ReturnType<typeof testCluster>>) =>
+    withCluster(sample(), testCluster('data-center', 'Data center', '10.10.0.0/20', more))
+
+  expect(Object.keys(prints(sample()) ?? {})).toEqual(['cred-1', 'cred-2'])
+  expect(Object.keys(prints(dc(ownList)) ?? {})).toEqual(['cred-1', 'cred-2', 'data-center:data-center-cred-1'])
+  // A cluster on the setup's list, or one holding credentials it doesn't use, keeps none.
+  expect(prints(dc({}))).toEqual(prints(sample()))
+  expect(prints(dc({ ownCredentials: [own], nextCredentialSeq: 2 }))).toEqual(prints(sample()))
+  // One credential edited in place moves its own fingerprint only.
+  const rotated = prints(dc({ ...ownList, ownCredentials: [{ ...own, authPassphrase: 'rotated-auth-2027' }] }))
+  const before = prints(dc(ownList))
+  expect(rotated?.['data-center:data-center-cred-1']).not.toBe(before?.['data-center:data-center-cred-1'])
+  expect(rotated?.['cred-1']).toBe(before?.['cred-1'])
+  expect(rotated?.['cred-2']).toBe(before?.['cred-2'])
+})
+
 // While the first discovery runs, a cluster's ranges and the list of its own credentials are what it
 // scans (a change restarts it), and a credential edited in place is not (it goes on, as the setup's does).
 test('while discovery runs, a cluster\'s ranges or credential list restart it, an edit in place does not', () => {
@@ -1239,34 +1265,63 @@ test('a snapshot saved before it kept which devices a credential answers finds e
 
 // Removing acts at once after the first discovery: a credential, a cluster or a cluster's own credential
 // that step 2 drops is out of force, since the snapshot keeps no secret to hold it in force or to bring it
-// back with Discard changes. Its devices go back through their allowed list, for the devices found as for
-// each device's answer. What is added, or moved, waits for Save.
+// back with Discard changes. Its devices go back through their allowed list (answeredTo), and the devices
+// found stay found: one that answers none is only pinged, with the alert of credentialAlerts.ts (spec §5).
+// What is added, or moved, waits for Save.
 const dcCluster = () => testCluster('data-center', 'Data center', '10.10.0.0/20',
   { credentials: 'own', ownCredentials: [own], nextCredentialSeq: 2 })
 const hostnames = (s: NetworkAgentState) => foundDevices(s).map((d) => d.hostname)
 const v2cOnly = (s: NetworkAgentState): NetworkAgentState =>
   ({ ...s, monitor: { ...s.monitor, credentials: [SAMPLE_CREDENTIALS[0]] } })
-test('a credential removed after the first discovery stops answering and finding its devices at once', () => {
+test('a credential removed after the first discovery stops answering to its devices at once, and they stay found', () => {
   const done = discoveredWith()
   const store = firstStore(done)
   const removed = { ...done, monitor: { ...done.monitor, credentials: done.monitor.credentials.filter((c) => c.id !== 'cred-1') } }
   expect(answeredTo(store, done)).toMatchObject({ credentialId: 'cred-1' })
   expect(answeredTo(store, removed)).toBeNull()
   // The stores and the head office's phones answered only to the community; the data centers and the
-  // head office's routers answer to the user that is left.
+  // head office's routers answer to the user that is left. All of them are still found.
   expect(foundDevices(done)).toHaveLength(10214)
-  const left = foundDevices(removed)
-  expect(left.length).toBeGreaterThan(0)
-  expect(left.length).toBeLessThan(10214)
-  expect(left.some((d) => d.ip.startsWith('10.64.'))).toBe(false)
+  expect(foundDevices(removed).map((d) => d.id)).toEqual(foundDevices(done).map((d) => d.id))
+  expect(foundDevices(removed).some((d) => d.ip.startsWith('10.64.'))).toBe(true)
   expect(hostnames(removed)).toEqual(expect.arrayContaining(['TX-DAL-DC01-SW1', 'NY-NYC-HQ01-RTR1']))
-  expect(discoveryView(removed).found).toBe(left.length)
-  // The snapshot is still the last discovery's, and saving takes what was already in force.
+  expect(discoveryView(removed).found).toBe(10214)
+  // The snapshot is still the last discovery's. Before go live, saving makes the list the discovery's
+  // own, which only the devices that answer to the user find.
   expect(snapshotDevices(removed.discovery.snapshot!)).toHaveLength(10214)
-  expect(foundDevices(applyLiveMonitor(removed)).map((d) => d.id)).toEqual(left.map((d) => d.id))
+  expect(foundDevices(applyLiveMonitor(removed)).length).toBeLessThan(10214)
+  expect(applyLiveMonitor(removed).discovery.snapshot!.foundWith).toBeUndefined()
   const discarded = discardLiveMonitor(removed)
   expect(discarded.monitor.credentials.map((c) => c.id)).toEqual(['cred-2'])
-  expect(foundDevices(discarded)).toHaveLength(left.length)
+  expect(foundDevices(discarded)).toHaveLength(10214)
+})
+// After go live the devices the baseline found stay found, saved or not (spec §5: "None works: SNMP
+// polling of the device stops, though ping still says whether it's online"): a removed credential and
+// one edited in place and saved leave every device found, and each goes through the list it now has.
+test('after go live a credential removed or replaced and saved leaves every device found', () => {
+  const live = liveOver()
+  const ids = idsOf(foundDevices(live))
+  const phone = foundDevices(live).find((d) => d.hostname.includes('HQ01') && answeredTo(d, live)?.credentialId === 'cred-1')!
+  expect(ids).toHaveLength(10214)
+
+  const removed = removeCredential(live, 'cred-1')
+  const replaced = replaceCredential(live, { id: 'cred-1', version: 'v2c', community: 'a-new-community' })
+  expect(idsOf(foundDevices(removed))).toEqual(ids)
+  for (const edited of [removed, replaced]) {
+    const saved = applyLiveMonitor(edited)
+    expect(liveMonitorAction(edited)).toBe('save')
+    expect(idsOf(foundDevices(saved))).toEqual(ids)
+    expect(discoveryView(saved).found).toBe(10214)
+    // The snapshot keeps the credential it no longer lists for the setup's list, so the devices that
+    // accepted it are still in its own scope, and are tried with the list it has.
+    expect(saved.discovery.snapshot!.foundWith).toEqual(['|acme-community'])
+    expect(snapshotDevices(saved.discovery.snapshot!)).toHaveLength(10214)
+    expect(answeredTo(phone, saved)).toBeNull()
+  }
+  // A range the snapshot no longer scans takes its devices with it, the baseline's included.
+  const narrowed = applyLiveMonitor(setTargetsText(removed, '10.10.0.0/16'))
+  expect(foundDevices(narrowed).length).toBeLessThan(10214)
+  expect(foundDevices(narrowed).every((d) => d.ip.startsWith('10.10.'))).toBe(true)
 })
 test('a credential added after the first discovery waits for Save: it finds nothing before', () => {
   const done = discoveredWith()
@@ -1277,7 +1332,7 @@ test('a credential added after the first discovery waits for Save: it finds noth
   expect(foundDevices(added).map((d) => d.id)).toEqual(before.map((d) => d.id))
   expect(foundDevices(applyLiveMonitor(added))).toHaveLength(foundDevices(done).length)
 })
-test('a cluster removed after the first discovery gives its devices back to the setup\'s list at once', () => {
+test('a cluster removed after the first discovery gives its devices back to the setup\'s list at once, and they stay found', () => {
   // The setup's list is a community, which no device of a data center answers to.
   const done = skipDiscovery(startDiscovery(withCluster(v2cOnly(sample()), dcCluster())))
   const sw = snapshotDevices(done.discovery.snapshot!).find((d) => d.hostname === 'TX-DAL-DC01-SW1')!
@@ -1285,21 +1340,21 @@ test('a cluster removed after the first discovery gives its devices back to the 
   expect(answeredTo(sw, done)).toMatchObject({ credentialId: 'data-center-cred-1' })
   expect(hostnames(done)).toContain('TX-DAL-DC01-SW1')
   expect(answeredTo(sw, removed)).toBeNull()
-  expect(hostnames(removed)).not.toContain('TX-DAL-DC01-SW1')
+  expect(hostnames(removed)).toContain('TX-DAL-DC01-SW1')
   expect(discardLiveMonitor(removed).monitor.clusters).toEqual([])
-  expect(hostnames(discardLiveMonitor(removed))).not.toContain('TX-DAL-DC01-SW1')
+  expect(hostnames(discardLiveMonitor(removed))).toContain('TX-DAL-DC01-SW1')
   // With the sample's own list in force the same devices go on answering, to the user of the setup's list.
   const sampleDone = discoveredWith(dcCluster())
   expect(answeredTo(sw, { ...sampleDone, monitor: { ...sampleDone.monitor, clusters: [] } }))
     .toEqual({ credentialId: 'cred-2', position: 2, cluster: null })
 })
-test('a cluster\'s own credential removed after the first discovery stops answering and finding at once', () => {
+test('a cluster\'s own credential removed after the first discovery stops answering at once, and its devices stay found', () => {
   const done = discoveredWith(dcCluster())
   const sw = snapshotDevices(done.discovery.snapshot!).find((d) => d.hostname === 'TX-DAL-DC01-SW1')!
   const removed = changeCluster(done, 'data-center', { ownCredentials: [], nextCredentialSeq: 2 })
   expect(hostnames(done)).toContain('TX-DAL-DC01-SW1')
   expect(answeredTo(sw, removed)).toBeNull()
-  expect(hostnames(removed)).not.toContain('TX-DAL-DC01-SW1')
+  expect(hostnames(removed)).toContain('TX-DAL-DC01-SW1')
   // Step 2 can't be saved with a cluster that has its own list and no complete credential in it
   // (clusterNoCredential): nothing to save until the cluster takes the setup's list or a new credential.
   expect(startDiscoveryProblem(removed)).toBe(clusterNoCredential('Data center'))
@@ -1377,4 +1432,51 @@ test('a cluster\'s IP exclusions and flow answers, saved, move nothing found and
   expect(saved.discovery.snapshot?.clusters?.[0]).toMatchObject({ excludeText: '10.10.19.0/27', syslog: true, syslogRate: '900' })
   expect(foundDevices(saved)).toHaveLength(10214)
   expect(liveMonitorAction(saved)).toBe('none')
+})
+
+// Step 2's traps answer is kept in the snapshot, and once the first discovery is done it is a step 2
+// answer like flow and syslog: in force when saved, and put back by Discard. The answer is in force as
+// typed until then. The discovery here is done and shared, as no test changes a state in place.
+const trapsDone = skipDiscovery(startDiscovery(sample()))
+const withoutTraps = (s: NetworkAgentState): NetworkAgentState => {
+  const { traps: _traps, ...snapshot } = snapshotOf(s)
+  return { ...s, discovery: { ...s.discovery, snapshot } }
+}
+test('the snapshot keeps step 2\'s traps answer', () => {
+  expect(snapshotOfStep2(sample()).traps).toBe(false)
+  expect(snapshotOfStep2(setTraps(sample(), true)).traps).toBe(true)
+})
+test('before the first discovery is done the traps answer in force is step 2\'s, and after it the saved one', () => {
+  const running = setTraps(started(), true)
+  expect([trapsAnswerInForce(running), savedMonitor(running)]).toEqual([true, null])
+  const draft = setTraps(trapsDone, true)
+  expect([trapsAnswerInForce(draft), savedMonitor(draft)?.traps, draft.monitor.traps]).toEqual([false, false, true])
+  expect(trapsAnswerInForce(applyLiveMonitor(draft))).toBe(true)
+})
+test('a traps answer changed after the first discovery is one change to save, and scans and finds nothing', () => {
+  const draft = setTraps(trapsDone, true)
+  expect(liveMonitorAction(draft)).toBe('save')
+  const saved = applyLiveMonitor(draft)
+  expect(snapshotOf(saved).traps).toBe(true)
+  expect([saved.discovery.extraScan, saved.discovery.status]).toEqual([null, 'done'])
+  expect(foundDevices(saved)).toHaveLength(foundDevices(trapsDone).length)
+  expect(liveMonitorAction(saved)).toBe('none')
+  expect(liveMonitorAction(setTraps(saved, false))).toBe('save')
+})
+test('Discard puts a traps answer back to the saved one, beside the other answers', () => {
+  const draft = setFlow(setTraps(trapsDone, true), !trapsDone.monitor.flow)
+  const discarded = discardLiveMonitor(draft)
+  expect([discarded.monitor.traps, discarded.monitor.flow]).toEqual([false, trapsDone.monitor.flow])
+  expect(discardLiveMonitor(setTraps(trapsDone, false))).toBe(trapsDone)
+})
+test('a snapshot saved before the traps answer was kept compares as unchanged, and step 2\'s answer is the one in force', () => {
+  const older = withoutTraps(setTraps(trapsDone, true))
+  expect([liveMonitorAction(older), trapsAnswerInForce(older)]).toEqual(['none', true])
+  expect(applyLiveMonitor(older)).toBe(older)
+  expect(snapshotOf(applyLiveMonitor(setFlow(older, !older.monitor.flow))).traps).toBe(true)
+})
+test('Start discovery pressed again while it runs takes a new traps answer and goes on as it was', () => {
+  const running = tick(started(), 5)
+  const again = startDiscovery(setTraps(running, true))
+  expect([again.discovery.status, again.discovery.ticks, snapshotOf(again).traps]).toEqual(['running', 5, true])
 })
