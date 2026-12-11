@@ -5,6 +5,9 @@ import { NM_NOTES } from './notes'
 
 const entries = Object.entries(NM_NOTES)
 
+// Everything a note says, as one text.
+const textOf = (note: Note) => [note.title, ...note.parts.flatMap((p) => [p.label, p.text])].join('\n')
+
 test('has a note for each Network management element', () => {
   // One on the tagging rule that gives optic readings an owner, one on how a site gets its name.
   // Sorted, so the order the file lists them in doesn't matter.
@@ -47,16 +50,13 @@ test('behaviour notes start with What happens, then Backend', () => {
 })
 
 test('no note names Kentik', () => {
-  const everything = entries
-    .flatMap(([, note]) => [note.title, ...note.parts.flatMap((p) => [p.label, p.text])])
-    .join('\n')
+  const everything = entries.map(([, note]) => textOf(note)).join('\n')
   expect(everything).not.toMatch(/kentik/i)
 })
 
 // A note is text people read on screen, in a narrow card, so a plain hyphen could leave "SD-" ending one
 // line and "WAN" starting the next (the same test as in logic/siteNaming.test.ts).
 test('"SD‑WAN" never breaks', () => {
-  const textOf = (note: Note) => [note.title, ...note.parts.flatMap((p) => [p.label, p.text])].join('\n')
   // The key goes into the check, so a failure names the note.
   for (const [key, note] of entries) expect(textOf(note), key).not.toContain('SD-WAN')
   // The Site names note does say it, so the check above has something to find.
