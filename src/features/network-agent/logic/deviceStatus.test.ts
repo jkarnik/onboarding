@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
 import { addCluster, setClusterTargets } from './clusterEdits'
-import { carriedOver } from './clusterPlan'
+import { carriedOver, clusterShares } from './clusterPlan'
 import { startRoles } from './containers'
 import { applyLiveMonitor, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { moveToPingOnly } from './exclusions'
@@ -366,4 +366,57 @@ test("once a Ping only machine takes the ping role, the 58 are its devices and n
   const left = new Set(polledBySetup(joined))
   expect(held.some((id) => left.has(id))).toBe(false)
   expect(left.size + held.length).toBe(deviceStatusCounts(joined).monitored)
+})
+
+// A cluster of several blocks with one of its machines in (Ruling E3, 09 phase review): Data center
+// (10.10.0.0/20 and 10.10.16.0/21, 2,280 devices) is added after go live with 3 blocks of SNMP polling, and
+// the machine for the first connects. It polls that block's 710 devices; the other 1,570 are carried
+// over, still polled by the setup's machines; and every monitored device has one poller and is online.
+const dataCenterAdded = (s: NetworkAgentState): NetworkAgentState =>
+  applyLiveMonitor(setClusterTargets(addCluster(s, 'Data center'), 'data-center', '10.10.0.0/20\n10.10.16.0/21'))
+const withDataCenterMachine = (s: NetworkAgentState): NetworkAgentState =>
+  settleRoles(joinMachine(s, { clusters: ['data-center'] }))
+
+// Every device the machines of the SNMP and Ping only roles poll, one entry for each time it is listed.
+const polledByAll = (s: NetworkAgentState): string[] =>
+  [...s.fleet.roles.snmp, ...s.fleet.roles.ping].flatMap((name) => devicesPolledBy(s, name))
+
+// What holds with Data center's first machine in, by the machine that polls its block: that machine's
+// devices are its block and none of them is carried, the carried 1,570 are on the setup's machines
+// alone, and each of the 9,870 monitored devices is listed by one machine.
+function expectBlockAndCarry(s: NetworkAgentState, block: string[], dataCenter: string): void {
+  const carried = carriedOver(s), carriedSet = new Set(carried)
+  expect(carried).toHaveLength(1570)
+  expect(block).toHaveLength(710)
+  expect(block.some((id) => carriedSet.has(id))).toBe(false)
+  const range = parseTargets('10.10.0.0/20\n10.10.16.0/21').entries
+  const addressOf = new Map(buildInventory().map(({ id, ip }) => [id, ip]))
+  expect(block.every((id) => inTargets(range, ipToNumber(addressOf.get(id)!)!))).toBe(true)
+  const setups = s.fleet.roles.snmp.filter((name) => name !== dataCenter)
+  const held = new Set(setups.flatMap((name) => devicesPolledBy(s, name)))
+  expect(carried.every((id) => held.has(id))).toBe(true)
+  expect(block.some((id) => held.has(id))).toBe(false)
+  const polled = polledByAll(s)
+  expect(new Set(polled).size).toBe(polled.length)
+  expect(polled).toHaveLength(deviceStatusCounts(s).monitored)
+}
+
+test("Data center added live with one of its 3 machines in: it polls its block, the setup's carry the other 1,570", () => {
+  const added = dataCenterAdded(startedOnce())
+  expect(carriedOver(added)).toHaveLength(2280)
+  const s = withDataCenterMachine(added), machine = lastMachine(s).name
+  expect(clusterShares(s)[machine]).toBe(710)
+  expectBlockAndCarry(s, devicesPolledBy(s, machine), machine)
+  expect(deviceStatusCounts(s)).toEqual({ monitored: 9870, online: 9870, offline: 0, unknown: 0 })
+})
+
+test("when that machine fails, a failover machine takes its block, and the same holds with every device online", () => {
+  const s = withDataCenterMachine(dataCenterAdded(startedOnce())), machine = lastMachine(s).name
+  const block = devicesPolledBy(s, machine)
+  const failed = failMachine(s, machine)
+  const [takeover] = failed.recovery.takeovers
+  expect(takeover.failed).toBe(machine)
+  expect(devicesPolledBy(failed, takeover.by)).toEqual(block)
+  expectBlockAndCarry(failed, devicesPolledBy(failed, takeover.by), takeover.by)
+  expect(deviceStatusCounts(failed)).toEqual({ monitored: 9870, online: 9870, offline: 0, unknown: 0 })
 })
