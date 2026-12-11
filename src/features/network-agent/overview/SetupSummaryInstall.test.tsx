@@ -69,7 +69,7 @@ test('the Install section lists the settings of step 1, and Edit address sits by
   renderPage()
 
   expect(linesOf('Install')).toEqual([
-    'Setup type: Advanced',
+    'Setup type: AdvancedSwitch to simpleRemove the company registry first.',
     'Data region: EU · Locked: machines send their data there',
     'Proxy: http://proxy.acme.com:3128',
     `Images: ${REGISTRY} (version 2.4.0)Edit address`,
@@ -84,7 +84,8 @@ test('a simple setup has no Images line and no Edit address', () => {
   renderPage()
 
   expect(linesOf('Install')).toEqual([
-    'Setup type: Simple', 'Data region: US · Locked: machines send their data there', 'Proxy: none',
+    'Setup type: SimpleSwitch to advanced', 'Data region: US · Locked: machines send their data there',
+    'Proxy: none',
   ])
   expect(screen.queryByRole('button', { name: 'Edit address' })).not.toBeInTheDocument()
 })

@@ -278,12 +278,15 @@ export function withClusters(before: Change = (s) => s): NetworkAgentState {
 
 // The sample with traps on, `monitor` laid over step 2, and one cluster, "Data center" (10.10.0.0/20 and
 // 10.10.16.0/21, number 1, the setup's credentials), that keeps 4,000 flow records and 800 syslog
-// messages a second on machines of its own: 2,280 devices, discovered.
-export function withDataCenter(monitor: Partial<MonitorState> = {}): NetworkAgentState {
+// messages a second on machines of its own: 2,280 devices, discovered. `cluster` is laid over the
+// cluster as it is saved, for a test that gives Data center lists or credentials of its own.
+export function withDataCenter(
+  monitor: Partial<MonitorState> = {}, cluster: Partial<Cluster> = {},
+): NetworkAgentState {
   const ready = sampleReady()
   const step2 = { ...ready, monitor: { ...ready.monitor, traps: true, ...monitor } }
   const saved = savedCluster(step2, 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
-    flow: true, flowRate: '4000', syslog: true, syslogRate: '800',
+    flow: true, flowRate: '4000', syslog: true, syslogRate: '800', ...cluster,
   })
   return settle(skipDiscovery(startDiscovery(saved)))
 }
@@ -311,8 +314,10 @@ export function withDataCenterLive(): NetworkAgentState {
 // withDataCenter with Data center's machines joined after the first, as many as its plan needs, each
 // named for it (`-e NR_CLUSTERS=data-center`): its k SNMP polling machines, then 3 for its flow and 1
 // for its syslog, in that order. The first machine polls for the setup, and monitoring has not started.
-export function dcJoined(): NetworkAgentState {
-  let s = withDataCenter()
+export function dcJoined(
+  monitor: Partial<MonitorState> = {}, cluster: Partial<Cluster> = {},
+): NetworkAgentState {
+  let s = withDataCenter(monitor, cluster)
   const [dc] = clusterPlans(s)
   for (let i = 0; i < dc.machines + dc.flowMachines + dc.syslogMachines; i++) {
     s = joinMachine(s, { clusters: [dc.cluster.id] })

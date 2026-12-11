@@ -1,4 +1,5 @@
 import type { Note } from '../../../components/notes/types'
+import type { SetupMode } from '../types'
 
 // The notes pinned to the six setup steps, with all their text in one place so that a note is
 // quick to add or reword. A key starts with the step its element is on, and a screen hands the
@@ -1027,4 +1028,59 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       },
     ],
   },
+}
+
+// The notes of step 5's defaults as a simple setup words them. A simple setup has no polling per profile
+// (its profiles table has no lists, no Customize or Edit), so these leave out each sentence about a
+// profile's own interval, its override, or SNMP turned off for one profile, and keep the rest. Only the
+// notes that had such a sentence are here; every other note is the same in both kinds of setup.
+const SIMPLE_SETUP_NOTES: Readonly<Partial<Record<SetupNoteKey, Note>>> = {
+  reviewDefaults: {
+    id: 'reviewDefaults',
+    title: 'Defaults',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Every device is pinged, and every device not on ping only is also polled with SNMP, at the ' +
+          'intervals chosen here. With SNMP turned off, every device is ping only.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'A change reaches the machines with no restart, and the plan in step 6 re-sizes: ' +
+          'polling twice as often doubles the SNMP load.',
+      },
+    ],
+  },
+  reviewPingAlways: {
+    id: 'reviewPingAlways',
+    title: 'Ping always on',
+    kind: 'behaviour',
+    parts: [
+      SETUP_NOTES.reviewPingAlways.parts[0],
+      {
+        label: 'Backend',
+        text:
+          'Every monitored device is pinged. SNMP can still be off by default, ' +
+          'which makes devices ping only.',
+      },
+    ],
+  },
+  reviewOfflineAfter: {
+    id: 'reviewOfflineAfter',
+    title: 'Offline after missed pings',
+    kind: 'behaviour',
+    parts: [
+      SETUP_NOTES.reviewOfflineAfter.parts[0],
+      { label: 'Backend', text: 'One number for the whole setup.' },
+    ],
+  },
+}
+
+// The note for an element in a setup of the given kind: the simple wording where a simple setup has one,
+// else the note itself. An advanced setup always gets the note in SETUP_NOTES, word for word.
+export function setupNote(key: SetupNoteKey, mode: SetupMode): Note {
+  return (mode === 'simple' ? SIMPLE_SETUP_NOTES[key] : undefined) ?? SETUP_NOTES[key]
 }

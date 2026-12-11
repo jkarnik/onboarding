@@ -10,7 +10,7 @@ import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/ne
 import { clustersInForce } from '../logic/clusters'
 import { REGISTRY_ADDRESS_NEEDED, commandAddress, setRegistryAddress } from '../logic/install'
 import { joinToken } from '../logic/recovery'
-import { OVERVIEW_PATH } from '../logic/setup'
+import { OVERVIEW_PATH, setSetupMode, simpleRefusal } from '../logic/setup'
 import { renameSetup, setupNameProblem } from '../logic/setups'
 import { setupSummary } from '../logic/setupSummary'
 import type { SummarySection } from '../logic/setupSummary'
@@ -27,8 +27,9 @@ import { RecoveryPanel } from './RecoveryPanel'
 // Install, Machines, What to monitor, Excluded devices, Profiles and polling, Flow while flow is live,
 // Deployment plan), each a list of its lines and the links to the page or step that changes it. The Name
 // section is a field, with Save beside it, in place of a list (NameField), and the page keeps only what is
-// typed in it. Install says step 1's settings; with the company's registry its Images line has Edit
-// address at its end, which opens a field in the line (EditAddress). Under the machines, the command that
+// typed in it. Install says step 1's settings: its Setup type line has Switch to advanced, or Switch to
+// simple, at its end (SetupTypeSwitch), and with the company's registry its Images line has Edit address
+// at its end, which opens a field in the line (EditAddress). Under the machines, the command that
 // adds a machine is followed by one for each cluster in force, which carries the cluster's id. The
 // sections, their lines and their links come from the saved demo through the logic (setupSummary), so the
 // page follows an edit, the scan of an added range, a machine that fails and the one that replaces it.
@@ -211,6 +212,11 @@ function NameField() {
 // it holds none, it says REGISTRY_ADDRESS_NEEDED, which is also why Save is off.
 const ADDRESS_HINT = 'Machines use the saved address from their next image pull.'
 
+// The switch of the setup type line is its button and, while the button is off, the reason beside it, in
+// the quiet words of a reason a button is off (as under Continue in the steps).
+const SWITCH: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' }
+const REASON: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
+
 // The field Edit address opens takes a row of its own under the Images line, with Save and Cancel under it.
 const EDITOR: CSSProperties = { flexBasis: '100%' }
 const EDITOR_BUTTONS: CSSProperties = { display: 'flex', gap: 8 }
@@ -276,6 +282,31 @@ function EditAddress() {
   )
 }
 
+// The control of the setup type line: Switch to advanced in a simple setup, Switch to simple in an
+// advanced one. The switch is a version of the history, as the store records it (setSetupMode). Switch to
+// simple is off while something advanced is in use, with the reason beside it (simpleRefusal) and read
+// out as the button's description, and on again once the last part is removed. The button stays the same
+// element through a switch, so it keeps the focus the press gave it.
+function SetupTypeSwitch() {
+  const state = useNetworkAgent()
+  const reasonId = useId()
+  const toSimple = state.mode === 'advanced'
+  const refusal = toSimple ? simpleRefusal(state) : null
+  return (
+    <span style={SWITCH}>
+      <Button
+        variant="ghost"
+        disabled={refusal !== null}
+        aria-describedby={refusal === null ? undefined : reasonId}
+        onClick={() => updateState((s) => setSetupMode(s, toSimple ? 'simple' : 'advanced'))}
+      >
+        {toSimple ? 'Switch to simple' : 'Switch to advanced'}
+      </Button>
+      {refusal !== null && <span id={reasonId} style={REASON}>{refusal}</span>}
+    </span>
+  )
+}
+
 // The links of a section, under its lines. The Edit of What to monitor carries the page's one note, which
 // says what every Edit does: the pin goes just after the link, as that is a button's place.
 function SectionLinks({ id, links }: { id: SummarySection['id']; links: SummarySection['links'] }) {
@@ -315,10 +346,13 @@ export function SetupSummaryPage() {
 
   if (!state.golive.started) return <Navigate to={OVERVIEW_PATH} replace />
 
-  // The control at the end of a line of Install: Edit address by the Images line of a company registry
-  // (New Relic's has no address to edit, and a simple setup has no Images line).
+  // The control at the end of a line of Install: the switch by the setup type line, and Edit address by
+  // the Images line of a company registry (New Relic's has no address to edit, and a simple setup has no
+  // Images line).
   const installControl = (line: string): ReactNode =>
-    line.startsWith('Images: ') && state.install.registry.source === 'company' ? <EditAddress /> : null
+    line.startsWith('Setup type: ')
+      ? <SetupTypeSwitch />
+      : line.startsWith('Images: ') && state.install.registry.source === 'company' ? <EditAddress /> : null
 
   return (
     <NotesLayout>

@@ -1,4 +1,5 @@
 import type { NetworkAgentState, SetupMode, SetupStepKey } from '../types'
+import { listOf } from './planText'
 
 // The six setup steps in the order a customer works through them. `target` is the time goal
 // shown next to each step.
@@ -71,8 +72,45 @@ export function isStepReachable(s: NetworkAgentState, step: SetupStepKey): boole
   return i >= 0 && i <= stepIndex(s.currentStep)
 }
 
-// Step 1's simple or advanced choice. It only sets the mode: nothing the customer has set up is changed or
-// lost by it. Going back to simple from advanced has rules of its own (phase 10), which come on top of this.
+// The parts of an advanced setup that keep it advanced, one check each and in the order a refusal names
+// them. A check gives the part's name as the sentence says it ("the 4 clusters"), or null when the part
+// is not in use. A part later phases add (the secret manager, after the company registry) is one more
+// entry here and one more test.
+const ADVANCED_PARTS: ReadonlyArray<(s: NetworkAgentState) => string | null> = [
+  // Step 2's clusters, not only those in force: once the first discovery is done, a cluster added and
+  // not yet saved is not in force, but its next Save would put it in force in a setup that shows no
+  // Clusters section to remove it from. A cluster counts as one part whatever it has of its own.
+  ({ monitor: { clusters } }) =>
+    clusters.length === 0 ? null : clusters.length === 1 ? 'the cluster' : `the ${clusters.length} clusters`,
+  // A cluster removed after go live leaves its machines set up for it (removeCluster), and a simple
+  // setup has no command to run them again without it.
+  ({ monitor, machines }) => {
+    const ids = new Set(monitor.clusters.map((c) => c.id))
+    return machines.some((m) => m.clusters.some((id) => !ids.has(id)))
+      ? 'the machines still set up for a removed cluster'
+      : null
+  },
+  ({ install }) => (install.registry.source === 'company' ? 'the company registry' : null),
+  ({ polling }) => (Object.keys(polling.overrides).length > 0 ? 'the polling overrides' : null),
+]
+
+// What an advanced setup uses that a simple one doesn't show, by name and in the order of ADVANCED_PARTS.
+// A Local profile in the account doesn't count, whichever setup made it.
+export function advancedInUse(s: NetworkAgentState): string[] {
+  return ADVANCED_PARTS.flatMap((part) => part(s) ?? [])
+}
+
+// Why the setup can't go back to simple, or null when it can: "Remove the 4 clusters and the company
+// registry first."
+export function simpleRefusal(s: NetworkAgentState): string | null {
+  const inUse = advancedInUse(s)
+  return inUse.length === 0 ? null : `Remove ${listOf(inUse)} first.`
+}
+
+// Step 1's simple or advanced choice. A setup can go advanced at any time and it only sets the mode:
+// nothing the customer has set up is changed or lost by it. It goes back to simple only while nothing
+// advanced is in use (simpleRefusal), and until then the same state comes back.
 export function setSetupMode(s: NetworkAgentState, mode: SetupMode): NetworkAgentState {
-  return s.mode === mode ? s : { ...s, mode }
+  if (s.mode === mode) return s
+  return mode === 'simple' && simpleRefusal(s) !== null ? s : { ...s, mode }
 }

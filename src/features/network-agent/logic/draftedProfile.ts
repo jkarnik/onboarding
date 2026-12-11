@@ -30,8 +30,8 @@ export function draftedProfilePath(profileId: string, backTo: string): string {
 // is null when the stage says otherwise. `inUse` is null until the draft is in use. `stages` are the
 // four of the pull request's way, each done or not. `outcome` is what happens, or happened, when the
 // pull request merges. `inUseNow` is that the draft is in use (the model is monitoring), which is when
-// the screen offers Edit in profile builder and View pull request. The `dialog` is what View pull
-// request opens.
+// the screen offers Edit in profile builder, in an advanced setup only, and View pull request, in both.
+// The `dialog` is what View pull request opens.
 export interface DraftedProfileView {
   model: DraftModelId
   title: string
@@ -88,13 +88,13 @@ function stagesOf(progress: DraftProgress): DraftedProfileView['stages'] {
 // What happens when the pull request merges: a draft nobody changed becomes Standard, and one the
 // customer changed stays their Local profile (see draftTurnedStandard). A draft that merged unchanged
 // and was customized after is Local again, as a copy of the Standard profile, which is the row that
-// has its devices (inUseLine), so the line says that and not that the copy was removed.
+// has its devices (inUseLine), so the line says that and not that the copy was removed. Before the
+// merge a simple setup is told nothing of an edit, as the screen offers it none (Edit in profile
+// builder is advanced's); the lines after the merge say what happened, so they are the same in both.
 function outcomeOf(s: NetworkAgentState, model: Readonly<DraftModelDef>): string {
   if (!isMerged(s.drafts[model.id])) {
-    return (
-      'When it merges, this profile becomes Standard. ' +
-      'If you edit it, it stays Local and keeps working either way.'
-    )
+    const becomes = 'When it merges, this profile becomes Standard.'
+    return s.mode === 'advanced' ? `${becomes} If you edit it, it stays Local and keeps working either way.` : becomes
   }
   if (!draftTurnedStandard(s, model.id)) {
     return 'Merged: you had edited this profile, so it stays Local and keeps working.'

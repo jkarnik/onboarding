@@ -8,7 +8,7 @@ import {
   MISSED_PINGS_CHOICES, PING_ALWAYS_ON, PING_CHOICES, SNMP_CHOICES, intervalWords, missedPingsWords,
   offlineAfterHint, setDefault, setOfflineAfter,
 } from '../logic/polling'
-import { SETUP_NOTES } from '../notes/setupNotes'
+import { setupNote } from '../notes/setupNotes'
 import type { PollKind, PollSetting } from '../types'
 
 // The polling defaults of step 5 and of the Profiles page: how every device is monitored, unless its
@@ -19,7 +19,8 @@ import type { PollKind, PollSetting } from '../types'
 // it has no box, and the words beside its list say why. SNMP off makes the devices of every profile that
 // doesn't set its own ping only. SNMP, when it is off, keeps its interval, greyed in its list, and
 // turning it on again brings back the interval it had. A profile follows these defaults except for the
-// overrides set on its row in the Profiles table.
+// overrides set on its row in the Profiles table. A simple setup has no overrides per profile, so there
+// the title and the notes say nothing of a profile (setupNote, in notes/setupNotes.ts).
 //
 // Four notes are pinned here: the engineering one on the whole panel, since Ping and SNMP making one
 // entity is about how both are monitored, the one about defaults and overrides on the title, the one
@@ -35,6 +36,10 @@ const PANEL: CSSProperties = {
 const SPACING: CSSProperties = { margin: '0 0 20px' }
 
 const TITLE: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
+
+// The words of the title. An advanced setup's profiles can poll on their own, and a simple setup's can't.
+const TITLE_ADVANCED = 'How every device is monitored, unless its profile says otherwise'
+const TITLE_SIMPLE = 'How every device is monitored'
 
 // The rows, one under the other, so that the words that come beside the Ping list never push the
 // other row about.
@@ -142,18 +147,20 @@ export function PollingDefaults({ level = 3 }: { level?: 2 | 3 }) {
   const state = useNetworkAgent()
   const { ping, snmp } = state.polling.defaults
   const Title = level === 2 ? 'h2' : 'h3'
+  // A simple setup has no polling per profile, so its title and notes say nothing of a profile.
+  const { mode } = state
   return (
     <div style={SPACING}>
-      <Noted note={SETUP_NOTES.reviewEntity}>
+      <Noted note={setupNote('reviewEntity', mode)}>
         <section style={PANEL}>
-          <Noted note={SETUP_NOTES.reviewDefaults} inline>
-            <Title style={TITLE}>How every device is monitored, unless its profile says otherwise</Title>
+          <Noted note={setupNote('reviewDefaults', mode)} inline>
+            <Title style={TITLE}>{mode === 'advanced' ? TITLE_ADVANCED : TITLE_SIMPLE}</Title>
           </Noted>
           <div style={ROWS}>
-            <Noted note={SETUP_NOTES.reviewPingAlways}>
+            <Noted note={setupNote('reviewPingAlways', mode)}>
               <DefaultRow kind="ping" setting={ping} />
             </Noted>
-            <Noted note={SETUP_NOTES.reviewOfflineAfter}>
+            <Noted note={setupNote('reviewOfflineAfter', mode)}>
               <OfflineRow offlineAfter={state.polling.offlineAfter} hint={offlineAfterHint(state)} />
             </Noted>
             <DefaultRow kind="snmp" setting={snmp} />

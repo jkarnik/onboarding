@@ -8,15 +8,17 @@ import {
   getState, initialState, resetNetworkAgent, updateAccount, updateState,
 } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
-import { EXTRA_SCAN_TICKS, applyLiveMonitor } from '../logic/discovery'
+import { EXTRA_SCAN_TICKS, applyLiveMonitor, snapshotOfStep2 } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
 import { setupHistory } from '../logic/history'
 import { setSyslog, setTargetsText } from '../logic/monitor'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
-import { SETUP_SUMMARY_PATH, startSetup } from '../logic/setup'
+import { SETUP_SUMMARY_PATH, setSetupMode, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
-import { joined, liveOver, readyToStart, running, settle } from '../logic/testStates'
+import {
+  joined, liveOver, readyToStart, running, settle, testCluster, withCluster,
+} from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { SetupSummaryPage } from './SetupSummaryPage'
 
@@ -89,7 +91,8 @@ test('lists the eight sections, each with its lines', () => {
   expect(linesOf('Name')).toEqual([])
   // The three machines that have joined all poll SNMP so far: the plan asks for 20 more.
   expect(linesOf('Install')).toEqual([
-    'Setup type: Simple', 'Data region: US · Locked: machines send their data there', 'Proxy: none',
+    'Setup type: SimpleSwitch to advanced', 'Data region: US · Locked: machines send their data there',
+    'Proxy: none',
   ])
   expect(linesOf('Machines')).toEqual(['SNMP polling · 3 machines'])
   expect(linesOf('What to monitor')).toEqual([
@@ -706,4 +709,94 @@ test('the Notes switch shares the title row with the heading', () => {
   const title = screen.getByRole('heading', { level: 1, name: 'Setup summary' })
 
   expect(screen.getByRole('button', { name: 'Notes: Off' }).parentElement).toBe(title.parentElement)
+})
+
+// The setup type line of Install: Switch to advanced in a simple setup, Switch to simple in an advanced
+// one, which is off, with the reason beside it, while something advanced is in use (simpleRefusal).
+
+const switchTo = (mode: 'simple' | 'advanced') =>
+  within(sectionOf('Install')).getByRole('button', { name: `Switch to ${mode}` })
+const typeLine = () => itemsOf('Install')[0]
+const versionsOf = (s: NetworkAgentState) => setupHistory(s).map(({ what }) => what)
+
+// An advanced live setup with the one cluster West stores, saved: mode last, as a builder that means
+// advanced ends with it.
+function advancedWithCluster(): NetworkAgentState {
+  const step2 = withCluster(running(), testCluster('west-stores', 'West stores', '10.20.0.0/16'))
+  return setSetupMode({ ...step2, discovery: { ...step2.discovery, snapshot: snapshotOfStep2(step2) } }, 'advanced')
+}
+
+test('a simple live setup says "Setup type: Simple" and offers Switch to advanced on that line', () => {
+  updateState(() => running())
+  renderPage()
+
+  expect(typeLine()).toHaveTextContent('Setup type: Simple')
+  expect(within(typeLine()).getByRole('button', { name: 'Switch to advanced' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Switch to simple' })).not.toBeInTheDocument()
+})
+
+test('Switch to advanced sets the mode, adds one version and turns the button into Switch to simple', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+  const before = versionsOf(getState()).length
+
+  await user.click(switchTo('advanced'))
+
+  expect(getState().mode).toBe('advanced')
+  expect(versionsOf(getState()).slice(before)).toEqual(['Switched to an advanced setup'])
+  expect(setupHistory(getState()).slice(-1)[0]).toMatchObject({ what: 'Switched to an advanced setup', when: 'today' })
+  expect(typeLine()).toHaveTextContent('Setup type: Advanced')
+  expect(switchTo('simple')).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Switch to advanced' })).not.toBeInTheDocument()
+  // The advanced setup's Images line has joined the section, under the setup type.
+  expect(linesOf('Install')[3]).toMatch(/^Images: /)
+  expect(switchTo('simple')).toHaveFocus()
+})
+
+test('Switch to simple goes back while nothing advanced is in use, and is one more version', async () => {
+  const user = userEvent.setup()
+  updateState(() => setSetupMode(running(), 'advanced'))
+  renderPage()
+  const before = versionsOf(getState()).length
+
+  expect(switchTo('simple')).toBeEnabled()
+  expect(typeLine()).toHaveTextContent('Setup type: AdvancedSwitch to simple')
+  await user.click(switchTo('simple'))
+
+  expect(getState().mode).toBe('simple')
+  expect(versionsOf(getState()).slice(before)).toEqual(['Switched to a simple setup'])
+  expect(typeLine()).toHaveTextContent('Setup type: SimpleSwitch to advanced')
+})
+
+test('Switch to simple is off with the reason beside it while a cluster is in the setup', async () => {
+  const user = userEvent.setup()
+  updateState(advancedWithCluster)
+  renderPage()
+  const before = versionsOf(getState()).length
+
+  expect(switchTo('simple')).toBeDisabled()
+  expect(typeLine()).toHaveTextContent('Setup type: AdvancedSwitch to simpleRemove the cluster first.')
+  expect(switchTo('simple')).toHaveAccessibleDescription('Remove the cluster first.')
+  await user.click(switchTo('simple'))
+
+  expect(getState().mode).toBe('advanced')
+  expect(versionsOf(getState())).toHaveLength(before)
+})
+
+test('the reason names every part in use and goes when the last is removed', () => {
+  const base = advancedWithCluster()
+  const registry = { source: 'company' as const, address: 'artifactory.acme.com/mirror' }
+  updateState(() => ({ ...base, install: { ...base.install, registry } }))
+  renderPage()
+
+  expect(typeLine()).toHaveTextContent('Remove the cluster and the company registry first.')
+
+  act(() => updateState((s) => ({ ...s, install: { ...s.install, registry: { source: 'new-relic', address: '' } } })))
+  expect(typeLine()).toHaveTextContent('Remove the cluster first.')
+
+  act(() => updateState((s) => ({ ...s, monitor: { ...s.monitor, clusters: [] } })))
+  expect(typeLine()).toHaveTextContent('Setup type: AdvancedSwitch to simple')
+  expect(typeLine()).not.toHaveTextContent('first.')
+  expect(switchTo('simple')).toBeEnabled()
 })
