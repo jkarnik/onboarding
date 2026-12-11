@@ -987,8 +987,9 @@ test("the failover machine that stood in for a removed cluster's machine stands 
 // their SNMP machines keep pinging them (pingedMeanwhile, plan.ts), and the Overview says so, with the
 // setup's own command to run on the machine that takes them. The fleet is the started one, which has no
 // Ping only machine, so the PDUs are moved here, after go live.
-const MOVED_TEXT = (devices: string, be: string, their: string) =>
-  `${devices} moved to ping only ${be} pinged by ${their} SNMP machines until a Ping only machine connects.`
+const MOVED_TEXT = (devices: string, be: string, machines: string) =>
+  `${devices} moved to ping only ${be} pinged by ${machines} until a Ping only machine connects.`
+const [THEIR_MACHINES, ITS_MACHINE] = ['their SNMP machines', 'its SNMP machine']
 const movedProblems = (s: NetworkAgentState) =>
   problems(s).filter(({ text }) => text.includes('moved to ping only'))
 // The lead above its command: it is for a new Ping only machine, and not the again-on-each-machine lead
@@ -1009,17 +1010,19 @@ test('58 devices moved to ping only after go live are an agent issue until a Pin
   // After the other agent and machine issues' place in the list, with the setup's own command.
   expect(problems(moved)).toEqual([
     STORE, NO_PING,
-    movedAgent(MOVED_TEXT('58 devices', 'are', 'their')),
+    movedAgent(MOVED_TEXT('58 devices', 'are', THEIR_MACHINES)),
   ])
   // None before they are moved.
   expect(movedProblems(up())).toEqual([])
 })
 
-test('one device moved is said in the singular', () => {
+test('one device moved is said in the singular, and is pinged by the one SNMP machine whose range holds it', () => {
   const { moved } = movedAfterGoLive(1)
   expect(movedProblems(moved)).toEqual([
-    movedAgent(MOVED_TEXT('1 device', 'is', 'its')),
+    movedAgent(MOVED_TEXT('1 device', 'is', ITS_MACHINE)),
   ])
+  expect(movedProblems(moved)[0].text).toBe(
+    '1 device moved to ping only is pinged by its SNMP machine until a Ping only machine connects.')
 })
 
 test('once a machine joins and takes the ping role the problem is gone and the 58 are on it', () => {
@@ -1034,9 +1037,9 @@ test('once a machine joins and takes the ping role the problem is gone and the 5
 
 test('devices put back to SNMP leave the count, and the last one leaves no problem', () => {
   const { moved, ids } = movedAfterGoLive(58)
-  expect(textsOf(snmpAgain(moved, ids[0]))).toContain(MOVED_TEXT('57 devices', 'are', 'their'))
+  expect(textsOf(snmpAgain(moved, ids[0]))).toContain(MOVED_TEXT('57 devices', 'are', THEIR_MACHINES))
   expect(movedProblems(ids.slice(0, 57).reduce(snmpAgain, moved))).toEqual([
-    movedAgent(MOVED_TEXT('1 device', 'is', 'its')),
+    movedAgent(MOVED_TEXT('1 device', 'is', ITS_MACHINE)),
   ])
   expect(movedProblems(ids.reduce(snmpAgain, moved))).toEqual([])
 })

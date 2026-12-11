@@ -204,14 +204,15 @@ export const AGAIN_OR_OTHER_LEAD =
 // The devices moved to ping only after go live that the setup's SNMP machines still ping, once monitoring
 // has started (pingedMeanwhile, plan.ts): one agent or machine issue that says so while no Ping only
 // machine is connected ("58 devices moved to ping only are pinged by their SNMP machines until a Ping only
-// machine connects."). It lists no cluster (`clusters: []`), so the Overview shows the setup's own
-// command, the one a machine takes the Ping only role with, led in as one for a new machine. It goes once
-// a machine holds that role, and a device that SNMP polls again leaves its count.
+// machine connects.", and for one device "... is pinged by its SNMP machine ..."). It lists no cluster
+// (`clusters: []`), so the Overview shows the setup's own command, the one a machine takes the Ping only
+// role with, led in as one for a new machine. It goes once a machine holds that role, and a device that
+// SNMP polls again leaves its count.
 function pingedMeanwhileProblems(s: NetworkAgentState): Problem[] {
   const n = s.golive.started ? pingedMeanwhile(s).length : 0
   if (n === 0) return []
   const text = `${countOf(n, 'device')} moved to ping only ${n === 1 ? 'is' : 'are'} pinged by ` +
-    `${n === 1 ? 'its' : 'their'} SNMP machines until a Ping only machine connects.`
+    `${n === 1 ? 'its SNMP machine' : 'their SNMP machines'} until a Ping only machine connects.`
   return [{ ...agentProblem(text), clusters: [], lead: NEW_MACHINE_LEAD }]
 }
 
