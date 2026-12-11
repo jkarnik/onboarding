@@ -11,6 +11,7 @@ import {
   withClusterDraft,
 } from '../logic/clusterEdits'
 import { keptVolumeProblem, overlapMessage } from '../logic/clusters'
+import { secretsInOtherLists } from '../logic/secretManagers'
 import { countOf, parseTargets } from '../logic/targets'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Cluster } from '../types'
@@ -168,8 +169,12 @@ function ExclusionsPart({ draft, edit }: PartProps) {
 // Whose credentials the cluster tries: the setup's list, or a list of its own, edited here as a draft
 // with the cluster's other answers. The own list's credential ids are provisional until Save cluster
 // (a new cluster has no id yet, saveCluster makes them again from its final one), which nothing here
-// depends on: a row is keyed by its id, and the ids of one draft never change while it is open.
+// depends on: a row is keyed by its id, and the ids of one draft never change while it is open. A credential
+// kept in the secret manager is the draft's, but the manager is the setup's: the list's choice of it is
+// saved at once and Cancel leaves it, and the line about one manager counts the secrets of the setup's list
+// and of the other clusters' own with the draft's (secretsInOtherLists).
 function CredentialsPart({ draft, edit, update }: PartProps) {
+  const state = useNetworkAgent()
   const own = draft.credentials === 'own'
   const edits: CredentialEdits = {
     add: (version) => update((d) => addOwnCredential(d, version)),
@@ -186,7 +191,11 @@ function CredentialsPart({ draft, edit, update }: PartProps) {
       </div>
       {own ? (
         <>
-          <CredentialList credentials={draft.ownCredentials} edits={edits} />
+          <CredentialList
+            credentials={draft.ownCredentials}
+            edits={edits}
+            secretsElsewhere={secretsInOtherLists(state, draft.id)}
+          />
           <p style={{ ...QUIET, margin: '12px 0 0' }}>{CLUSTER_LIST_LINE}</p>
         </>
       ) : (

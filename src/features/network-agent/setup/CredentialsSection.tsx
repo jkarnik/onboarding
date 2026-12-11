@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Select'
@@ -5,9 +6,12 @@ import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
   AUTH_PROTOCOLS, CREDENTIALS_NOTE, PRIV_PROTOCOLS, credentialLabel, credentialProblem, inSecretManager,
-  type SnmpCredential,
+  keepCredential, keptIn, type CredentialKeeping, type SnmpCredential,
 } from '../logic/credentials'
 import { addCredential, moveCredential, removeCredential, replaceCredential } from '../logic/monitor'
+import { secretsInOtherLists, secretWhere } from '../logic/secretManagers'
+import type { SecretManagerSettings } from '../types'
+import { SECRET_CREDENTIALS_NOTE, SecretFields } from './SecretFields'
 
 type V2cCredential = Extract<SnmpCredential, { version: 'v2c' }>
 type V3Credential = Extract<SnmpCredential, { user: string }>
@@ -125,24 +129,75 @@ function UserFields({ credential, edit }: { credential: V3Credential; edit: Repl
   )
 }
 
+// The two places an SNMPv3 credential can be kept, in the order they are offered. New Relic is first, and
+// is what a new credential has.
+const KEEPING: ReadonlyArray<{ where: CredentialKeeping; label: string }> = [
+  { where: 'new-relic', label: 'Kept in New Relic' },
+  { where: 'secret-manager', label: 'In your secret manager' },
+]
+
+const WHERE: CSSProperties = { marginLeft: 8, color: 'var(--muted)', fontSize: 13, overflowWrap: 'anywhere' }
+
+const CHOICE: CSSProperties = { display: 'flex', flexWrap: 'wrap', columnGap: 16, rowGap: 4, margin: '0 0 12px' }
+
+const CHOICE_OPTION: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8 }
+
+// Where an SNMPv3 credential is kept, asked of an advanced setup only: in New Relic, where its fields are
+// typed, or in the customer's secret manager, where New Relic keeps only the secret's name. The group is
+// named by the credential's place and kind, like its buttons. A pick moves the credential at once, and
+// what was typed there goes with it (keepCredential).
+function KeepChoice({ credential, name, edits }: {
+  credential: SnmpCredential
+  name: string
+  edits: CredentialEdits
+}) {
+  const id = useId()
+  const kept = keptIn(credential)
+  return (
+    <div role="radiogroup" aria-label={`Where ${name} is kept`} style={CHOICE}>
+      {KEEPING.map(({ where, label }) => (
+        <label key={where} style={CHOICE_OPTION}>
+          <input
+            type="radio"
+            name={`${id}-keeping`}
+            checked={kept === where}
+            onChange={() => edits.replace(keepCredential(credential, where))}
+          />
+          {label}
+        </label>
+      ))}
+    </div>
+  )
+}
+
 // One credential in the list: its place and kind, the buttons that move or remove it, its fields,
 // and what it still needs while it is incomplete. The buttons are named by kind and place, like
 // "Move up SNMPv3 user 2", so a screen reader can tell the rows apart. A credential at either
-// end of the list can't move further that way, so that button is off.
-function CredentialRow({ credential, position, count, edits }: {
+// end of the list can't move further that way, so that button is off. An advanced setup's SNMPv3
+// credential also has the choice of where it is kept, under the header. One kept in the secret manager has
+// the manager's fields in place of the user's, and its header says where it is once it has a name.
+function CredentialRow({ credential, position, count, edits, advanced, manager, severalKept }: {
   credential: SnmpCredential
   position: number
   count: number
   edits: CredentialEdits
+  advanced: boolean
+  manager: SecretManagerSettings
+  severalKept: boolean
 }) {
   const kind = credentialLabel(credential)
   const name = `${kind} ${position}`
   const problem = credentialProblem(credential)
+  const where =
+    inSecretManager(credential) && credential.secretName.trim() !== '' ? secretWhere(credential, manager) : null
 
   return (
     <li style={ROW}>
       <div style={ROW_HEADER}>
-        <span style={{ fontWeight: 600 }}>{`${position}. ${kind}`}</span>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ fontWeight: 600 }}>{`${position}. ${kind}`}</span>
+          {where !== null && <span style={WHERE}>{where}</span>}
+        </span>
         <div style={{ display: 'flex', gap: 6 }}>
           <Button
             variant="ghost"
@@ -169,10 +224,12 @@ function CredentialRow({ credential, position, count, edits }: {
           </Button>
         </div>
       </div>
+      {advanced && credential.version === 'v3' && <KeepChoice credential={credential} name={name} edits={edits} />}
       {credential.version === 'v2c' ? (
         <CommunityFields credential={credential} edit={edits.replace} />
-      ) : inSecretManager(credential) ? null : (
-        // A credential kept in a secret manager draws no fields yet: its row and fields come with the choice.
+      ) : inSecretManager(credential) ? (
+        <SecretFields credential={credential} edits={edits} severalKept={severalKept} />
+      ) : (
         <UserFields credential={credential} edit={edits.replace} />
       )}
       {problem !== null && <p style={PROBLEM}>{problem}</p>}
@@ -181,11 +238,17 @@ function CredentialRow({ credential, position, count, edits }: {
 }
 
 // A list of credentials, tried in the order listed: its rows, the two buttons that add one, and the
-// note on where the secrets are kept. The secrets are masked. The list changes only through `edits`.
-export function CredentialList({ credentials, edits }: {
+// note on where the secrets are kept, which says so while one of this list's credentials is kept in the
+// secret manager. The secrets are masked. The list changes only through `edits`. `secretsElsewhere` is how
+// many credentials in the setup's other lists are kept in the manager (secretsInOtherLists), which the
+// owner knows and the list doesn't: a row says the manager is the setup's once two or more are kept in it.
+export function CredentialList({ credentials, edits, secretsElsewhere = 0 }: {
   credentials: readonly SnmpCredential[]
   edits: CredentialEdits
+  secretsElsewhere?: number
 }) {
+  const { mode, monitor } = useNetworkAgent()
+  const kept = credentials.filter(inSecretManager).length
   return (
     <>
       {credentials.length === 0 ? (
@@ -199,6 +262,9 @@ export function CredentialList({ credentials, edits }: {
               position={i + 1}
               count={credentials.length}
               edits={edits}
+              advanced={mode === 'advanced'}
+              manager={monitor.secretManager}
+              severalKept={kept + secretsElsewhere >= 2}
             />
           ))}
         </ol>
@@ -211,7 +277,9 @@ export function CredentialList({ credentials, edits }: {
           + Add SNMPv3 user
         </Button>
       </div>
-      <p style={{ margin: '12px 0 0', color: 'var(--muted)', fontSize: 13 }}>{CREDENTIALS_NOTE}</p>
+      <p style={{ margin: '12px 0 0', color: 'var(--muted)', fontSize: 13 }}>
+        {kept > 0 ? SECRET_CREDENTIALS_NOTE : CREDENTIALS_NOTE}
+      </p>
     </>
   )
 }
@@ -220,7 +288,8 @@ export function CredentialList({ credentials, edits }: {
 // listed. Every change is saved as it is made. Once the setup has clusters, the line under the
 // heading says whose devices the list is tried on, as some clusters may keep credentials of their own.
 export function CredentialsSection() {
-  const { credentials, clusters } = useNetworkAgent().monitor
+  const state = useNetworkAgent()
+  const { credentials, clusters } = state.monitor
 
   return (
     <section style={PANEL}>
@@ -230,7 +299,11 @@ export function CredentialsSection() {
           ? SETUP_LIST_USERS
           : 'Discovery uses the first one that works for each device.'}
       </p>
-      <CredentialList credentials={credentials} edits={SETUP_EDITS} />
+      <CredentialList
+        credentials={credentials}
+        edits={SETUP_EDITS}
+        secretsElsewhere={secretsInOtherLists(state, null)}
+      />
     </section>
   )
 }
