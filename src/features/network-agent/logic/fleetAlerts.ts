@@ -1,14 +1,17 @@
-import type { NetworkAgentState } from '../types'
+import type { Cluster, NetworkAgentState } from '../types'
 import { machineAddress } from './allowList'
-import { carriedClusters, clusterPlans } from './clusterPlan'
+import { carriedClusters, clusterPlans, keepsKind } from './clusterPlan'
 import { clustersInForce, possessive } from './clusters'
 import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
+import { listenersInForce } from './discovery'
 import { loadsInCluster, loadsOutsideClusters } from './load'
 import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
+import { clusterMachines } from './places'
 import { listOf } from './planText'
 import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
+import type { DataKind } from './sizing'
 import { countOf } from './targets'
 import { clusterTrapAddress, trapAddress } from './trapAddresses'
 
@@ -25,7 +28,8 @@ import { clusterTrapAddress, trapAddress } from './trapAddresses'
 // the machines it runs on. `text` is the sentence the Overview shows beside the label. A problem about
 // devices lists their `devices`, by hostname, for the Overview to show under it, and a problem about
 // clusters lists their ids as `clusters`, so the Overview shows the command that sets up a machine for
-// them.
+// them. An empty list shows the setup's own command, the one for a machine of no cluster, and no
+// `clusters` shows none.
 export interface Problem {
   readonly kind: 'device' | 'agent'
   readonly label: 'Device or network issue' | 'Agent or machine issue'
@@ -176,6 +180,53 @@ function carriedProblems(s: NetworkAgentState): Problem[] {
   })
 }
 
+// The kinds of data the cluster's devices may still send to the machines it had for them: those it kept
+// on machines of its own when monitoring started (`golive.baseline`) and doesn't keep now while the
+// setup still collects them, in the order flow, syslog. Like the carry (carriedClusters) it is worked
+// out from the state alone, so a cluster that never kept a kind, or was added after go live, has none
+// to say, and neither has a save made before the baseline kept its clusters.
+function movedBackKinds(s: NetworkAgentState, cluster: Cluster): DataKind[] {
+  const before = s.golive.baseline?.clusters?.find(({ id }) => id === cluster.id)
+  const collected = listenersInForce(s)
+  return (['flow', 'syslog'] as const).filter(
+    (kind) => before?.[kind] === true && collected[kind] && !keepsKind(s, cluster, kind),
+  )
+}
+
+// A cluster's machines that have no work, once monitoring has started: one agent or machine issue for
+// each cluster in force, in the order of step 2's list, naming the connected machines that are named for
+// it alone and hold no role, in the order they joined. That is so for the machines it had for a kind
+// that moved back to the setup's machines (movedBackKinds), which the setup's machines take at once, and
+// for any machine the cluster doesn't need. The line says where the devices that still send to those
+// machines go ("nyc-netagent-05, nyc-netagent-06 and nyc-netagent-07 were set up for Data center and have
+// no work now. If Data center's devices still send flow to them, point them at your setup's flow
+// machines. Run their command again without a cluster, or with another cluster's."), and, when the
+// cluster has no flow or syslog of its own left and traps are in force, where its traps go. It lists no
+// cluster (`clusters: []`), so the Overview shows the command of a machine set up for none. A machine
+// named for several clusters is left out, as its other clusters may still need it.
+function idleProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
+  return clustersInForce(s).flatMap((cluster) => {
+    const idle = clusterMachines(s, cluster.id).filter((name) => {
+      const machine = s.machines.find((m) => m.name === name)
+      return machine?.status === 'connected' && machine.clusters.length === 1 && roleOf(s, name) === null
+    })
+    if (idle.length === 0) return []
+    const [one, name, kinds] = [idle.length === 1, possessive(cluster.name), movedBackKinds(s, cluster)]
+    const what = kinds.join(' and ')
+    const setup = trapAddress(s)
+    const traps = kinds.length > 0 && setup !== null && clusterTrapAddress(s, cluster.id) === null
+    const text = `${listOf(idle)} ${one ? 'was' : 'were'} set up for ${cluster.name} and ` +
+      `${one ? 'has' : 'have'} no work now.` +
+      (kinds.length === 0 ? '' :
+        ` If ${name} devices still send ${what} to ${one ? 'it' : 'them'}, point them at your setup's ` +
+        `${what} machines.`) +
+      (traps ? ` Point ${name} SNMP traps at your setup's trap address, ${setup.address}.` : '') +
+      ` Run ${one ? 'its' : 'their'} command again without a cluster, or with another cluster's.`
+    return [{ ...agentProblem(text), clusters: [] }]
+  })
+}
+
 // The address the failover machine polls from: the first failover machine that has connected, in the
 // order the machines joined, which is the one step 6 lists first for the devices to allow (allowList.ts),
 // or null when none has, and then nobody stands in for a machine that fails.
@@ -239,9 +290,10 @@ export function refuseFailoverSample(s: NetworkAgentState): NetworkAgentState {
 }
 
 // The agent and machine issues: the machines upgrading, then the clusters waiting for their machines,
-// then those whose flow or syslog the setup's machines carry until their own are in.
+// then those whose flow or syslog the setup's machines carry until their own are in, and last the
+// clusters' machines that have no work.
 function agentProblems(s: NetworkAgentState): Problem[] {
-  return [...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s)]
+  return [...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s), ...idleProblems(s)]
 }
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent

@@ -201,6 +201,23 @@ test('a problem with clusters shows their command', () => {
   expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
 })
 
+// An empty list of clusters is the command of a machine set up for none, which a problem about machines
+// that have no work shows, as it asks for their command to be run again without a cluster.
+test("a problem with an empty list of clusters shows the setup's own command", () => {
+  updateState(() => withOffline(0))
+  const problem: Problem = {
+    kind: 'agent', label: 'Agent or machine issue', text: 'nyc-netagent-05 was set up for Data center',
+    clusters: [],
+  }
+  render(<ProblemRow problem={problem} />)
+
+  const command = screen.getByText(/docker run/)
+  expect(command.textContent).not.toContain('NR_CLUSTERS')
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(screen.getByText('Run this command again on each machine, without a cluster.')).toBeInTheDocument()
+  expect(screen.queryByText('Run this command on a new machine.')).not.toBeInTheDocument()
+})
+
 test('a problem without clusters shows no command', () => {
   updateState(() => withOffline(0))
   render(<ProblemList />)
