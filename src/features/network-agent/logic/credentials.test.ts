@@ -124,6 +124,16 @@ test('a credential kept in a secret manager keeps only its secret\'s name', () =
   expect(keepCredential(SAMPLE_CREDENTIALS[0], 'secret-manager')).toBe(SAMPLE_CREDENTIALS[0])
 })
 
+test('a credential moved into a secret manager can be given the name it had there', () => {
+  expect(keepCredential(SAMPLE_CREDENTIALS[1], 'secret-manager', 'snmp/acme-retail-v3')).toEqual(
+    secretCredential('snmp/acme-retail-v3'),
+  )
+  // The name is ignored on the way out, where the credential starts empty, and for a community string.
+  const kept = secretCredential('snmp/acme-retail-v3')
+  expect(keepCredential(kept, 'new-relic', 'other')).toEqual(newCredential('cred-2', 'v3'))
+  expect(keepCredential(SAMPLE_CREDENTIALS[0], 'secret-manager', 'other')).toBe(SAMPLE_CREDENTIALS[0])
+})
+
 test('a credential already where it is asked to be comes back as it is', () => {
   const kept = secretCredential('snmp/acme-retail-v3')
   expect(keepCredential(kept, 'secret-manager')).toBe(kept)

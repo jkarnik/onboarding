@@ -70,11 +70,15 @@ export function newCredential(id: string, version: SnmpCredential['version']): S
 }
 
 // The credential moved to where it is asked to be. Moving an SNMPv3 credential into a secret manager
-// drops what was typed, since New Relic keeps none of it there, and moving it back starts it empty. A
-// community string, or a credential already there, comes back as it is.
-export function keepCredential(c: SnmpCredential, where: CredentialKeeping): SnmpCredential {
+// drops what was typed, since New Relic keeps none of it there, and moving it back starts it empty. Into
+// the manager it starts with `secretName`, the name it had there before, which the screen remembers
+// while the row is kept in New Relic, and blank when none is given. A community string, or a credential
+// already there, comes back as it is.
+export function keepCredential(
+  c: SnmpCredential, where: CredentialKeeping, secretName = '',
+): SnmpCredential {
   if (c.version === 'v2c' || keptIn(c) === where) return c
-  return where === 'secret-manager' ? { id: c.id, version: 'v3', secretName: '' } : newCredential(c.id, 'v3')
+  return where === 'secret-manager' ? { id: c.id, version: 'v3', secretName } : newCredential(c.id, 'v3')
 }
 
 // SNMPv3 passphrases need at least this many characters.

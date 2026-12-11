@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { Noted } from '../../../components/notes/Noted'
 import type { Note } from '../../../components/notes/types'
@@ -148,7 +148,9 @@ const CHOICE_OPTION: CSSProperties = { display: 'flex', alignItems: 'center', ga
 // Where an SNMPv3 credential is kept, asked of an advanced setup only: in New Relic, where its fields are
 // typed, or in the customer's secret manager, where New Relic keeps only the secret's name. The group is
 // named by the credential's place and kind, like its buttons. A pick moves the credential at once, and
-// what was typed there goes with it (keepCredential).
+// what was typed there goes with it (keepCredential), except the secret's name: the row remembers it
+// while it is kept in New Relic, so the next pick of the manager gives it back. It is the row's own and
+// is not saved, so a reload forgets it.
 function KeepChoice({ credential, name, edits }: {
   credential: SnmpCredential
   name: string
@@ -156,6 +158,11 @@ function KeepChoice({ credential, name, edits }: {
 }) {
   const id = useId()
   const kept = keptIn(credential)
+  const secretName = useRef('')
+  const keep = (where: CredentialKeeping) => {
+    if (inSecretManager(credential)) secretName.current = credential.secretName
+    edits.replace(keepCredential(credential, where, secretName.current))
+  }
   return (
     <div role="radiogroup" aria-label={`Where ${name} is kept`} style={CHOICE}>
       {KEEPING.map(({ where, label }) => (
@@ -164,7 +171,7 @@ function KeepChoice({ credential, name, edits }: {
             type="radio"
             name={`${id}-keeping`}
             checked={kept === where}
-            onChange={() => edits.replace(keepCredential(credential, where))}
+            onChange={() => keep(where)}
           />
           {label}
         </label>

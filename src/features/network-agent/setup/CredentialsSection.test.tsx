@@ -407,6 +407,35 @@ test('moving a credential back to New Relic starts it empty, and the list shows 
   expect(screen.getAllByLabelText('User name')).toHaveLength(2)
 })
 
+// Moving a row back to New Relic keeps the secret's name on the screen, so the next click on "In your secret
+// manager" gives it back. What was typed in New Relic still goes when the row moves into the manager.
+test("moving a row back to New Relic and into the manager again gives the secret's name back", async () => {
+  advancedV3(2); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 2'))
+  await userEvent.type(screen.getByLabelText('Secret name'), 'snmp/acme-retail-v3')
+  const inNewRelic = () =>
+    userEvent.click(within(group('SNMPv3 user 2')).getByRole('radio', { name: 'Kept in New Relic' }))
+  await inNewRelic()
+  expect(getState().monitor.credentials[1]).toEqual(newCredential('cred-2', 'v3'))
+
+  await userEvent.click(inManager('SNMPv3 user 2'))
+  expect(screen.getByLabelText('Secret name')).toHaveValue('snmp/acme-retail-v3')
+  expect(screen.getByText('AWS Secrets Manager · snmp/acme-retail-v3')).toBeInTheDocument()
+  expect(getState().monitor.credentials[1]).toEqual({ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' })
+
+  // A user typed in New Relic in between is dropped on the way in, as ever, and the name is still there.
+  await inNewRelic()
+  await userEvent.type(screen.getAllByLabelText('User name')[1], 'nr-poller')
+  await userEvent.click(inManager('SNMPv3 user 2'))
+  expect(getState().monitor.credentials[1]).toEqual({ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' })
+  await inNewRelic()
+  expect(getState().monitor.credentials[1]).toEqual(newCredential('cred-2', 'v3'))
+
+  // The other row never had a secret, so it starts blank, and the name is its row's alone.
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  expect(getState().monitor.credentials[0]).toEqual({ id: 'cred-1', version: 'v3', secretName: '' })
+})
+
 test('the one-manager line shows with two credentials kept there, and not with one', async () => {
   advancedV3(2); render(<CredentialsSection />)
   await userEvent.click(inManager('SNMPv3 user 1'))
