@@ -1097,7 +1097,6 @@ test('a save that only removes a cluster has the first sentence alone, and adds 
 // project included), so moving one in or out, or changing the manager, is "Changed the SNMP
 // credentials" when step 2 is saved, whatever the secret's name. The live fleet is a simple setup, whose
 // fill keeps cred-2 in New Relic, so the test makes it advanced first (a simple setup can't keep one).
-const CHANGED = 'Changed the SNMP credentials'
 const keepCred2: Change = (s) =>
   replaceCredential(s, { id: 'cred-2', version: 'v3', secretName: SAMPLE_SECRET.name })
 const toAzure: Change = (s) => setSecretVaultName(setSecretManagerKind(s, 'azure'), 'acme-netops')
