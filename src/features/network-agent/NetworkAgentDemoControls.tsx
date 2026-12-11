@@ -8,6 +8,7 @@ import { listenersInForce, skipDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
 import { canFailMachine, failMachine } from './logic/failover'
+import { refuseFailoverSample } from './logic/fleetAlerts'
 import { REGION_FIRST, connectAgentNow, waitingForRegion } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { isMachineFailed } from './logic/machines'
@@ -252,6 +253,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(growStores)}
       >
         Grow the small store clusters
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={refuseFailoverSample(state) === state}
+        onClick={() => updateState(refuseFailoverSample)}
+      >
+        Make some devices refuse the failover machine
       </Button>
       <Button
         variant="ghost"

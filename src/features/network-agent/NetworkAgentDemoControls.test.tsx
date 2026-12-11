@@ -18,6 +18,7 @@ import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
 import { failMachine } from './logic/failover'
+import { problems, refuseFailoverSample } from './logic/fleetAlerts'
 import { REGION_FIRST, connectAgentNow, setInstallRegion } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
@@ -1364,6 +1365,46 @@ test('Grow the small store clusters is off with no small cluster, and until moni
   updateState(() => startedFleet())
   render(<NetworkAgentDemoControls />)
   expect(growButton()).toBeDisabled()
+})
+
+// "Make some devices refuse the failover machine" (step 7): the first 12 devices of the first cluster
+// stop accepting the failover machine's address, so the Overview says they go unpolled while it stands
+// in. West and North live with the setup's machines joined up to its failover machine, -21, which polls
+// from 10.21.0.21.
+const refuseButton = () =>
+  screen.getByRole('button', { name: 'Make some devices refuse the failover machine' })
+function withFailoverMachine(): NetworkAgentState {
+  let s = withClustersLive()
+  while (s.fleet.roles.failover.length === 0) s = joinMachine(s)
+  return settle(s)
+}
+
+test('Make some devices refuse the failover machine names the first cluster\'s 12 once, and is then off', async () => {
+  const user = userEvent.setup()
+  updateState(() => withFailoverMachine())
+  render(<NetworkAgentDemoControls />)
+  expect(refuseButton()).toBeEnabled()
+  expect(problems(getState()).map(({ text }) => text)).not.toContainEqual(
+    expect.stringContaining('failover machine ('),
+  )
+
+  await user.click(refuseButton())
+
+  // The same state the reducer gives, the one problem the Overview has for them, and nothing left to do.
+  expect(getState()).toEqual(refuseFailoverSample(withFailoverMachine()))
+  expect(getState().devices.refuseFailover).toHaveLength(12)
+  expect(problems(getState()).map(({ text }) => text)).toContain(
+    "12 devices in West don't accept SNMP from the failover machine (10.21.0.21). " +
+      'Add it to their access lists, or they go unpolled while it stands in.',
+  )
+  expect(refuseButton()).toBeDisabled()
+})
+
+test('Make some devices refuse the failover machine is off until monitoring has started', () => {
+  updateState(() => smallClusters())
+  render(<NetworkAgentDemoControls />)
+  expect(getState().golive.started).toBe(false)
+  expect(refuseButton()).toBeDisabled()
 })
 
 // "Change a credential on the devices" (step 7): on two head office devices the credential they answer to

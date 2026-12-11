@@ -6,9 +6,9 @@ import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containe
 import { NO_PING_HOSTNAMES, devicesPolledBy } from './deviceStatus'
 import { pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
-import { problems } from './fleetAlerts'
+import { problems, refuseFailoverSample } from './fleetAlerts'
 import { addEveryMachine, joinMachine } from './joining'
-import { monitoredLoads } from './load'
+import { loadsInCluster, loadsOutsideClusters, monitoredLoads } from './load'
 import { setTargetsText } from './monitor'
 import { setOfflineAfter } from './polling'
 import { advance } from './simulation'
@@ -437,4 +437,118 @@ test("the clusters' waits come after the machines' upgrade lines", () => {
   expect(agents).toEqual([
     agent(pausesText(ONE, 'SNMP polling')), waiting('West', 'west'), waiting('North', 'north'),
   ])
+})
+
+// Devices that refuse the failover machine (07, Task 6): a device answers SNMP only from the addresses
+// on its access list, so the ones whose list leaves the failover machine out go unpolled when it stands
+// in. The fixture is West and North live with the setup's machines joined up to the failover machine,
+// -21, which polls from 10.21.0.21 (its place among the machines).
+const REFUSING = 12
+const FAILOVER_ADDRESS = '10.21.0.21'
+let failoverBuilt: NetworkAgentState | undefined
+function withFailover(): NetworkAgentState {
+  if (failoverBuilt === undefined) {
+    let s = withClustersLive()
+    while (s.fleet.roles.failover.length === 0) s = joinMachine(s)
+    failoverBuilt = settle(s)
+  }
+  return failoverBuilt
+}
+
+// The Demo's refusing devices, as the Overview names them: those of the first cluster.
+const refusing = (s: NetworkAgentState) =>
+  problems(s).filter(({ text }) => text.includes("accept SNMP from the failover machine"))
+
+const refuseText = (where: string) =>
+  `${REFUSING} devices ${where}don't accept SNMP from the failover machine (${FAILOVER_ADDRESS}). ` +
+  'Add it to their access lists, or they go unpolled while it stands in.'
+
+test("the devices of a cluster that refuse the failover machine are a device issue naming the cluster", () => {
+  const s = refuseFailoverSample(withFailover())
+  const west = loadsInCluster(s, 'west')
+    .filter(({ mode }) => mode === 'snmp').slice(0, REFUSING).map(({ device }) => device.hostname)
+  expect(refusing(s)).toEqual([
+    { ...device(refuseText('in West ')), devices: west },
+  ])
+})
+
+// The state with the first `count` devices in no cluster refusing the failover machine, as the Demo
+// leaves them for the first cluster.
+function refusingOutside(s: NetworkAgentState, count: number): NetworkAgentState {
+  const ids = loadsOutsideClusters(s).slice(0, count).map(({ device }) => device.id)
+  return withEvents(s, { refuseFailover: ids })
+}
+
+test("the devices in no cluster that refuse it say so, while clusters are in force", () => {
+  const s = refusingOutside(withFailover(), REFUSING)
+  const hostnames = loadsOutsideClusters(s).slice(0, REFUSING).map(({ device }) => device.hostname)
+  expect(refusing(s)).toEqual([{ ...device(refuseText('in no cluster ')), devices: hostnames }])
+})
+
+test("with no cluster in force the devices that refuse it are said without a place", () => {
+  // The presenter's fleet has no cluster, and -23 is its failover machine.
+  const s = refuseFailoverSample(startedFleet())
+  const hostnames = monitoredLoads(s).slice(0, REFUSING).map(({ device }) => device.hostname)
+  expect(refusing(s)).toEqual([{
+    ...device(
+      `${REFUSING} devices don't accept SNMP from the failover machine (10.21.0.23). ` +
+      'Add it to their access lists, or they go unpolled while it stands in.',
+    ),
+    devices: hostnames,
+  }])
+})
+
+test('one device that refuses it is said in the singular', () => {
+  const s = refusingOutside(withFailover(), 1)
+  expect(refusing(s).map(({ text }) => text)).toEqual([
+    `1 device in no cluster doesn't accept SNMP from the failover machine (${FAILOVER_ADDRESS}). ` +
+    'Add the machine to its access list, or it goes unpolled while the machine stands in.',
+  ])
+})
+
+test("each cluster that has devices refusing it has its line, and the devices in no cluster come last", () => {
+  const s0 = withFailover()
+  const first = (id: string | null) =>
+    (id === null ? loadsOutsideClusters(s0) : loadsInCluster(s0, id))[0].device.id
+  const s = withEvents(s0, { refuseFailover: [first(null), first('north'), first('west')] })
+  expect(refusing(s).map(({ text }) => text.split(' accept')[0])).toEqual([
+    "1 device in West doesn't", "1 device in North doesn't", "1 device in no cluster doesn't",
+  ])
+})
+
+test('there is no such problem without a failover machine, or before monitoring has started', () => {
+  // The same fleet without -23 has nobody to refuse, and the devices that refuse it are no problem yet.
+  const bare = refuseFailoverSample(startedWithoutFailover())
+  expect(bare.devices.refuseFailover).toHaveLength(REFUSING)
+  expect(refusing(bare)).toEqual([])
+
+  const live = withFailover()
+  const before = notStarted(refuseFailoverSample(live))
+  expect(before.devices.refuseFailover).toHaveLength(REFUSING)
+  expect(problems(before)).toEqual([])
+})
+
+test("the Demo's devices are the first 12 monitored ones of the first cluster", () => {
+  const s = withFailover()
+  const sampled = refuseFailoverSample(s)
+  const first = loadsInCluster(s, 'west').filter(({ mode }) => mode === 'snmp').slice(0, REFUSING)
+  expect(sampled.devices.refuseFailover).toEqual(first.map(({ device }) => device.id))
+  expect(first).toHaveLength(REFUSING)
+  // Nothing else of the state changes, and pressing again adds nothing.
+  expect({ ...sampled, devices: { ...sampled.devices, refuseFailover: [] } }).toEqual(s)
+  expect(refuseFailoverSample(sampled)).toBe(sampled)
+})
+
+test('with no cluster the Demo takes the first 12 devices of the setup', () => {
+  const s = startedFleet()
+  const first = monitoredLoads(s).filter(({ mode }) => mode === 'snmp').slice(0, REFUSING)
+  expect(refuseFailoverSample(s).devices.refuseFailover).toEqual(first.map(({ device }) => device.id))
+})
+
+test("the Demo's devices wait for monitoring to start and for a cluster that has some", () => {
+  const live = withFailover()
+  expect(refuseFailoverSample(notStarted(live)).devices.refuseFailover).toEqual([])
+  // West's range holds no device of the sample, so the first cluster has none to take.
+  const empty = settle(startRoles(withClusters((t) => setClusterTargets(t, 'west', '192.0.2.0/24'))))
+  expect(refuseFailoverSample(empty)).toBe(empty)
 })
