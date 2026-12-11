@@ -678,6 +678,21 @@ test('clusters named together read "West and North\'s machine"', () => {
   ])
 })
 
+test("another machine for West and North takes the shared place, and the banner names both", () => {
+  // The failover machine stands in for the machine West and North share. Another machine named for
+  // both joins and takes the place (settleRoles), so the failed machine's banner says their own
+  // machines have its work, with the clusters it is named for, as the banner above names them.
+  const both = joinMachine(withClustersLive(), { clusters: ['west', 'north'] })
+  const s = withFailoverMachine(joinMachine(both))
+  const [shared] = clusterMachines(s, 'west')
+  const taken = joinMachine(failMachine(s, shared), { clusters: ['west', 'north'] })
+
+  expect(taken.recovery.takeovers).toEqual([])
+  expect(failureBanners(taken)).toEqual([
+    `West and North's machine ${shared} is down. Another of West and North's machines took over its work.`,
+  ])
+})
+
 test('a failed West machine with no failover machine: its devices wait, and the banner says so', () => {
   const s = joinMachine(withClustersLive(), { clusters: ['west'] })
   const [west] = clusterMachines(s, 'west')

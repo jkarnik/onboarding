@@ -244,8 +244,9 @@ function restoredFrom(s: NetworkAgentState, takeover: RecoveryState['takeovers']
 }
 
 // The place a failed machine's work is at: the role and slot, and the takeover when a failover machine
-// took it over, or null for a machine with no work to move, which is the failover machine itself or a
-// machine whose slot the plan dropped. A takeover names the slot the work was at, and a machine whose
+// took it over, or null for a machine with no work to move, which is the failover machine itself, a
+// machine whose slot the plan dropped, or a cluster's machine whose place another of its cluster's
+// machines took (handBack, roles.ts). A takeover names the slot the work was at, and a machine whose
 // work waits still holds its slot.
 interface FailedPlace {
   role: WorkRole
@@ -270,6 +271,11 @@ function clustersOf(s: NetworkAgentState, ids: readonly string[]): Cluster[] {
   return ids.flatMap((id) => inForce.filter((c) => c.id === id))
 }
 
+// The clusters in force that a machine is named for, in the order of its command
+// (`-e NR_CLUSTERS=`), or none for a machine of no cluster.
+const namedClusters = (s: NetworkAgentState, name: string): Cluster[] =>
+  clustersOf(s, s.machines.find((machine) => machine.name === name)?.clusters ?? [])
+
 // The clusters in force that the work at a place is for, in the order of the command of the machine
 // that does it (`-e NR_CLUSTERS=`), or none for work of no cluster. They are the clusters the place
 // works for (placeClusters, places.ts), which follow the place after a takeover.
@@ -279,7 +285,8 @@ function placeOwners(s: NetworkAgentState, place: FailedPlace): Cluster[] {
 
 // The clusters in force that a failed machine's work was for, or none for a machine of no cluster and
 // for one with no work to move. A cluster's machine has the cluster's name in its banner, and its
-// command under it (RecoveryPanel).
+// command under it (RecoveryPanel). One that holds no place keeps the name (noPlaceBanner) but has no
+// command, as nothing of it waits.
 export function failureClusters(s: NetworkAgentState, name: string): Cluster[] {
   const place = failedPlace(s, name)
   return place === null ? [] : placeOwners(s, place)
@@ -341,6 +348,22 @@ function clusterBanner(
   return `${down}. The failover machine is standing in${took}. ${bring}`
 }
 
+// The banner for a failed machine that holds no place and has no takeover, so nothing of it waits. A
+// cluster's machine keeps the names of the clusters it is named for: "Data center's machine
+// nyc-netagent-05 is down. Another of Data center's machines took over its work." That is when another
+// of its cluster's machines took its place from the failover machine (handBack, roles.ts), or the plan
+// gave the place up and the cluster's other machines carry its work. The state keeps no trace of which,
+// so a spare of the cluster's that held no role when it failed reads the same. The banner has no
+// command under it (failureClusters), and stays while the machine is down. Any other machine, which is
+// the failover machine itself or one of the setup's whose slot the plan dropped: "nyc-netagent-23
+// stopped responding. It had no work to move."
+function noPlaceBanner(s: NetworkAgentState, name: string): string {
+  const named = namedClusters(s, name)
+  if (named.length === 0) return `${name} stopped responding. It had no work to move.`
+  const owners = possessive(listOf(named.map((cluster) => cluster.name)))
+  return `${owners} machine ${name} is down. Another of ${owners} machines took over its work.`
+}
+
 // The banner about a machine that has stopped responding. Taken over: "nyc-netagent-02 stopped
 // responding. nyc-netagent-23 took over its SNMP polling (710 devices), restored from your saved
 // setup (version 26, saved 2 days ago). No re-discovery needed. Their online or offline status was
@@ -351,12 +374,11 @@ function clusterBanner(
 // joins." A flow or syslog machine with no failover machine free has an address that waits too, and the
 // banner names it with "wait": "nyc-netagent-21 stopped responding. Its syslog processing (1,500
 // messages a second) and its syslog address 10.20.0.41 wait for a replacement." A failed machine that
-// holds no slot, which is the failover machine itself or one whose slot the plan dropped, has nothing
-// waiting: "nyc-netagent-23 stopped responding. It had no work to move." A cluster's machine has the
-// banner of clusterBanner.
+// holds no slot has nothing waiting (noPlaceBanner). A cluster's machine has the banner of
+// clusterBanner.
 function failureBanner(s: NetworkAgentState, name: string): string {
   const place = failedPlace(s, name)
-  if (place === null) return `${name} stopped responding. It had no work to move.`
+  if (place === null) return noPlaceBanner(s, name)
   const clusters = placeOwners(s, place)
   if (clusters.length > 0) return clusterBanner(s, name, place, clusters)
   const { takeover } = place
@@ -383,7 +405,7 @@ export function replacementTakes(s: NetworkAgentState, name: string): string {
   }
   const held = roleOf(s, name)
   if (held === null || !isWorkRole(held.role)) {
-    const named = clustersOf(s, s.machines.find((machine) => machine.name === name)?.clusters ?? [])
+    const named = namedClusters(s, name)
     return named.length === 0
       ? 'it joins as the new failover machine.'
       : `it joins as a machine for ${listOf(named.map((cluster) => cluster.name))}.`
