@@ -256,6 +256,15 @@ export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Read
   return scopeOf(snapshot).devices
 }
 
+// The devices that answer only ping that the discovery over this snapshot finds once it is done, in
+// address order: the ones inside its ranges and outside its never-scan lists, as snapshotDevices has the
+// devices. The baseline of go live is read through these two (clusterPlan.ts's carry).
+export function snapshotPingResponders(
+  snapshot: DiscoverySnapshot,
+): ReadonlyArray<Readonly<PingResponder>> {
+  return scopeOf(snapshot).pingResponders
+}
+
 // Whether two lists of credential ids are the same ids in the same order. Null is a cluster that tries
 // the setup's credentials, and is the same only as null.
 function sameIds(a: readonly string[] | null, b: readonly string[] | null): boolean {

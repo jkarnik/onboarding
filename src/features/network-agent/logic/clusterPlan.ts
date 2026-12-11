@@ -1,15 +1,18 @@
-import type { Cluster, NetworkAgentState } from '../types'
+import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
 import { clustersInForce, deviceCluster, keptVolume } from './clusters'
-import { listenersInForce } from './discovery'
+import { listenersInForce, snapshotDevices, snapshotPingResponders } from './discovery'
 import { monitoredPingResponders } from './exclusions'
 import {
   COLLECTOR_LIMIT, FLOW_PER_MACHINE, PING_LOAD, SYSLOG_PER_MACHINE, loadsInCluster, totalLoad,
 } from './load'
+import type { LoadedDevice } from './load'
 import { oncePerState } from './memo'
 import { buildUnits, packUnits, splitsOf } from './packing'
 import type { PlacedLoad, PlanSplit } from './packing'
 import { placeClusters, placesOf } from './places'
 import type { DataKind } from './sizing'
+import { inTargets, ipToNumber, parseTargets } from './targets'
+import type { TargetEntry } from './targets'
 
 // Step 6, "Go live", for clusters: what each cluster in force needs on machines of its own. A cluster's
 // SNMP polling is planned as the setup's is (packing.ts packs its ranges into collectors that
@@ -56,15 +59,15 @@ function kindMachines(s: NetworkAgentState, c: Cluster, kind: DataKind): number 
 // often would lighten it.
 type ClusterLoad = PlacedLoad & { readonly mode: 'snmp' | 'ping' }
 
-// What a cluster's SNMP polling machines carry: the monitored devices in it, which are polled with
-// SNMP or only pinged, and the devices that answer only ping that the customer chose in it, which
-// load PING_LOAD each. A device in a cluster is on the cluster's machines whatever way it is
-// monitored, so none of these is in the setup's Ping only count (pingOnlyCount, sizing.ts).
-function loadsOf(s: NetworkAgentState, c: Cluster): ClusterLoad[] {
-  const responders = monitoredPingResponders(s)
+// What a cluster's SNMP polling machines carry: the monitored devices in it (loadsInCluster), which are
+// polled with SNMP or only pinged, and the devices that answer only ping that the customer chose in it
+// (respondersIn), which load PING_LOAD each. A device in a cluster is on the cluster's machines
+// whatever way it is monitored, so none of these is in the setup's Ping only count (pingOnlyCount,
+// sizing.ts), except a device carried over, which the setup's machines still poll (carriedOver).
+function respondersIn(s: NetworkAgentState, c: Cluster): ClusterLoad[] {
+  return monitoredPingResponders(s)
     .filter((responder) => deviceCluster(responder, s)?.id === c.id)
     .map((device): ClusterLoad => ({ device, mode: 'ping', load: PING_LOAD }))
-  return [...loadsInCluster(s, c.id), ...responders]
 }
 
 // How many machines the loads take when they are packed as the setup's are, and how many they would
@@ -81,19 +84,121 @@ export interface ClusterShare {
   readonly ranges: readonly string[]
 }
 
+// A cluster added or widened after go live (spec §4, "Editing later"): the devices that were monitored
+// before keep being polled by the machines that polled them until the cluster's machine for their
+// block connects, and the ones monitored for the first time wait for it. The state keeps no record of
+// the move, so a device is carried while all of this holds: it is monitored and sits in a cluster in
+// force, the discovery go live started with (`golive.baseline`) found it outside that cluster, the
+// customer didn't include it by hand (`review.included`), and the slot of the cluster's places that
+// its block maps to (sharesByPlace) holds no machine yet. The cost of keeping no record: a device the
+// customer included by hand before go live waits, and one that a rule removed and a later change
+// lets in is carried.
+
+// What the baseline of go live found, which is read once for each snapshot: the ids of its devices,
+// those found by SNMP and those that answer only ping, and the ranges its clusters held.
+interface Baseline {
+  readonly found: ReadonlySet<string>
+  readonly clusters: ReadonlyArray<Readonly<{ id: string; entries: TargetEntry[] }>>
+}
+
+const baselines = new WeakMap<DiscoverySnapshot, Baseline>()
+
+function baselineOf(snapshot: DiscoverySnapshot): Baseline {
+  let kept = baselines.get(snapshot)
+  if (kept === undefined) {
+    const found = [...snapshotDevices(snapshot), ...snapshotPingResponders(snapshot)]
+    kept = {
+      found: new Set(found.map(({ id }) => id)),
+      clusters: (snapshot.clusters ?? []).map(
+        ({ id, targetsText }) => ({ id, entries: parseTargets(targetsText).entries }),
+      ),
+    }
+    baselines.set(snapshot, kept)
+  }
+  return kept
+}
+
+type Addressed = Readonly<{ id: string; ip: string }>
+
+// Whether the baseline found the device outside the cluster, and so it was polled before by machines
+// that are not the cluster's. A device the baseline didn't find, such as one in a range added since, was
+// not polled before.
+function foundOutside(baseline: Baseline, device: Addressed, clusterId: string): boolean {
+  if (!baseline.found.has(device.id)) return false
+  const address = ipToNumber(device.ip)
+  const was = baseline.clusters.find(({ entries }) => address !== null && inTargets(entries, address))
+  return was?.id !== clusterId
+}
+
+// The index of the block of a cluster's plan that holds a device's address, which is the slot of the
+// cluster's places that polls it, or -1 for an address no block holds. Blocks are the ranges the plan
+// cut, so every monitored device of the cluster is in one.
+function blockFinder(blocks: ReadonlyArray<ClusterShare>): (device: Addressed) => number {
+  const entries = blocks.map(({ ranges }) => parseTargets(ranges.join('\n')).entries)
+  return ({ ip }) => {
+    const address = ipToNumber(ip)
+    return address === null ? -1 : entries.findIndex((held) => inTargets(held, address))
+  }
+}
+
+// The monitored devices of one cluster whose block has no machine yet, told apart: the ones carried
+// over, which the setup's machines still poll (the devices found by discovery, polled with SNMP or only
+// pinged, and the devices that answer only ping, each as it is loaded), and the ids of the rest, which
+// wait for the machine.
+interface Awaiting {
+  readonly carried: ReadonlyArray<Readonly<LoadedDevice>>
+  readonly carriedResponders: ReadonlyArray<Readonly<ClusterLoad>>
+  readonly waiting: readonly string[]
+}
+
+const NONE_AWAITING: Awaiting = { carried: [], carriedResponders: [], waiting: [] }
+
+// What a cluster's devices are in the states of their blocks: the block at slot k is polled by the
+// cluster's k-th place, so a block whose slot has no place yet has its devices carried or waiting.
+function awaitingIn(
+  s: NetworkAgentState, cluster: Cluster, blocks: ReadonlyArray<ClusterShare>,
+  found: ReadonlyArray<Readonly<LoadedDevice>>, responders: ReadonlyArray<ClusterLoad>,
+): Awaiting {
+  const placed = placesOf(s, 'snmp', cluster.id).length
+  if (placed >= blocks.length) return NONE_AWAITING
+  const { baseline } = s.golive
+  const before = baseline === null ? null : baselineOf(baseline)
+  const included = new Set(s.review.included)
+  const blockOf = blockFinder(blocks)
+  const fateOf = (device: Addressed): 'polled' | 'carried' | 'waiting' => {
+    const slot = blockOf(device)
+    if (slot < 0 || slot < placed) return 'polled'
+    const carried =
+      before !== null && !included.has(device.id) && foundOutside(before, device, cluster.id)
+    return carried ? 'carried' : 'waiting'
+  }
+  const waiting: string[] = []
+  const carry = <T extends { readonly device: Addressed }>(loads: ReadonlyArray<T>): T[] =>
+    loads.filter(({ device }) => {
+      const fate = fateOf(device)
+      if (fate === 'waiting') waiting.push(device.id)
+      return fate === 'carried'
+    })
+  return { carried: carry(found), carriedResponders: carry(responders), waiting }
+}
+
 interface Detail {
   readonly plan: ClusterPlan
   readonly splits: ReadonlyArray<Readonly<PlanSplit>>
   readonly atHalf: number
   // The plan's collectors, one for each of its SNMP polling machines, in the plan's order.
   readonly blocks: ReadonlyArray<ClusterShare>
+  // The devices of the plan whose block has no machine yet: carried over, or waiting.
+  readonly awaiting: Awaiting
 }
 
 // Each cluster in force, planned, in the order of clustersInForce. Worked out once for each state and
 // shared, so every part of it is read-only.
 const detailsOf = oncePerState((s): ReadonlyArray<Readonly<Detail>> =>
   clustersInForce(s).map((cluster) => {
-    const loads = loadsOf(s, cluster)
+    const found = loadsInCluster(s, cluster.id)
+    const responders = respondersIn(s, cluster)
+    const loads: ClusterLoad[] = [...found, ...responders]
     const units = buildUnits(loads, COLLECTOR_LIMIT)
     const packed = packUnits(units, COLLECTOR_LIMIT)
     const plan: ClusterPlan = {
@@ -108,8 +213,44 @@ const detailsOf = oncePerState((s): ReadonlyArray<Readonly<Detail>> =>
       devices: ranges.reduce((sum, { devices }) => sum + devices, 0),
       ranges: ranges.map(({ cidr }) => cidr),
     }))
-    return { plan, splits: splitsOf(units), atHalf: machinesAtHalf(loads), blocks }
+    const awaiting = awaitingIn(s, cluster, blocks, found, responders)
+    return { plan, splits: splitsOf(units), atHalf: machinesAtHalf(loads), blocks, awaiting }
   }))
+
+// The ids of the devices that were monitored before a cluster in force took them and whose block has
+// no machine of the cluster yet: they are still polled by the machines that polled them, and counted
+// there, until the machine for their block connects, and then they move to it. They come in the order
+// of the clusters, each one's devices found by SNMP discovery first and then those that answer only
+// ping. The list is new on each call.
+export function carriedOver(s: NetworkAgentState): string[] {
+  return detailsOf(s).flatMap(({ awaiting }) =>
+    [...awaiting.carried, ...awaiting.carriedResponders].map(({ device }) => device.id))
+}
+
+// The carried devices that are polled with SNMP, each with its load: what the setup's SNMP polling
+// machines still carry for the clusters (collectorPlan, plan.ts). Shared, so read-only.
+export const carriedSnmpLoads = oncePerState(
+  (s): ReadonlyArray<Readonly<LoadedDevice>> =>
+    detailsOf(s).flatMap(({ awaiting }) => awaiting.carried.filter(({ mode }) => mode === 'snmp')),
+)
+
+// How many of the carried devices are only pinged, those moved to ping only or whose profile has SNMP
+// off and those that answer only ping: they stay on the setup's Ping only machines (pingOnlyCount,
+// sizing.ts).
+export const carriedPingOnlyCount = oncePerState((s): number =>
+  detailsOf(s).reduce((sum, { awaiting }) => {
+    const moved = awaiting.carried.filter(({ mode }) => mode === 'ping').length
+    return sum + moved + awaiting.carriedResponders.length
+  }, 0))
+
+// The ids of the cluster's monitored devices that weren't monitored before and wait for the machine for
+// their block, which nobody polls until it connects, in the order carriedOver has them. None for an
+// id that is no cluster in force, and for a cluster whose blocks all have their machines. A device
+// that waits has its credential from the cluster's list at once (answeredTo reads step 2 as saved).
+export function clusterWaiting(s: NetworkAgentState, clusterId: string): string[] {
+  const detail = detailsOf(s).find(({ plan }) => plan.cluster.id === clusterId)
+  return detail === undefined ? [] : [...detail.awaiting.waiting]
+}
 
 // The plan of each cluster in force, in its order. A cluster with no device has no SNMP polling machine
 // (`machines` is 0). The list is new on each call and its plans are the ones shared for the state.
@@ -134,8 +275,9 @@ export function clusterWhatIf(s: NetworkAgentState): number {
 // of the cluster's places (placesOf, places.ts) taking block k, as the setup's slot k takes
 // collector k (containers.ts). A cluster too big for one machine gives each of its machines a
 // block, a machine clusters share takes a block of each, and a place past the plan's blocks takes
-// none of them. A block that no place has yet waits for its machine. Worked out once for each state
-// and shared.
+// none of them. A block that no place has yet waits for its machine, and none of its devices is on a
+// share: the ones monitored before are carried over meanwhile, and the others wait (carriedOver,
+// clusterWaiting). Worked out once for each state and shared.
 const sharesByPlace = oncePerState((s): ReadonlyMap<number, ClusterShare> => {
   const shares = new Map<number, { devices: number; ranges: string[] }>()
   for (const { plan, blocks } of detailsOf(s)) {

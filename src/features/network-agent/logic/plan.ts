@@ -1,8 +1,9 @@
 import type { NetworkAgentState } from '../types'
+import { carriedSnmpLoads } from './clusterPlan'
 import { addressNumber } from './inventory'
 import {
-  COLLECTOR_CAPACITY, COLLECTOR_LIMIT, capacityAtLoads, capacityAtSettings, snmpLoadsOutsideClusters,
-  totalLoad,
+  COLLECTOR_CAPACITY, COLLECTOR_LIMIT, capacityAtLoads, capacityAtSettings, monitoredLoads,
+  snmpLoadsOutsideClusters, totalLoad,
 } from './load'
 import type { LoadedDevice } from './load'
 import { oncePerState } from './memo'
@@ -15,9 +16,10 @@ import type { PlanSplit, PlanUnit } from './packing'
 // range they sit in (a block of stores, the HQ's subnet, a data center's, or a /24), but the range
 // a unit shows can be narrower than that group: see shownBlock in packing.ts, which holds how
 // ranges are cut and packed. Nothing here is saved. The units are worked out from
-// snmpLoadsOutsideClusters, so changing a polling interval or the metrics of a profile in step 4
+// setupSnmpLoads, so changing a polling interval or the metrics of a profile in step 4
 // changes them too, and a device that is only pinged or sits in a cluster is in none of them (a
-// cluster's devices are packed by clusterPlan.ts, with the same buildUnits and packUnits). Every
+// cluster's devices are packed by clusterPlan.ts, with the same buildUnits and packUnits), unless a
+// cluster added or widened after go live carries it over until its machine connects. Every
 // function here is pure. The units of a state are worked out in one pass and kept for as long as
 // the state lives.
 
@@ -31,11 +33,24 @@ export function unitCidrOf(ip: string): string {
   return homeOf(addressNumber(ip)).cidr
 }
 
-// The SNMP devices of a state that sit in no cluster, in units for collectors that take
-// COLLECTOR_LIMIT each. The devices that are only pinged are for the Ping only machines, and the
-// ones in a cluster are for its machines (clusterPlan.ts), so neither is in a unit.
+// What the setup's own SNMP machines carry: the devices polled with SNMP that sit in no cluster, and
+// the ones a cluster added or widened after go live has taken that are still carried over until its
+// machine for their block connects (carriedOver, clusterPlan.ts): the machines that polled them keep
+// polling them. In the order the devices were found, as the loads of the state are. The devices that
+// are only pinged are for the Ping only machines, and the ones in a cluster whose machine is in are
+// for its machines, so neither is here. Worked out once for each state and shared, so read-only.
+const setupSnmpLoads = oncePerState((s): ReadonlyArray<Readonly<LoadedDevice>> => {
+  const outside = snmpLoadsOutsideClusters(s)
+  const carried = carriedSnmpLoads(s)
+  if (carried.length === 0) return outside
+  const taken = new Set([...outside, ...carried])
+  return monitoredLoads(s).filter((entry) => taken.has(entry))
+})
+
+// The units of the devices the setup's SNMP machines carry (setupSnmpLoads), for collectors that take
+// COLLECTOR_LIMIT each.
 function buildPlanUnits(s: NetworkAgentState): ReadonlyArray<Readonly<PlanUnit>> {
-  return buildUnits(snmpLoadsOutsideClusters(s), COLLECTOR_LIMIT)
+  return buildUnits(setupSnmpLoads(s), COLLECTOR_LIMIT)
 }
 
 // The units of a state, in address order. They are worked out once for each state, so a screen that
@@ -110,9 +125,10 @@ function whatIfOf(loads: ReadonlyArray<Readonly<LoadedDevice>>): CollectorPlan['
   }
 }
 
-// The plan for the SNMP devices of a state that sit in no cluster: its units packed into collectors.
+// The plan for the SNMP devices of a state that sit in no cluster, and the ones carried over from a
+// cluster whose machine is not in yet: its units packed into collectors.
 function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
-  const loads = snmpLoadsOutsideClusters(s)
+  const loads = setupSnmpLoads(s)
   const units = planUnits(s)
   return {
     devices: loads.length,
@@ -127,5 +143,6 @@ function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
 // The plan of a state. It is worked out once for each state, so a screen that asks on every render
 // does not pack the devices again. The plan and everything in it is shared by everyone who asks
 // about the state, so it is read-only. With no device polled with SNMP there are no collectors, and
-// no splits. It covers the devices in no cluster only: each cluster has its plan (clusterPlans).
+// no splits. It covers the devices in no cluster, and those carried over from a cluster (carriedOver)
+// until its machine connects: each cluster has its plan for all its devices (clusterPlans).
 export const collectorPlan = oncePerState(buildCollectorPlan)

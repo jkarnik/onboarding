@@ -1,5 +1,7 @@
 import type { MachineRole, NetworkAgentState } from '../types'
-import { clusterGroups, clusterPlans, clusterSplits, clusterWhatIf, keepsKind } from './clusterPlan'
+import {
+  carriedPingOnlyCount, clusterGroups, clusterPlans, clusterSplits, clusterWhatIf, keepsKind,
+} from './clusterPlan'
 import { clustersInForce, deviceCluster, keptVolume } from './clusters'
 import { expectedVolumes, listenersInForce } from './discovery'
 import { monitoredPingResponders } from './exclusions'
@@ -38,11 +40,13 @@ export const PING_PER_MACHINE = Math.floor(COLLECTOR_LIMIT / PING_LOAD)
 // customer chose to monitor (monitoredPingResponders), each counted by its address. They are on the
 // Ping only machines and not on the SNMP ones, which take the rest (collectorPlan). A device a rule or
 // the customer excluded is not counted. One in a cluster is not either: it counts on the cluster's own
-// machines, at PING_LOAD (clusterPlans).
+// machines, at PING_LOAD (clusterPlans), unless a cluster added or widened after go live has taken it
+// and its machine for the device's block is not in yet: the device stays on the Ping only machines
+// that pinged it, and counts here, until the machine connects (carriedPingOnlyCount).
 export function pingOnlyCount(s: NetworkAgentState): number {
   const devices = loadsOutsideClusters(s).filter(({ mode }) => mode === 'ping').length
   const responders = monitoredPingResponders(s).filter((r) => deviceCluster(r, s) === null).length
-  return devices + responders
+  return devices + responders + carriedPingOnlyCount(s)
 }
 
 // The flow records a second that the Demo's "Raise flow volume" takes flow up to: more than the
