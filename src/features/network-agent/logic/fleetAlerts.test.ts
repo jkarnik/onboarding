@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import {
-  addCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate, setClusterTargets,
+  addCluster, removeCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate,
+  setClusterTargets,
 } from './clusterEdits'
 import { clusterPlans, clusterWaiting } from './clusterPlan'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containers'
@@ -14,7 +15,9 @@ import { buildInventory } from './inventory'
 import { addEveryMachine, joinMachine } from './joining'
 import { loadsInCluster, loadsOutsideClusters, monitoredLoads } from './load'
 import { setFlow, setTargetsText, setTraps } from './monitor'
+import { placeClusters } from './places'
 import { setOfflineAfter } from './polling'
+import { roleOf } from './roles'
 import { advance } from './simulation'
 import { roleLoads } from './sizing'
 import {
@@ -794,4 +797,99 @@ test("the Demo's devices wait for monitoring to start and for a cluster that has
   // West's range holds no device of the sample, so the first cluster has none to take.
   const empty = settle(startRoles(withClusters((t) => setClusterTargets(t, 'west', '192.0.2.0/24'))))
   expect(refuseFailoverSample(empty)).toBe(empty)
+})
+
+// A cluster removed after go live (spec §4, "Editing later", 09 Task 2): the machines named only for
+// it hold no role, and the Overview names them with the setup's own command, as it does the machines
+// that have no work (noWork, above). The fixtures are Data center's setup, live (dcLive), whose machines
+// are -02 to -04 (SNMP polling), -05 to -07 (flow) and -08 (syslog), and West and North, live.
+const removed = (s: NetworkAgentState, id: string) => settle(removeCluster(s, id))
+const ONCE_GONE = 'Run their command again without a cluster, or with another cluster\'s.'
+const DC_MACHINES = named(2, 7)
+
+test("Data center removed names every machine it had, and where its flow, syslog and traps go", () => {
+  const s = removed(dcLive(), 'data-center')
+  expect(noWork(s)).toEqual([{
+    ...agent(
+      `${DC_MACHINES.join(', ')} and ${SYSLOG_ONE} were set up for Data center, which no longer exists. ` +
+      "Point the devices it had at your setup's flow and syslog machines, and their SNMP traps at " +
+      `your setup's trap address, 10.20.0.23 UDP 162. ${ONCE_GONE}`),
+    clusters: [],
+  }])
+  // None of them holds a role, and the flow it kept is the setup's again at once.
+  expect([...DC_MACHINES, SYSLOG_ONE].map((name) => roleOf(s, name))).toEqual(Array(7).fill(null))
+  expect(roleLoads(s).flow).toBe(12000)
+})
+
+test("a removed cluster is said once, and the machines it had are not also said to have no work", () => {
+  const s = removed(dcLive(), 'data-center')
+  expect(problems(s).filter(({ text }) => text.includes('no work now'))).toEqual([])
+  expect(problems(s).filter(({ text }) => text.includes('Data center'))).toHaveLength(1)
+})
+
+test("the kinds the cluster kept in force are the ones said, and the traps need traps in force", () => {
+  // Syslog moved back and saved before the removal: Data center kept only flow on machines of its own.
+  const moved = dcMovedBack(dcLive(), ['syslog'])
+  expect(noWork(removed(moved, 'data-center'))[0].text).toContain(
+    "Point the devices it had at your setup's flow machines, and their SNMP traps at your setup's trap address, ")
+  // An edit step 2 hasn't saved yet changes nothing of what the cluster kept.
+  const unsaved = setClusterFlow(dcLive(), 'data-center', false)
+  expect(noWork(removed(unsaved, 'data-center'))[0].text).toContain("at your setup's flow and syslog machines, and ")
+  const noTraps = removed(applyLiveMonitor(setTraps(dcLive(), false)), 'data-center')
+  expect(noWork(noTraps)[0].text).toContain("Point the devices it had at your setup's flow and syslog machines. Run their")
+  expect(noWork(noTraps)[0].text).not.toContain('traps')
+})
+
+test("a cluster that kept neither flow nor syslog has only its machines and the command to say", () => {
+  const live = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['west'] })
+  const [one, two] = live.machines.slice(-2).map(({ name }) => name)
+  expect(noWork(removed(live, 'west')).map(({ text }) => text)).toEqual([
+    `${one} and ${two} were set up for West, which no longer exists. ${ONCE_GONE}`,
+  ])
+})
+
+test("a machine named for several removed clusters says them all, and one still named for a cluster in force is not named", () => {
+  const live = joinMachine(joinMachine(withClustersLive(), { clusters: ['west', 'north'] }), { clusters: ['west', 'north'] })
+  const [shared, other] = live.machines.slice(-2).map(({ name }) => name)
+  const both = removed(removed(live, 'west'), 'north')
+  expect(noWork(both).map(({ text }) => text)).toEqual([
+    `${shared} and ${other} were set up for West and North, which no longer exist. ${ONCE_GONE}`,
+  ])
+  expect([shared, other].map((name) => roleOf(both, name))).toEqual([null, null])
+  // North is still in force: its machines poll for it, and nothing is said of them.
+  expect(noWork(removed(live, 'west'))).toEqual([])
+  expect(roleOf(removed(live, 'west'), shared)).not.toBeNull()
+  // The machines named for different clusters are said apart, each with its own sentence.
+  const apart = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['north'] })
+  const [west, north] = apart.machines.slice(-2).map(({ name }) => name)
+  expect(noWork(removed(removed(apart, 'west'), 'north')).map(({ text }) => text)).toEqual([
+    `${west} was set up for West, which no longer exists. Run its command again without a cluster, or with another cluster's.`,
+    `${north} was set up for North, which no longer exists. Run its command again without a cluster, or with another cluster's.`,
+  ])
+})
+
+test("nothing is said before monitoring has started, nor of a machine that has stopped responding", () => {
+  const live = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['west'] })
+  const [one, two] = live.machines.slice(-2).map(({ name }) => name)
+  expect(problems(notStarted(removed(live, 'west')))).toEqual([])
+  expect(noWork(removed(failMachine(live, two), 'west')).map(({ text }) => text.split(' were')[0].split(' was')[0]))
+    .toEqual([one])
+})
+
+test("the failover machine that stood in for a removed cluster's machine stands in no more", () => {
+  // West's machine fails and the failover machine takes its place; West is then removed, and no place of
+  // West's is left to stand in at. West's devices are the setup's now, which need one more SNMP polling
+  // machine, so the machine that was given up takes that place of the setup's.
+  let s = joinMachine(withClustersLive(), { clusters: ['west'] })
+  while (s.fleet.roles.failover.length === 0) s = joinMachine(s)
+  const [west, standIn] = [nameOf(2), settle(s).fleet.roles.failover[0]]
+  const failed = failMachine(settle(s), west)
+  expect(failed.recovery.takeovers).toMatchObject([{ failed: west, by: standIn }])
+  const after = removed(failed, 'west')
+  expect(after.recovery.takeovers).toEqual([])
+  const held = roleOf(after, standIn)
+  expect(held?.role).toBe('snmp')
+  expect(placeClusters(after, 'snmp', held?.slot ?? -1)).toEqual([])
+  expect(roleOf(after, west)).toBeNull()
+  expect(noWork(after)).toEqual([])
 })

@@ -230,6 +230,46 @@ function idleProblems(s: NetworkAgentState): Problem[] {
   })
 }
 
+// The machines whose clusters have all been removed, once monitoring has started: the connected machines
+// named only for clusters removed after go live (`fleet.removedClusters`), which hold no role and poll
+// nothing (settleRoles). One agent or machine issue for each set of clusters the machines are named for,
+// in the order the first of its machines joined. It names the machines and the clusters ("nyc-netagent-02,
+// ... and nyc-netagent-08 were set up for Data center, which no longer exists. Point the devices it had at
+// your setup's flow and syslog machines, and their SNMP traps at your setup's trap address, 10.20.0.23 UDP
+// 162. Run their command again without a cluster, or with another cluster's."). The sentence about where
+// the devices point is there when a cluster kept flow or syslog on machines of its own when it was
+// removed, and names those kinds, flow then syslog, and the traps while they are in force (trapAddress).
+// It lists no cluster (`clusters: []`), so the Overview shows the command of a machine set up for none. A
+// machine still named for a cluster in force has work or waits for it, and one that has stopped
+// responding is the failure banner's (failureBanners, failover.ts).
+function removedProblems(s: NetworkAgentState): Problem[] {
+  const { removedClusters } = s.fleet
+  const gone = (id: string): boolean => Object.prototype.hasOwnProperty.call(removedClusters, id)
+  if (!s.golive.started) return []
+  const groups = new Map<string, { ids: readonly string[]; machines: string[] }>()
+  for (const { name, status, clusters } of s.machines) {
+    if (status !== 'connected' || clusters.length === 0 || !clusters.every(gone)) continue
+    const key = clusters.join(',')
+    const group = groups.get(key) ?? { ids: clusters, machines: [] }
+    group.machines.push(name)
+    groups.set(key, group)
+  }
+  const setup = trapAddress(s)
+  return [...groups.values()].map(({ ids, machines }) => {
+    const [one, once] = [machines.length === 1, ids.length === 1]
+    const kept = (kind: DataKind): boolean => ids.some((id) => removedClusters[id].kept.includes(kind))
+    const kinds = (['flow', 'syslog'] as const).filter(kept)
+    const traps = setup === null ? '' : `, and their SNMP traps at your setup's trap address, ${setup.address}`
+    const text = `${listOf(machines)} ${one ? 'was' : 'were'} set up for ` +
+      `${listOf(ids.map((id) => removedClusters[id].name))}, which no longer ${once ? 'exists' : 'exist'}.` +
+      (kinds.length === 0 ? '' :
+        ` Point the devices ${once ? 'it' : 'they'} had at your setup's ${kinds.join(' and ')} ` +
+        `machines${traps}.`) +
+      ` Run ${one ? 'its' : 'their'} command again without a cluster, or with another cluster's.`
+    return { ...agentProblem(text), clusters: [] }
+  })
+}
+
 // The address the failover machine polls from: the first failover machine that has connected, in the
 // order the machines joined, which is the one step 6 lists first for the devices to allow (allowList.ts),
 // or null when none has, and then nobody stands in for a machine that fails.
@@ -293,10 +333,13 @@ export function refuseFailoverSample(s: NetworkAgentState): NetworkAgentState {
 }
 
 // The agent and machine issues: the machines upgrading, then the clusters waiting for their machines,
-// then those whose flow or syslog the setup's machines carry until their own are in, and last the
-// clusters' machines that have no work.
+// then those whose flow or syslog the setup's machines carry until their own are in, then the clusters'
+// machines that have no work, and last the machines whose clusters were removed.
 function agentProblems(s: NetworkAgentState): Problem[] {
-  return [...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s), ...idleProblems(s)]
+  return [
+    ...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s), ...idleProblems(s),
+    ...removedProblems(s),
+  ]
 }
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent

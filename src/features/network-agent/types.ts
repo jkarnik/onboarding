@@ -1,5 +1,6 @@
 import type { DraftModelId } from './data/profiles'
 import type { SnmpCredential } from './logic/credentials'
+import type { DataKind } from './logic/sizing'
 
 export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'exclude' | 'review' | 'go-live'
 
@@ -502,8 +503,11 @@ export type MachineRole = 'snmp' | 'ping' | 'flow' | 'syslog' | 'failover'
 // grown: their devices load four times as much, so the capacity alert of the machine they share
 // shows. `otherNetwork` are the ids of the clusters the Demo's "Put a cluster in another network" has
 // put in a network other than the failover machine's, each id once, so the failover machine can't
-// take the cluster's addresses. Nothing is held, joining, raised, grown, moved or started before the
-// customer or the Demo does it, so a new setup has empty lists, 0, false and no containers.
+// take the cluster's addresses. `removedClusters` are the clusters removed after go live while a
+// machine was still named for them, by id: what each was, so the machine can be told what it was set
+// up for, and so its id is never given to a new cluster. Nothing is held, joining, raised, grown, moved,
+// removed or started before the customer or the Demo does it, so a new setup has empty lists, 0, false,
+// no containers and no removed cluster.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
@@ -511,6 +515,15 @@ export interface FleetState {
   containers: Record<string, number>
   grownClusters: string[]
   otherNetwork: string[]
+  removedClusters: Record<string, RemovedCluster>
+}
+
+// A cluster removed after go live that a machine is still named for: its `name`, and the `kept` kinds
+// of data it kept on machines of its own when it was removed, in the order flow, syslog, so the
+// Overview can say where its devices point now (spec §4, "Editing later").
+export interface RemovedCluster {
+  name: string
+  kept: DataKind[]
 }
 
 // What the Demo has made happen to devices, by device id (`dev-<n>`), each id once. `offline` are the

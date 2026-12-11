@@ -1,5 +1,6 @@
-import type { Cluster, NetworkAgentState } from '../types'
-import { clusterIdFor, clusterOverlaps, type ClusterOverlap } from './clusters'
+import type { Cluster, NetworkAgentState, RemovedCluster } from '../types'
+import { keepsKind } from './clusterPlan'
+import { clusterIdFor, clusterOverlaps, clustersInForce, type ClusterOverlap } from './clusters'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { foundDevices } from './discovery'
 import { ruleMatches } from './exclusions'
@@ -7,6 +8,7 @@ import {
   FIX_LINES, movedById, NEED_CREDENTIAL, NEED_FLOW_VOLUME, NEED_SYSLOG_VOLUME, NEED_TARGET, patched,
   replacedById, sameJson, withoutId,
 } from './monitor'
+import type { DataKind } from './sizing'
 import { inTargets, ipToNumber, parseTargets, parseVolume } from './targets'
 
 // Editing step 2's clusters. Every function here is pure. The first group works on one cluster, the
@@ -108,6 +110,13 @@ export function newClusterDraft(): Cluster {
   }
 }
 
+// The ids a new cluster can't have: those of the setup's clusters, and those of the clusters removed
+// after go live while a machine was still named for them (`fleet.removedClusters`), because the machine
+// would take a new cluster of the same id over and quietly poll for it.
+const takenIds = (s: NetworkAgentState): string[] => [
+  ...s.monitor.clusters.map((c) => c.id), ...Object.keys(s.fleet.removedClusters),
+]
+
 // Adds a cluster at the end of the list: its id comes from its name, its number from the counter,
 // which moves on and never back, even once the cluster is removed. A name that has a problem adds
 // nothing.
@@ -116,7 +125,7 @@ export function addCluster(s: NetworkAgentState, name: string): NetworkAgentStat
   const { clusters, nextClusterSeq } = s.monitor
   const cluster: Cluster = {
     ...newClusterDraft(),
-    id: clusterIdFor(name, clusters.map((c) => c.id)),
+    id: clusterIdFor(name, takenIds(s)),
     name: name.trim(),
     seq: nextClusterSeq,
   }
@@ -133,16 +142,32 @@ export function renameCluster(s: NetworkAgentState, id: string, name: string): N
   return patchCluster(s, id, { name: name.trim() })
 }
 
-// Removes the cluster. Its number is not given again, and its id is free for a new cluster. Before go
-// live the machines set up for it lose its id too, and one left with none is the setup's: a cluster
-// added later under the same name gets the same id, and would silently take those machines over. After
-// go live the machines are left as they are: a cluster that has been running is removed by what records
-// what it kept for its machines, not by this. Once the first discovery is done, a removal acts at once
-// and Discard doesn't bring the cluster back (clustersInForce, logic/clusters.ts).
+// The kinds of data a cluster keeps on machines of its own now, in the order flow, syslog, as its
+// plan has them in force (keepsKind): none for an id that is no cluster in force.
+function keptKinds(s: NetworkAgentState, id: string): DataKind[] {
+  const cluster = clustersInForce(s).find((c) => c.id === id)
+  const kinds: readonly DataKind[] = ['flow', 'syslog']
+  return cluster === undefined ? [] : kinds.filter((kind) => keepsKind(s, cluster, kind))
+}
+
+// Removes the cluster. Its number is not given again. Before go live the machines set up for it lose
+// its id too, and one left with none is the setup's: a cluster added later under the same name gets the
+// same id, and would silently take those machines over. After go live the machines are left as they
+// are, still named for it, and the state records what it was and what it kept on machines of its own
+// (`fleet.removedClusters`), so the machines can be told what they were set up for, they hold no role
+// (settleRoles), and its id is not given again. A cluster no machine is named for leaves no record, and
+// its id is free. Once the first discovery is done, a removal acts at once and Discard doesn't bring
+// the cluster back (clustersInForce, logic/clusters.ts).
 export function removeCluster(s: NetworkAgentState, id: string): NetworkAgentState {
-  if (!s.monitor.clusters.some((c) => c.id === id)) return s
+  const cluster = s.monitor.clusters.find((c) => c.id === id)
+  if (cluster === undefined) return s
   const monitor = { ...s.monitor, clusters: s.monitor.clusters.filter((c) => c.id !== id) }
-  if (s.golive.started || !s.machines.some((m) => m.clusters.includes(id))) return { ...s, monitor }
+  if (!s.machines.some((m) => m.clusters.includes(id))) return { ...s, monitor }
+  if (s.golive.started) {
+    const gone: RemovedCluster = { name: cluster.name, kept: keptKinds(s, id) }
+    const removedClusters = { ...s.fleet.removedClusters, [id]: gone }
+    return { ...s, monitor, fleet: { ...s.fleet, removedClusters } }
+  }
   const machines = s.machines.map((m) =>
     m.clusters.includes(id) ? { ...m, clusters: m.clusters.filter((c) => c !== id) } : m)
   return { ...s, monitor, machines }
@@ -231,11 +256,10 @@ export function removeClusterCredential(
 
 // The id Save cluster would give the draft's cluster, shown on the screen: the cluster's own for one of
 // the setup's clusters, which keeps its id for good, and else the one its name gives (clusterIdFor)
-// beside the other clusters' ids, which changes as the name does.
+// beside the ids taken (takenIds), which changes as the name does.
 export function clusterIdShown(s: NetworkAgentState, draft: Cluster): string {
-  const { clusters } = s.monitor
-  if (clusters.some((c) => c.id === draft.id)) return draft.id
-  return clusterIdFor(draft.name, clusters.map((c) => c.id))
+  if (s.monitor.clusters.some((c) => c.id === draft.id)) return draft.id
+  return clusterIdFor(draft.name, takenIds(s))
 }
 
 // What Save cluster is held back for, worded for the customer, or null when it can be pressed. These
@@ -299,7 +323,7 @@ export function saveCluster(s: NetworkAgentState, draft: Cluster): NetworkAgentS
     if (sameJson(edited, kept)) return s
     return { ...s, monitor: { ...s.monitor, clusters: placed(clusters, edited) } }
   }
-  const id = clusterIdFor(name, clusters.map((c) => c.id))
+  const id = clusterIdFor(name, takenIds(s))
   const added: Cluster = {
     ...draft, id, name, seq: nextClusterSeq, ownCredentials: reidCredentials(id, draft.ownCredentials),
   }
