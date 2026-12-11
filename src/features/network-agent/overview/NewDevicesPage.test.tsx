@@ -847,6 +847,32 @@ test('Ignore drops the sender from the list and from the setup, and leaves the o
   expect(getState().monitor.targetsText).toBe(sentProduction().monitor.targetsText)
 })
 
+// The senders are listed only while the Overview's Traps line shows, so the line and the list agree: with
+// traps turned off, or SNMP off everywhere, the senders already recorded are not shown.
+test('with traps turned off the senders are not listed, and they come back when traps are on', () => {
+  updateAccount(() => accountOf(setTraps(sentProduction(), false), labLive()))
+  renderPage()
+
+  expect(screen.queryByRole('heading', { level: 2, name: 'Not monitored yet' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.getByText(NOTHING)).toBeInTheDocument()
+
+  act(() => updateAccount(() => accountOf(sentProduction(), labLive())))
+
+  expect(addressesOf()).toEqual(SENDERS)
+  expect(screen.queryByText(NOTHING)).not.toBeInTheDocument()
+})
+
+test('the senders go from the page when traps are turned off under it', () => {
+  afterSendTraps()
+  renderPage()
+  expect(addressesOf()).toEqual(SENDERS)
+
+  act(() => updateAccount(() => accountOf(setTraps(sentProduction(), false), labLive())))
+
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+})
+
 test('with every sender ignored there is nothing to review, and the section is gone', async () => {
   const user = userEvent.setup()
   afterSendTraps()

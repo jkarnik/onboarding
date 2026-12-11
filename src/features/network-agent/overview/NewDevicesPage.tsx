@@ -12,7 +12,7 @@ import {
 } from '../logic/scheduled'
 import type { PendingDevice } from '../logic/scheduled'
 import {
-  SENDER_ADD_BLOCKED, addSender, ignoreSender, senderAddBlocked, trapSenders,
+  SENDER_ADD_BLOCKED, addSender, ignoreSender, senderAddBlocked, trapSenders, trapsLine,
 } from '../logic/traps'
 import type { TrapSender } from '../logic/traps'
 import { noticeText, unrecognizedCards } from '../logic/unrecognized'
@@ -432,8 +432,9 @@ function NewTypes({ cards }: { cards: ReadonlyArray<Readonly<UnrecognizedCard>> 
 // from the logic, and the saved demo holds the decisions: the page only shows them. With nothing to
 // list, which is until the scheduled discovery has run and when every device was decided about before
 // the page opened, the page says so, and the way back is there all the same. Under the devices it lists
-// those that sent traps and that the setup does not monitor, with Add and Ignore (see Senders); the page
-// says there is nothing to review only while none of them waits for a decision either.
+// those that sent traps and that the setup does not monitor, with Add and Ignore (see Senders), while the
+// Overview's Traps line shows; the page says there is nothing to review only while none of them waits for
+// a decision either.
 export function NewDevicesPage() {
   const state = useNetworkAgent()
   const account = useNetworkAgentAccount()
@@ -441,7 +442,9 @@ export function NewDevicesPage() {
   const { decisions } = state.scheduled
   const pending = pendingDevices(state)
   const alert = scheduledAlert(state)
-  const senders = trapSenders(account, state)
+  // The senders are listed only while the Overview's Traps line shows (traps in force and monitoring
+  // started), so the line and the list agree.
+  const senders = trapsLine(account, state) === null ? [] : trapSenders(account, state)
 
   // The devices the page lists: those that waited for a decision when it opened, kept for as long as it
   // stays open. A device that is decided about keeps its row and shows the decision. A device that is no
