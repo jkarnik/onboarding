@@ -1,6 +1,6 @@
 import type { Cluster, NetworkAgentState } from '../types'
 import { credentialsInForce, deviceCluster, savedSnapshot } from './clusters'
-import { credentialLabel, credentialProblem, type SnmpCredential } from './credentials'
+import { credentialLabel, credentialProblem, inSecretManager, type SnmpCredential } from './credentials'
 import type { Device } from './inventory'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 
@@ -14,7 +14,9 @@ import { inTargets, ipToNumber, parseTargets } from './targets'
 // firewalls and switches accept nr-poller, and everything else at the head office, the lab and every
 // store accept the community acme-ro-7Rq2; stores also accept stores-ro-4Lp9. A device at any other
 // address is taken as the lab's. A v2c credential matches by its community string, a v3 one by its
-// user name, so a credential the sample has not met accepts nothing anywhere.
+// user name, so a credential the sample has not met accepts nothing anywhere. A credential kept in a
+// secret manager has no user name here, since New Relic keeps only the secret's name: whatever its name,
+// the mock's secret holds the user nr-poller (SAMPLE_SECRET in sampleData.ts), so it matches that one.
 const DATA_CENTERS = parseTargets('10.10.0.0/20\n10.10.16.0/21').entries
 const HEAD_OFFICE = parseTargets('10.10.24.0/22').entries
 const STORES = parseTargets('10.64.0.0/16').entries
@@ -39,6 +41,7 @@ export function credentialMatch(c: SnmpCredential): string {
     if (c.community === ACME_COMMUNITY) return ACME_MATCH
     return c.community === STORES_COMMUNITY ? STORES_MATCH : NO_MATCH
   }
+  if (inSecretManager(c)) return NR_USER
   return c.user === NR_USER || c.user === DC_USER ? c.user : NO_MATCH
 }
 
@@ -147,11 +150,13 @@ export function answeredTo(device: Device, s: NetworkAgentState): AnsweredTo | n
   return { credentialId: answered.id, position, cluster }
 }
 
-// What a device's credential is called on screen: "SNMPv3 user nr-poller", or "SNMPv2c community 2"
-// for a community, by its place in the list, so a community string is never shown. A cluster's own
-// list adds the cluster's name before it: "Stores · SNMPv2c community 1". `c` is the credential
-// `a.credentialId` names.
+// What a device's credential is called on screen: "SNMPv3 user nr-poller", "SNMPv3 secret snmp/acme-retail-v3"
+// for one kept in a secret manager (New Relic knows the secret, not the user), or "SNMPv2c community 2" for
+// a community, by its place in the list, so a community string is never shown. A cluster's own list adds
+// the cluster's name before it: "Stores · SNMPv2c community 1". `c` is the credential `a.credentialId` names.
 export function answeredToLabel(a: AnsweredTo, c: SnmpCredential): string {
-  const what = `${credentialLabel(c)} ${c.version === 'v3' ? c.user : a.position}`
+  const what = inSecretManager(c)
+    ? `SNMPv3 secret ${c.secretName.trim()}`
+    : `${credentialLabel(c)} ${c.version === 'v3' ? c.user : a.position}`
   return a.cluster === null ? what : `${a.cluster.name} · ${what}`
 }

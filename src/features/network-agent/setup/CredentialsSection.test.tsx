@@ -30,8 +30,10 @@ const addV3 = () => screen.getByRole('button', { name: '+ Add SNMPv3 user' })
 // The title of each row, top to bottom, like "1. SNMPv2c community".
 const titles = () => screen.queryAllByText(/^\d+\. SNMP/).map((title) => title.textContent)
 
-// What each saved credential is known by, in order: its community string, or its user name.
-const tried = () => getState().monitor.credentials.map((c) => (c.version === 'v2c' ? c.community : c.user))
+// What each saved credential is known by, in order: its community string, its user name, or for one
+// kept in a secret manager its secret's name.
+const tried = () => getState().monitor.credentials.map((c) =>
+  (c.version === 'v2c' ? c.community : 'secretName' in c ? c.secretName : c.user))
 
 // Text goes in by pasting, so a longer secret lands in the field in one go.
 async function fill(user: User, field: HTMLElement, text: string) {

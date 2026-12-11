@@ -4,13 +4,13 @@ import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  AUTH_PROTOCOLS, CREDENTIALS_NOTE, PRIV_PROTOCOLS, credentialLabel, credentialProblem,
+  AUTH_PROTOCOLS, CREDENTIALS_NOTE, PRIV_PROTOCOLS, credentialLabel, credentialProblem, inSecretManager,
   type SnmpCredential,
 } from '../logic/credentials'
 import { addCredential, moveCredential, removeCredential, replaceCredential } from '../logic/monitor'
 
 type V2cCredential = Extract<SnmpCredential, { version: 'v2c' }>
-type V3Credential = Extract<SnmpCredential, { version: 'v3' }>
+type V3Credential = Extract<SnmpCredential, { user: string }>
 
 // What a list of credentials can do to itself. The list takes these from its owner, so one editor
 // serves the setup's list (saved as it is made) and a cluster's own (a draft on the cluster's screen).
@@ -171,7 +171,8 @@ function CredentialRow({ credential, position, count, edits }: {
       </div>
       {credential.version === 'v2c' ? (
         <CommunityFields credential={credential} edit={edits.replace} />
-      ) : (
+      ) : inSecretManager(credential) ? null : (
+        // A credential kept in a secret manager draws no fields yet: its row and fields come with the choice.
         <UserFields credential={credential} edit={edits.replace} />
       )}
       {problem !== null && <p style={PROBLEM}>{problem}</p>}

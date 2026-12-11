@@ -94,3 +94,25 @@ test('a saved secret manager is kept, each field repaired on its own', () => {
     .toEqual({ kind: 'aws', vaultName: 'acme-netops', projectId: 'p' })
   expect(load({ kind: 'azure' })).toEqual({ kind: 'azure', vaultName: '', projectId: '' })
 })
+
+// An SNMPv3 credential kept in a secret manager holds only the secret's name. A save that holds more of it
+// (a user, a passphrase) loads as the secret alone, as a credential in the list has only its known fields.
+const loadCredentials = (credentials: unknown) =>
+  normalizeNetworkAgent({ monitor: { credentials } }, initialState()).monitor.credentials
+
+test('a saved secret is kept as the secret alone, and one still being typed is kept too', () => {
+  const secret = { id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' }
+  const typing = { id: 'cred-3', version: 'v3', secretName: '' }
+  expect(loadCredentials([secret, typing])).toStrictEqual([secret, typing])
+  expect(loadCredentials([{ ...secret, user: 'nr-poller', authProtocol: 'SHA', authPassphrase: 'Acme-auth-2026',
+    privProtocol: 'AES', privPassphrase: 'Acme-priv-2026', note: 'old' }])).toStrictEqual([secret])
+})
+
+test('a saved secret without a text name, or with no id, is dropped and the rest kept', () => {
+  const kept = { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' }
+  for (const broken of [
+    { id: 'cred-2', version: 'v3', secretName: 7 }, { id: 'cred-2', version: 'v3', secretName: null },
+    { id: 2, version: 'v3', secretName: 'snmp/acme-retail-v3' },
+    { id: 'cred-2', version: 'v2c', secretName: 'snmp/acme-retail-v3' },
+  ]) expect(loadCredentials([kept, broken])).toStrictEqual([kept])
+})

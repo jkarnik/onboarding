@@ -10,13 +10,15 @@ import { booleanOr, isOneOf, isRecord, nextSeqOr, stringOr } from './normalizeHe
 // The credential a saved value stands for, built again from its known fields, or null when it is
 // not whole. credentialProblem and credentialLabel trust the shape they are given, so a value with
 // a field missing or of the wrong kind, or with a version or protocol that is not on the lists,
-// would crash or mislead the screen. Fields that are not part of a credential are not kept.
+// would crash or mislead the screen. Fields that are not part of a credential are not kept: a v3
+// credential with a secret name is one kept in a secret manager, and loads as the secret alone.
 function normalizeCredential(v: unknown): SnmpCredential | null {
   if (!isRecord(v)) return null
-  const { id, version, community, user, authPassphrase, privPassphrase } = v
+  const { id, version, community, secretName, user, authPassphrase, privPassphrase } = v
   if (typeof id !== 'string') return null
   if (version === 'v2c') return typeof community === 'string' ? { id, version, community } : null
   if (version !== 'v3') return null
+  if (secretName !== undefined) return typeof secretName === 'string' ? { id, version, secretName } : null
   const { authProtocol, privProtocol } = v
   if (
     typeof user !== 'string' ||

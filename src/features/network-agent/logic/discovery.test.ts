@@ -1378,3 +1378,51 @@ test('a cluster\'s IP exclusions and flow answers, saved, move nothing found and
   expect(foundDevices(saved)).toHaveLength(10214)
   expect(liveMonitorAction(saved)).toBe('none')
 })
+
+// An SNMPv3 credential kept in a secret manager: the snapshot keeps its place and what it matches, never
+// the secret's content (New Relic holds none), and the fingerprint tells where it is kept.
+const kept = (s: NetworkAgentState, secretName = 'snmp/acme-retail-v3'): NetworkAgentState =>
+  ({ ...s, monitor: { ...s.monitor, credentials: [SAMPLE_CREDENTIALS[0], { id: 'cred-2', version: 'v3', secretName }] } })
+const withManager = (s: NetworkAgentState, secretManager: Partial<NetworkAgentState['monitor']['secretManager']>) =>
+  ({ ...s, monitor: { ...s.monitor, secretManager: { ...s.monitor.secretManager, ...secretManager } } })
+
+test('a snapshot keeps a credential in a secret manager as the sample\'s user, so its devices go on answering', () => {
+  const snapshot = snapshotOfStep2(kept(sample()))
+  expect(snapshot.credentialIds).toEqual(['cred-1', 'cred-2'])
+  expect(snapshot.credentialMatches).toEqual({ 'cred-1': 'acme-community', 'cred-2': 'nr-poller' })
+  expect(snapshotDevices(snapshot)).toHaveLength(10214)
+  expect(snapshotOfStep2(kept(sample(), ' ')).credentialMatches).toEqual({ 'cred-1': 'acme-community' })
+})
+
+test('step 2\'s fingerprint changes when a credential moves into a secret manager, is renamed or the manager changes', () => {
+  const fingerprint = (s: NetworkAgentState) => snapshotOfStep2(s).credentialsFingerprint
+  const [before, inAws] = [sample(), kept(sample())]
+  expect(fingerprint(inAws)).not.toBe(fingerprint(before))
+  expect(fingerprint(kept(sample(), 'snmp/acme-retail-v4'))).not.toBe(fingerprint(inAws))
+  // Only the manager's own fields count while a credential is kept there: its kind, then the one name it reads.
+  const inAzure = withManager(inAws, { kind: 'azure', vaultName: 'acme-netops' })
+  expect(fingerprint(inAzure)).not.toBe(fingerprint(inAws))
+  expect(fingerprint(withManager(inAzure, { vaultName: 'acme-other' }))).not.toBe(fingerprint(inAzure))
+  expect(fingerprint(withManager(inAzure, { projectId: 'acme-net-prod' }))).toBe(fingerprint(inAzure))
+  expect(fingerprint(withManager(inAws, { kind: 'gcp', projectId: 'acme-net-prod' }))).not.toBe(fingerprint(inAws))
+})
+
+test('step 2\'s fingerprint ignores the manager while nothing is kept there, as a save from before it has it', () => {
+  const fingerprint = (s: NetworkAgentState) => snapshotOfStep2(s).credentialsFingerprint
+  const before = sample()
+  expect(fingerprint(withManager(before, { kind: 'azure', vaultName: 'acme-netops' }))).toBe(fingerprint(before))
+  // A secret with no name yet is not complete, so it doesn't bring the manager in either.
+  expect(fingerprint(withManager(kept(before, ''), { kind: 'gcp', projectId: 'acme-net-prod' })))
+    .toBe(fingerprint(withManager(kept(before, ''), { kind: 'aws' })))
+  expect(fingerprint(before)).toMatch(/^[0-9a-f]{1,8}$/)
+})
+
+test('a secret kept in a cluster\'s own list brings the manager into the fingerprint too', () => {
+  const fingerprint = (s: NetworkAgentState) => snapshotOfStep2(s).credentialsFingerprint
+  const secret: SnmpCredential = { id: 'data-center-cred-1', version: 'v3', secretName: 'snmp/dc' }
+  const dc = (more: Partial<ReturnType<typeof testCluster>>) =>
+    withCluster(sample(), testCluster('data-center', 'Data center', '10.10.0.0/20', more))
+  const inOwn = dc({ credentials: 'own', ownCredentials: [secret], nextCredentialSeq: 2 })
+  expect(snapshotOfStep2(inOwn).credentialMatches).toMatchObject({ 'data-center:data-center-cred-1': 'nr-poller' })
+  expect(fingerprint(withManager(inOwn, { kind: 'gcp', projectId: 'acme-net-prod' }))).not.toBe(fingerprint(inOwn))
+})

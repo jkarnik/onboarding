@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { SAMPLE_CREDENTIALS } from '../data/sampleData'
+import { SAMPLE_CREDENTIALS, SAMPLE_SECRET } from '../data/sampleData'
 import type { Cluster, NetworkAgentState } from '../types'
 import type { SnmpCredential } from './credentials'
 import { credentialsInForce } from './clusters'
@@ -30,7 +30,7 @@ const firstIn = (cidr: string, category?: string) =>
     inTargets(parseTargets(cidr).entries, ipToNumber(d.ip)!) && (category === undefined || d.category === category))!
 // The two sample credentials by their kind, so a copy of one with another id or name still has a kind.
 const COMMUNITY = SAMPLE_CREDENTIALS[0] as Extract<SnmpCredential, { version: 'v2c' }>
-const USER = SAMPLE_CREDENTIALS[1] as Extract<SnmpCredential, { version: 'v3' }>
+const USER = SAMPLE_CREDENTIALS[1] as Extract<SnmpCredential, { user: string }>
 const dcPoller: SnmpCredential = { ...USER, id: 'dc-cred', user: 'dc-poller' }
 const own: SnmpCredential = { id: 'stores-cred-1', version: 'v2c', community: 'stores-ro-4Lp9' }
 const stores = () => testCluster('stores', 'Stores', '10.64.0.0/19', { credentials: 'own', ownCredentials: [own], nextCredentialSeq: 2 })
@@ -214,4 +214,47 @@ test('a device accepts a match as it accepts the credential that has it, and nev
 test('the key of a credential names its cluster, and the setup\'s has none', () => {
   expect(matchKey(null, 'cred-1')).toBe('cred-1')
   expect(matchKey('stores', 'stores-cred-1')).toBe('stores:stores-cred-1')
+})
+
+// A secret holds, in the mock, the SNMPv3 user of the sample's secret (Decision 1): New Relic keeps its
+// name only, so a device accepts a secret when it accepts that user, whatever the secret is called.
+const SECRET: SnmpCredential = { id: 'cred-2', version: 'v3', secretName: SAMPLE_SECRET.name }
+const withSecret = () => {
+  const s = initialState()
+  return { ...s, monitor: { ...s.monitor, credentials: [SAMPLE_CREDENTIALS[0], SECRET] } }
+}
+
+test('a secret is the sample\'s v3 user to a device, and its label names the secret', () => {
+  const s = withSecret()
+  const router = host('NY-NYC-HQ01-RTR1')
+  expect(answeredTo(router, s)).toEqual({ credentialId: 'cred-2', position: 2, cluster: null })
+  expect(answeredToLabel(answeredTo(router, s)!, SECRET)).toBe('SNMPv3 secret snmp/acme-retail-v3')
+  // The name is shown trimmed, and a cluster's own secret follows the cluster's name.
+  const padded: SnmpCredential = { ...SECRET, secretName: '  snmp/acme-retail-v3 ' }
+  expect(answeredToLabel({ credentialId: 'cred-2', position: 2, cluster: null }, padded)).toBe('SNMPv3 secret snmp/acme-retail-v3')
+  const cluster = stores()
+  expect(answeredToLabel({ credentialId: 'cred-2', position: 1, cluster }, SECRET)).toBe('Stores · SNMPv3 secret snmp/acme-retail-v3')
+})
+
+test('whatever its name, a secret matches as the user the sample\'s secret holds, which is nr-poller', () => {
+  // The file's own constant for the user and the sample's secret must name the same one.
+  expect(credentialMatch(SECRET)).toBe(SAMPLE_SECRET.user)
+  expect(credentialMatch(SECRET)).toBe(credentialMatch(SAMPLE_CREDENTIALS[1]))
+  expect(credentialMatch({ ...SECRET, secretName: 'another/secret' })).toBe('nr-poller')
+  const [router, phone, store, dc] = [host('NY-NYC-HQ01-RTR1'), firstIn('10.10.24.0/22', 'ip-phone'),
+    firstIn('10.64.0.0/16'), host('TX-DAL-DC01-SW1')]
+  for (const device of [router, phone, store, dc]) {
+    expect(acceptsCredential(device, SECRET)).toBe(acceptsCredential(device, SAMPLE_CREDENTIALS[1]))
+  }
+  expect(acceptsCredential(router, SECRET)).toBe(true)
+  expect(acceptsCredential(phone, SECRET)).toBe(false)
+})
+
+test('a secret still being named is left out of the list, and keeps its place in the numbering', () => {
+  const s = withSecret()
+  const blank = { ...s, monitor: { ...s.monitor, credentials: [{ ...SECRET, secretName: '  ' }, SAMPLE_CREDENTIALS[0]] } }
+  const [router, phone] = [host('NY-NYC-HQ01-RTR1'), firstIn('10.10.24.0/22', 'ip-phone')]
+  expect(allowedCredentials(router, blank).list).toEqual([SAMPLE_CREDENTIALS[0]])
+  expect(answeredTo(router, blank)).toBeNull()
+  expect(answeredTo(phone, blank)).toEqual({ credentialId: 'cred-1', position: 2, cluster: null })
 })

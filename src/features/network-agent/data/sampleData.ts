@@ -109,6 +109,12 @@ export const SAMPLE_CREDENTIALS: SnmpCredential[] = [
   },
 ]
 
+// The sample's secret manager entry, which a credential kept in a secret manager stands for in the mock:
+// AWS Secrets Manager, the secret named here, holding the SNMPv3 user `nr-poller`. New Relic keeps only
+// the name, so in the mock every secret holds this user, whatever its name or cloud
+// (credentialMatch in logic/deviceCredentials.ts, which names the same user).
+export const SAMPLE_SECRET = { kind: 'aws', name: 'snmp/acme-retail-v3', user: 'nr-poller' } as const
+
 // The IP exclusion the presenter's sample sets along with step 2: 10.10.30.0/24, a lab of 64 of
 // the 10,214 devices discovery finds. It is a `range` rule in the review slice, as every IP
 // exclusion is, and the fill gives it rule-1.
