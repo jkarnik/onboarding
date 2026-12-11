@@ -1,5 +1,5 @@
 import type { NetworkAgentState } from '../types'
-import { machineAddress } from './allowList'
+import { failoverNames, machineAddress } from './allowList'
 import { clusterPlans } from './clusterPlan'
 import { clustersInForce } from './clusters'
 import { credentialAlerts } from './credentialAlerts'
@@ -25,13 +25,15 @@ import { countOf } from './targets'
 // the machines it runs on. `text` is the sentence the Overview shows beside the label. A problem about
 // devices lists their `devices`, by hostname, for the Overview to show under it, and a problem about
 // clusters lists their ids as `clusters`, so the Overview shows the command that sets up a machine for
-// them.
+// them. A problem about devices whose access lists leave the failover machine out is marked
+// `accessList`, which is how the Overview finds the one its note is pinned to.
 export interface Problem {
   readonly kind: 'device' | 'agent'
   readonly label: 'Device or network issue' | 'Agent or machine issue'
   readonly text: string
   readonly devices?: readonly string[]
   readonly clusters?: readonly string[]
+  readonly accessList?: true
 }
 
 // A problem of each kind, with the label that goes with its kind.
@@ -141,9 +143,13 @@ function waitingProblems(s: NetworkAgentState): Problem[] {
 
 // The address the failover machine polls from: the first failover machine that has connected, in the
 // order the machines joined, which is the one step 6 lists first for the devices to allow (allowList.ts),
-// or null when none has, and then nobody stands in for a machine that fails.
+// or null when none has, and then nobody stands in for a machine that fails. A machine standing in for
+// a failed one has left the failover list for that machine's place, which a takeover names, so both
+// the waiting and the standing-in machines are read (failoverNames, allowList.ts): it polls, and the
+// devices that refuse it are a live problem. A failed machine that waits in the list is offline, so it
+// is never the one read.
 function failoverAddress(s: NetworkAgentState): string | null {
-  const { failover } = s.fleet.roles
+  const failover = failoverNames(s)
   const machine = s.machines.find(({ name, status }) => status === 'connected' && failover.includes(name))
   return machine === undefined ? null : machineAddress(s, machine.name)
 }
@@ -176,7 +182,7 @@ function refuseFailoverProblems(s: NetworkAgentState): Problem[] {
       (one
         ? 'Add the machine to its access list, or it goes unpolled while the machine stands in.'
         : 'Add it to their access lists, or they go unpolled while it stands in.')
-    return [deviceProblem(text, hostnames)]
+    return [{ ...deviceProblem(text, hostnames), accessList: true }]
   })
 }
 

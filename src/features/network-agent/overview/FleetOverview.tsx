@@ -40,8 +40,12 @@ import { TrapsLine } from './TrapsLine'
 import { UpgradeBanner } from './UpgradeBanner'
 
 // The line under the heading, in the grey of the intro on the other pages. The devices line follows it
-// closely, and has the gap under it.
+// closely.
 const SUMMARY: CSSProperties = { margin: '0 0 8px', color: 'var(--muted)' }
+
+// The devices line and, while there is one, the Traps line right under it (8 px, the line's own margin),
+// with the gap under the two before the alerts.
+const STATUS_LINES: CSSProperties = { margin: '0 0 20px' }
 
 // A section's heading stands well clear of what is above it and close to what it names, as on the
 // other pages that have sections.
@@ -122,8 +126,11 @@ function Section({ title, headingRef, note, children }: {
 // at all. The upgrade banner hands the focus to `focusGoesTo` when it goes with the focus on it, and
 // the image alert does when "Try again" takes the focus off the page with it.
 //
-// The capacity alerts, the setup's and the clusters' together, and the upgrade banner each have a note,
-// pinned to them while they show, so a fleet with neither has no pin for them. The upgrade banner is
+// The credential alerts have a note, pinned to the first of them, and the problems have the access
+// lists' note, pinned to the first problem of devices that don't accept the failover machine. The
+// capacity alerts, the setup's and the clusters' together, and the upgrade banner each have a note,
+// pinned to them while they show, so a fleet with neither has no pin for them; the clusters' own rows
+// carry the clusters' note inside the capacity note's box (CapacityAlerts). The upgrade banner is
 // mounted anew when its note comes or goes, with the offer. That loses nothing: the count of machines
 // that can be upgraded, which it keeps to move the focus when a press takes one away, starts from the
 // count it finds, and a focus on its text when it goes is moved by the row's cleanup (BannerRow).
@@ -151,12 +158,41 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
   )
 }
 
+// The devices line, with the note about where online or offline comes from round it and the devices
+// line's own inside that, and under it the Traps line (TrapsLine, which has its own note while it
+// shows). The two notes are on one line and so at one corner: their pins are in one column there.
+function StatusLines() {
+  return (
+    <div style={STATUS_LINES}>
+      <Noted note={LIVE_NOTES.liveDeviceStatus}>
+        <Noted note={LIVE_NOTES.liveDevicesLine} stacked>
+          <DevicesLine />
+        </Noted>
+      </Noted>
+      <TrapsLine />
+    </div>
+  )
+}
+
 // The table of machines, with the failover note pinned to it. With no machine the table is one line
-// saying so, and the note has no table to pin to.
+// saying so, and the note has no table to pin to. A table with a line that names the clusters a machine
+// works for, under the machine's name, has the clusters' note pinned to it too, inside the failover
+// note's box and in a column with its pin, unless a cluster has a capacity alert, which carries that note
+// (CapacityAlerts): a note is pinned once. A pin can't stand in a cell, so the table is where the lines are.
+// The table is mounted anew when that note moves to it or from it, which loses nothing but how far it
+// has scrolled.
 function Machines() {
+  const state = useNetworkAgent()
   const table = <FleetMachinesTable />
-  if (fleetMachineRows(useNetworkAgent()).length === 0) return table
-  return <Noted note={LIVE_NOTES.overviewFailover}>{table}</Noted>
+  const rows = fleetMachineRows(state)
+  if (rows.length === 0) return table
+  const clusterLines =
+    rows.some(({ clusters }) => clusters.length > 0) && clusterCapacityAlerts(state).length === 0
+  return (
+    <Noted note={LIVE_NOTES.overviewFailover}>
+      {clusterLines ? <Noted note={LIVE_NOTES.liveClusters} stacked>{table}</Noted> : table}
+    </Noted>
+  )
 }
 
 // Whether the setup, or with an id a cluster, has a diagram of flow or of syslog to draw: it has machines
@@ -247,16 +283,23 @@ function DiscoveryRow() {
 // account has several setups, and the page shows the picked one), Edit setup (the link to the setup
 // summary, which the Integrations row's Edit opens too) and the Notes switch beside it, and under it
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
-// there is nothing to say), the devices line (how many devices are online and offline), the alerts,
-// then the sections: the machines, in one table by role; flow
-// and syslog, the two diagrams from step 6; the devices more than one agent monitors (while the setup
-// has any: a line that says how many, and the list behind a button); the discovery (it runs every 24
-// hours on its own, so there is no schedule to choose: the line that says when it last ran, and Run
-// discovery now) and, last, the saved setup. The notes are numbered down the page: the picker's note
-// first, while it shows, then the capacity and upgrade notes on their alerts, above the machines, while
-// those show, the machines' heading, the failover note on their table, the shared devices' note on
-// their heading and the discovery note on its line. The heading of the machines takes the focus when
-// the upgrade banner goes with the focus on it, which is when the roll that the banner followed ends.
+// there is nothing to say), the devices line (how many devices are online and offline) and, right
+// under it while traps are in force, the Traps line, the alerts, then the sections: the machines, in
+// one table by role; flow and syslog, the two diagrams from step 6; the devices more than one agent
+// monitors (while the setup has any: a line that says how many, and the list behind a button); the
+// discovery (it runs every 24 hours on its own, so there is no schedule to choose: the line that says
+// when it last ran, and Run discovery now) and, last, the saved setup.
+//
+// The notes are numbered down the page, each while its element shows: the picker's note first, while it
+// shows, then the devices line's two (where online or offline comes from, round the line, and the
+// devices line's own, inside it, with its pin in a column with the first's), the Traps line's, the credential
+// alerts' on the first of them, the access lists' on the problem of devices that refuse the failover
+// machine, the capacity and upgrade notes on their alerts (with the clusters' note on the clusters'
+// capacity alerts, after the capacity note), the machines' heading, the failover note on their table
+// (with the clusters' note on the same table, after it, when no cluster has a capacity alert), the
+// shared devices' note on their heading and the discovery note on its line. The heading of the machines
+// takes the focus when the upgrade banner goes with the focus on it, which is when the roll that the
+// banner followed ends.
 export function FleetOverview() {
   const summary = agentIntegration(useNetworkAgent())?.summary ?? ''
   const machinesHeading = useRef<HTMLHeadingElement>(null)
@@ -271,8 +314,7 @@ export function FleetOverview() {
         </div>
       </div>
       {summary !== '' && <p style={SUMMARY}>{summary}</p>}
-      <DevicesLine />
-      <TrapsLine />
+      <StatusLines />
       <Alerts focusGoesTo={machinesHeading} />
       <Section title="Machines" headingRef={machinesHeading} note={LIVE_NOTES.overviewMachines}>
         <Machines />

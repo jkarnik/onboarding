@@ -1,10 +1,12 @@
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
+import { Noted } from '../../../components/notes/Noted'
 import { buttonLinkStyle } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { credentialAlerts } from '../logic/credentialAlerts'
 import type { CredentialAlert } from '../logic/credentialAlerts'
 import { setupPath } from '../logic/setup'
+import { LIVE_NOTES } from '../notes/liveNotes'
 import { AlertRow } from './AlertRow'
 
 // The Overview's credential alerts (step 7): one row for each device whose credential has stopped
@@ -12,7 +14,8 @@ import { AlertRow } from './AlertRow'
 // says which, and there is nothing to do. When none works, SNMP polling of the device has stopped, and
 // the row ends with a link to the credentials: step 2's What to monitor, the page the setup summary's
 // Edit of What to monitor opens. The words come from the logic. With no device to tell of there is no
-// row, and so no room is taken.
+// row, and so no room is taken. The credential alerts' note is pinned to the first row, so it is there
+// while there is a row and once, however many devices there are to tell of.
 
 // The words of the link, and the page it leads to, the same address as the setup summary's Edit link of
 // What to monitor.
@@ -40,7 +43,11 @@ function CredentialAlertRow({ alert }: { alert: Readonly<CredentialAlert> }) {
 export function CredentialAlerts() {
   return (
     <>
-      {credentialAlerts(useNetworkAgent()).map((alert) => (
+      {credentialAlerts(useNetworkAgent()).map((alert, i) => i === 0 ? (
+        <Noted key={alert.deviceId} note={LIVE_NOTES.liveCredentialAlerts}>
+          <CredentialAlertRow alert={alert} />
+        </Noted>
+      ) : (
         <CredentialAlertRow key={alert.deviceId} alert={alert} />
       ))}
     </>
