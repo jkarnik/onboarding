@@ -283,16 +283,26 @@ function RoleGroup({ state, group }: { state: NetworkAgentState; group: Group })
   )
 }
 
-// The clauses after the count in the heading, one for each connected machine named for several of the
-// clusters in force: "West and North share a machine". The plan counts a machine for each of the
-// clusters that share it, so the machines that are in are one fewer than it asks for, and the clause
-// says why.
+// The clauses after the count in the heading, one for each set of clusters in force that a machine that
+// has joined is named for together: "West and North share a machine", or "West and North share 2
+// machines" when several are named for the same set. The plan counts a machine for each of the clusters that share
+// it, so the machines that are in are one fewer than it asks for, and the clause says why. It follows
+// the joining and not the connection: a shared machine that is down still makes the count one short.
+// The sets come in the order their first machine joined, and clusters named in another order are the
+// same set.
 function sharedClauses(state: NetworkAgentState): string[] {
   const clusterNames = clusterNamesOf(state)
-  return state.machines.flatMap(({ status, clusters }) => {
+  const sets = new Map<string, { names: string[]; machines: number }>()
+  for (const { clusters } of state.machines) {
     const names = namedFor(clusterNames, clusters)
-    return status === 'connected' && names.length > 1 ? [`${listOf(names)} share a machine`] : []
-  })
+    if (names.length < 2) continue
+    const key = [...names].sort().join('\n')
+    const set = sets.get(key) ?? { names, machines: 0 }
+    set.machines += 1
+    sets.set(key, set)
+  }
+  return [...sets.values()].map(({ names, machines }) =>
+    `${listOf(names)} share ${machines === 1 ? 'a machine' : `${machines} machines`}`)
 }
 
 // The heading and the groups of cards, in one block so that the page can place or wrap them as a

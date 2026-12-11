@@ -484,14 +484,19 @@ test("the heading says why a shared machine is one fewer than the plan counts", 
   expect(groupHeadings()).toContain('SNMP polling · West + North · 1 of 1')
 })
 
-test('the heading says nothing of sharing while no machine is shared, or while the shared one is down', () => {
-  const { unmount } = renderWith(westJoined())
-  expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Machines · 2 of 23 connected')
-  unmount()
+test('the heading says nothing of sharing while no machine is shared', () => {
+  renderWith(westJoined())
 
-  // The clause goes with the machine's connection, as the count does.
+  expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Machines · 2 of 23 connected')
+})
+
+test('the clause stays while the shared machine is down, since the count is still one short for it', () => {
+  // -02 is named for West and North and has dropped off: one fewer is connected, and the plan still
+  // counts a machine for each cluster.
   renderWith(withStatus(sharedJoined(), 2, 'offline'))
-  expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Machines · 1 of 23 connected')
+
+  expect(screen.getByRole('heading', { level: 3 }).textContent)
+    .toBe('Machines · 1 of 23 connected · West and North share a machine')
 })
 
 // Data center keeps flow (4,000 records a second, 3 machines) and syslog (800 messages a second, 1
@@ -595,6 +600,25 @@ test('the heading has a clause for each shared machine', () => {
   renderWith(s)
 
   expect(screen.getByRole('heading', { level: 3 }).textContent).toMatch(/^Machines · 3 of \d+ connected/)
+  expect(clauses()).toEqual([
+    'Data center and Stores north share a machine',
+    'Data center and Stores south share a machine',
+  ])
+})
+
+test('machines named for the same clusters give one clause, whatever order the command names them in', () => {
+  const first = joinMachine(threeClusters(), { clusters: ['data-center', 'stores-north'] })
+  const s = joinMachine(first, { clusters: ['stores-north', 'data-center'] })
+  renderWith(s)
+
+  expect(clauses()).toEqual(['Data center and Stores north share 2 machines'])
+})
+
+test('a shared machine that is down still has its clause beside one that is up', () => {
+  const withNorth = joinMachine(threeClusters(), { clusters: ['data-center', 'stores-north'] })
+  const s = joinMachine(withNorth, { clusters: ['data-center', 'stores-south'] })
+  renderWith(withStatus(s, 2, 'offline'))
+
   expect(clauses()).toEqual([
     'Data center and Stores north share a machine',
     'Data center and Stores south share a machine',
