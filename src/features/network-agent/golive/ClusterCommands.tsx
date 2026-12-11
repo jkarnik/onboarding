@@ -1,10 +1,9 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
 import { useNetworkAgent } from '../data/networkAgentStore'
-import { clusterPlans, keepsKind } from '../logic/clusterPlan'
+import { canShare, clusterPlans, keepsKind } from '../logic/clusterPlan'
 import type { ClusterPlan } from '../logic/clusterPlan'
 import { possessive } from '../logic/clusters'
-import { COLLECTOR_LIMIT } from '../logic/load'
 import type { DataKind } from '../logic/sizing'
 import { InstallCommand } from '../setup/InstallCommand'
 import type { NetworkAgentState } from '../types'
@@ -41,14 +40,6 @@ const LINE: CSSProperties = { margin: '8px 0 0', maxWidth: 720, fontSize: 14 }
 
 // How many machines, in words: "1 machine", "4 machines".
 const machinesText = (count: number): string => `${count} ${count === 1 ? 'machine' : 'machines'}`
-
-// Whether a cluster is small enough to share a machine with another small one: its load is at most
-// half of what one machine takes, and it keeps neither flow nor syslog on machines of its own (those
-// machines are its alone). The Demo's "Connect a cluster's machine" offers the small clusters together by
-// the same measure.
-export function canShare(s: NetworkAgentState, plan: ClusterPlan): boolean {
-  return plan.load <= COLLECTOR_LIMIT / 2 && KINDS.every((kind) => !keepsKind(s, plan.cluster, kind))
-}
 
 // The id of the small cluster a small one is told to name beside its own: the next small cluster in
 // order, the first for the last, and none when there is no other.

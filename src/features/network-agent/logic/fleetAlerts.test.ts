@@ -1,18 +1,20 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
+import { setClusterTargets } from './clusterEdits'
+import { clusterPlans } from './clusterPlan'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containers'
 import { NO_PING_HOSTNAMES, devicesPolledBy } from './deviceStatus'
 import { pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { problems } from './fleetAlerts'
-import { addEveryMachine } from './joining'
+import { addEveryMachine, joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { setTargetsText } from './monitor'
 import { setOfflineAfter } from './polling'
 import { advance } from './simulation'
 import {
   discovered, live, named, nameOf, running, sampleReady, settle, startedFleet,
-  startedWithoutFailover, upgrading,
+  startedWithoutFailover, upgrading, withClusters, withClustersLive, withDataCenter,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
 
@@ -375,4 +377,64 @@ test('the devices of a failed machine are in no problem while their status is un
 test('there are no device problems before monitoring has started', () => {
   const s = notStarted(withEvents(lived(), { offline: idsOf(pollable(lived()).slice(0, 2)) }))
   expect(problems(s)).toEqual([])
+})
+
+// The problems that name clusters: the ones whose command sets up a machine for them (07, Task 5).
+const clusterProblems = (s: NetworkAgentState) =>
+  problems(s).filter(({ clusters }) => clusters !== undefined)
+
+// A cluster's devices wait for its machine: an agent or machine issue that names the cluster, so the
+// Overview shows the command that sets one up.
+const waiting = (name: string, id: string) =>
+  ({ ...agent(`${name} is waiting for its machine`), clusters: [id] })
+
+test('a cluster with devices and no machine is waiting for one, as an agent issue naming it', () => {
+  // West (868 devices) and North (852) are in force and monitoring has started on the first machine,
+  // which polls for the setup. Neither has a machine named for it.
+  const s = withClustersLive()
+  expect(clusterProblems(s)).toEqual([waiting('West', 'west'), waiting('North', 'north')])
+})
+
+test('a cluster stops waiting once a machine is named for it', () => {
+  const s = joinMachine(withClustersLive(), { clusters: ['north'] })
+  expect(clusterProblems(s)).toEqual([waiting('West', 'west')])
+  expect(clusterProblems(joinMachine(s, { clusters: ['west'] }))).toEqual([])
+})
+
+test("a machine named for several clusters ends the wait of each", () => {
+  expect(clusterProblems(joinMachine(withClustersLive(), { clusters: ['west', 'north'] }))).toEqual([])
+})
+
+test('a cluster is not waiting before monitoring has started, whatever it has', () => {
+  const s = notStarted(withClustersLive())
+  expect(problems(s)).toEqual([])
+  expect(problems(withClusters())).toEqual([])
+})
+
+test("a cluster with no device has nothing to wait for", () => {
+  // West's range holds no device of the sample.
+  const s = settle(startRoles(withClusters((t) => setClusterTargets(t, 'west', '192.0.2.0/24'))))
+  expect(clusterPlans(s)[0].devices).toBe(0)
+  expect(clusterProblems(s)).toEqual([waiting('North', 'north')])
+})
+
+test("a cluster's machine that stopped responding is the recovery banner's, and no wait", () => {
+  const s = joinMachine(withClustersLive(), { clusters: ['north'] })
+  const failed = failMachine(s, nameOf(2))
+  expect(failed.machines.find(({ name }) => name === nameOf(2))?.status).toBe('offline')
+  expect(clusterProblems(failed)).toEqual([waiting('West', 'west')])
+})
+
+test("a cluster that keeps flow and syslog waits for its machine as the others do", () => {
+  const s = settle(startRoles(withDataCenter()))
+  expect(clusterProblems(s)).toEqual([waiting('Data center', 'data-center')])
+  expect(clusterProblems(joinMachine(s, { clusters: ['data-center'] }))).toEqual([])
+})
+
+test("the clusters' waits come after the machines' upgrade lines", () => {
+  const s = upgrading(withClustersLive(), nameOf(1))
+  const agents = problems(s).filter(({ kind }) => kind === 'agent')
+  expect(agents).toEqual([
+    agent(pausesText(ONE, 'SNMP polling')), waiting('West', 'west'), waiting('North', 'north'),
+  ])
 })

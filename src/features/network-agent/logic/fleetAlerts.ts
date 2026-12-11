@@ -1,10 +1,11 @@
 import type { NetworkAgentState } from '../types'
+import { clusterPlans } from './clusterPlan'
 import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
 import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
 import { listOf } from './planText'
-import { WORK_WORDS, roleOf } from './roles'
+import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
 import { countOf } from './targets'
 
 // Step 7, "Fleet view": what the Overview warns about. The problems the fleet has, each labeled as
@@ -109,7 +110,7 @@ function deviceProblems(s: NetworkAgentState): Problem[] {
 // the failover machine's own turn, as it holds no work. A machine that has stopped responding has
 // no line: the banner about it (failureBanners, failover.ts) says where its work went or that it
 // waits for a replacement, and one that fails while it is being upgraded is offline, not paused.
-function agentProblems(s: NetworkAgentState): Problem[] {
+function upgradeProblems(s: NetworkAgentState): Problem[] {
   return fleetMachineRows(s).flatMap(({ name, paused }) => {
     const held = paused ? roleOf(s, name) : null
     // A paused machine holds work, so its role is one of the four that do some.
@@ -117,6 +118,26 @@ function agentProblems(s: NetworkAgentState): Problem[] {
     const text = `${name} is upgrading; its ${WORK_WORDS[held.role]} pauses until it's back.`
     return [agentProblem(text)]
   })
+}
+
+// A cluster whose devices wait for its machine, once monitoring has started: it has devices and no
+// machine of its own holds its SNMP polling, so none of them is polled yet ("West is waiting for its
+// machine"). It lists the cluster's id as `clusters`, so the Overview shows the command that sets one
+// up for it. A cluster takes the first machine named for it for its SNMP polling, so one machine ends
+// the wait, a machine named for several clusters ends each one's, and a machine that has stopped
+// responding still holds the slot, which the banner about it says (failureBanners, failover.ts) and
+// which is no wait for a machine. In the order of step 2's list.
+function waitingProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
+  return clusterPlans(s).flatMap(({ cluster, devices }) => {
+    if (devices === 0 || clusterRoleFill(s, cluster.id).snmp.held > 0) return []
+    return [{ ...agentProblem(`${cluster.name} is waiting for its machine`), clusters: [cluster.id] }]
+  })
+}
+
+// The agent and machine issues: the machines upgrading, then the clusters waiting for their machines.
+function agentProblems(s: NetworkAgentState): Problem[] {
+  return [...upgradeProblems(s), ...waitingProblems(s)]
 }
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent

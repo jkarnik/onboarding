@@ -43,6 +43,16 @@ const PER_MACHINE: Readonly<Record<DataKind, number>> = {
   syslog: SYSLOG_PER_MACHINE,
 }
 
+// Whether a cluster is small enough to share a machine with another small one: its load is at most
+// half of what one machine takes, and it keeps neither flow nor syslog on machines of its own (those
+// machines are its alone). The Demo's "Connect a cluster's machine" offers the small clusters together
+// by the same measure, as does its "Grow the small store clusters" (roleCapacity.ts), and step 6 tells
+// a small cluster it can share (ClusterCommands.tsx).
+export function canShare(s: NetworkAgentState, plan: ClusterPlan): boolean {
+  return plan.load <= COLLECTOR_LIMIT / 2
+    && !keepsKind(s, plan.cluster, 'flow') && !keepsKind(s, plan.cluster, 'syslog')
+}
+
 // How many machines a cluster's flow or syslog takes: none for a kind it doesn't keep, its volume over
 // what one machine takes, rounded up, and one for a Yes whose volume can't be read yet (keptVolume
 // says 0), because the address it will have needs a machine to live on, as with the setup's own.
@@ -52,6 +62,10 @@ function kindMachines(s: NetworkAgentState, c: Cluster, kind: DataKind): number 
   return volume > 0 ? Math.ceil(volume / PER_MACHINE[kind]) : 1
 }
 
+// How many times as much each device of a cluster the Demo's "Grow the small store clusters" has grown
+// (`fleet.grownClusters`) loads: the stores' devices send four times what they did.
+const GROWN_LOAD = 4
+
 // A device a cluster's machines carry, and how it is monitored, which decides whether polling half as
 // often would lighten it.
 type ClusterLoad = PlacedLoad & { readonly mode: 'snmp' | 'ping' }
@@ -59,12 +73,17 @@ type ClusterLoad = PlacedLoad & { readonly mode: 'snmp' | 'ping' }
 // What a cluster's SNMP polling machines carry: the monitored devices in it, which are polled with
 // SNMP or only pinged, and the devices that answer only ping that the customer chose in it, which
 // load PING_LOAD each. A device in a cluster is on the cluster's machines whatever way it is
-// monitored, so none of these is in the setup's Ping only count (pingOnlyCount, sizing.ts).
+// monitored, so none of these is in the setup's Ping only count (pingOnlyCount, sizing.ts). The loads
+// of a grown cluster are GROWN_LOAD times as much, which is read here and nowhere else: the cluster's
+// plan, its group and step 6 all come from these, while what a machine takes (capacityAtSettings)
+// averages the devices' own loads and does not change.
 function loadsOf(s: NetworkAgentState, c: Cluster): ClusterLoad[] {
   const responders = monitoredPingResponders(s)
     .filter((responder) => deviceCluster(responder, s)?.id === c.id)
     .map((device): ClusterLoad => ({ device, mode: 'ping', load: PING_LOAD }))
-  return [...loadsInCluster(s, c.id), ...responders]
+  const loads = [...loadsInCluster(s, c.id), ...responders]
+  if (!s.fleet.grownClusters.includes(c.id)) return loads
+  return loads.map((entry) => ({ ...entry, load: entry.load * GROWN_LOAD }))
 }
 
 // How many machines the loads take when they are packed as the setup's are, and how many they would

@@ -258,7 +258,7 @@ export const discovered = (): NetworkAgentState =>
 // The state with the cluster saved as step 2's Save cluster saves it: named, with its ranges and the
 // setup's credentials unless `more` says otherwise, and the number the counter gives it. A save that is
 // refused fails the test, as a fixture that quietly has no cluster would pass for the wrong reason.
-function savedCluster(
+export function savedCluster(
   s: NetworkAgentState, name: string, targetsText: string, more: Partial<Cluster> = {},
 ): NetworkAgentState {
   const saved = saveCluster(s, { ...newClusterDraft(), name, targetsText, ...more })
@@ -372,6 +372,29 @@ export function dcLive(): NetworkAgentState {
 // 'data-center').flow`: the machines that stand at its flow addresses now.
 export function dcFlow(s: NetworkAgentState): string[] {
   return clusterAddresses(s, 'data-center').flow.flatMap(({ holder }) => holder === null ? [] : [holder])
+}
+
+// Data center's setup as dcLive has it, but with only part of its own machines joined: its k SNMP
+// polling machines and 2 of its 3 flow machines, none for its syslog (06's P5 joining order gives the
+// cluster's machines their roles in that order, SNMP polling then flow then syslog). The setup's own
+// machines then join up to what its plan needs, the failover machine included, and monitoring starts
+// and settles. Data center's flow is at 100% of what its 2 machines take and its syslog has none.
+export function dcPartlyLive(): NetworkAgentState {
+  let s = withDataCenter()
+  const [dc] = clusterPlans(s)
+  for (let i = 0; i < dc.machines + 2; i++) s = joinMachine(s, { clusters: [dc.cluster.id] })
+  const setupNeeds = Object.values(roleNeeds(s)).reduce((sum, n) => sum + n, 0)
+  const setupJoined = s.machines.filter(({ clusters }) => clusters.length === 0).length
+  for (let i = setupJoined; i < setupNeeds; i++) s = joinMachine(s)
+  return settle(startRoles(settle(s)))
+}
+
+// The sample with two small clusters, "Stores north" (10.64.60.0/25) and "Stores south"
+// (10.64.60.128/25), 232 devices together, which one machine takes with room to spare, discovery run
+// to the end. Monitoring has not started.
+export function smallClusters(): NetworkAgentState {
+  const north = savedCluster(sampleReady(), 'Stores north', '10.64.60.0/25')
+  return settle(skipDiscovery(startDiscovery(savedCluster(north, 'Stores south', '10.64.60.128/25'))))
 }
 
 // The same state with `count` of its monitored devices moved to ping only, so the plan asks for Ping
