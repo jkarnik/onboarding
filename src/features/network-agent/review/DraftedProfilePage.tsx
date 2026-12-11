@@ -27,9 +27,11 @@ import { useRoutedNotice } from './useRoutedNotice'
 // it is worked out from the state (draftedProfileView), so it follows the Demo's ticks and the merge of the
 // pull request as they happen. Once the draft is in use, Edit in profile builder opens the editor, which
 // leads back here, and View pull request opens the pull request in a dialog: there is no real pull request,
-// and a made-up address could be someone's. The editor sends the customer back here with "Saved to your
-// account" in the router's state, which shows once (useRoutedNotice). A draft that does not exist, or whose
-// walk has not started, has no screen: the address says so, under the Back link.
+// and a made-up address could be someone's. Customizing a profile is advanced only, so a simple setup's
+// screen has no Edit in profile builder, folded away or off, and View pull request is its one action. The
+// editor sends the customer back here with "Saved to your account" in the router's state, which shows once
+// (useRoutedNotice). A draft that does not exist, or whose walk has not started, has no screen: the address
+// says so, under the Back link.
 // The second panel carries the page's one note. The title row and the notice are above the notes layout
 // and keep the whole width, so the Notes switch stays where it is.
 
@@ -203,9 +205,11 @@ function DraftedProfile({ profileId }: { profileId: string }) {
             </Noted>
             {view.inUseNow && (
               <div style={ACTIONS}>
-                <Link to={editorPath(view.model, pathname + search)} style={buttonLinkStyle('ghost')}>
-                  Edit in profile builder
-                </Link>
+                {state.mode === 'advanced' && (
+                  <Link to={editorPath(view.model, pathname + search)} style={buttonLinkStyle('ghost')}>
+                    Edit in profile builder
+                  </Link>
+                )}
                 <Button variant="ghost" onClick={() => setRequestOpen(true)}>View pull request</Button>
               </div>
             )}

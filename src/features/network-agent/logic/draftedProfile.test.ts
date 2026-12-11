@@ -5,6 +5,7 @@ import { draftedModelOf, draftedProfilePath, draftedProfileView } from './drafte
 import { mergeDraftPr } from './drafts'
 import { backLabelFor, backPathFrom, editorPath, saveCustomizedProfile } from './profileEditor'
 import { profileRows } from './profiles'
+import { setSetupMode } from './setup'
 import { customizedOf, discovered } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -66,11 +67,29 @@ test('the walk and the draft stage say what is happening and hold back the rest'
   for (const stage of ['walk', 'draft'] as const) {
     expect(draftedProfileView(at(stage), R)).toMatchObject({ found: null, moreMetrics: null, metrics: [], inUse: null,
       inUseNow: false, pullRequest: 'A pull request is raised automatically once the draft is in use.',
-      outcome: 'When it merges, this profile becomes Standard. If you edit it, it stays Local and keeps working either way.' })
+      outcome: 'When it merges, this profile becomes Standard.' })
   }
   expect(draftedProfileView(at('draft'), R)!.working).toBe('Drafting the profile from the walk…')
   expect(draftedProfileView(at('monitoring'), R)!.stages.map((st) => st.label))
     .toEqual(['Drafted', 'In use', 'Pull request raised', 'Merged'])
+})
+
+// A simple setup is not offered Edit in profile builder, so what happens before the merge names no edit; an
+// advanced setup keeps both sentences. What happened once it has merged is the same in both.
+test('before the merge a simple setup is told no edit, and an advanced one both outcomes', () => {
+  const simple = 'When it merges, this profile becomes Standard.'
+  const advanced = `${simple} If you edit it, it stays Local and keeps working either way.`
+  expect(discovered().mode).toBe('simple')
+  expect(draftedProfileView(discovered(), R)!.outcome).toBe(simple)
+  expect(draftedProfileView(setSetupMode(discovered(), 'advanced'), R)!.outcome).toBe(advanced)
+  const merged = mergeDraftPr(discovered(), R)
+  const edited = mergeDraftPr(saveCustomizedProfile(discovered(), R, customizedOf(112, 2)), R)
+  for (const mode of ['simple', 'advanced'] as const) {
+    expect(draftedProfileView(setSetupMode(merged, mode), R)!.outcome)
+      .toBe('Merged: this profile is Standard now, and its local copy was removed.')
+    expect(draftedProfileView(setSetupMode(edited, mode), R)!.outcome)
+      .toBe('Merged: you had edited this profile, so it stays Local and keeps working.')
+  }
 })
 
 test('the pull request dialog and the merged lines name the pull request and its state', () => {

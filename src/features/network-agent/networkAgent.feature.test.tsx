@@ -296,7 +296,8 @@ test('/network-agent/profiles/:profileId/edit shows the profile editor in a fram
 test('/network-agent/profiles/:profileId/draft shows the drafted profile, and the editor leads back to it', async () => {
   vi.stubGlobal('fetch', () => new Promise(() => {}))
   const user = userEvent.setup()
-  updateState(() => discovered())
+  // Advanced, where the screen offers Edit in profile builder.
+  updateState(() => setSetupMode(discovered(), 'advanced'))
   const back = '/network-agent/setup/discover?model=ruckus-icx-8200-48pf'
   const here = draftedProfilePath('ruckus-icx-8200-48pf', back)
   renderAt(here, <Where />)
