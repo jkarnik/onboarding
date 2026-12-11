@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS } from '../data/sampleData'
-import type { MonitorState, NetworkAgentState } from '../types'
+import type { Cluster, MonitorState, NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import {
   EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
@@ -28,7 +28,7 @@ import { advance } from './simulation'
 import { provisionHeader } from './sizing'
 import {
   connectInRegion, customizedOf, discovered, filledSample, fleetOf, idsOf, liveOver, nameOf, pollEvery,
-  running, savedAs, settle, withoutRules,
+  running, savedAs, settle, testCluster, withCluster, withoutRules,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -503,6 +503,47 @@ test('the IP exclusions line counts what the ranges remove, as the rows of step 
   expect(ipLine(addExclusionRule(none, 'range', first.ip))).toBe(`IP exclusions: ${first.ip} · 1 device`)
 })
 
+// A cluster's own IP exclusions (04 Task 3b) take its devices out, so the line names them too, as step 4's
+// line does ("Data center's 10.10.0.0/28"), and counts their devices with the setup's. The 15 devices at
+// 10.10.0.1 to 10.10.0.15 are in the Data center's ranges and no rule or range of step 2 takes them.
+const DC_EXCLUDED = '10.10.0.0/28'
+const dataCenter = (more: Partial<Cluster> = {}): Cluster =>
+  testCluster('data-center', 'Data center', '10.10.0.0/20', { excludeText: DC_EXCLUDED, ...more })
+const withClusterSaved = (s: NetworkAgentState, ...clusters: Cluster[]): NetworkAgentState =>
+  applyLiveMonitor(clusters.reduce(withCluster, s))
+
+test('the IP exclusions line names a cluster\'s lines and counts their devices with the setup\'s', () => {
+  const live = withClusterSaved(acme(), dataCenter())
+
+  expect(ipLine(live)).toBe(`IP exclusions: 10.10.30.0/24, Data center's ${DC_EXCLUDED} · 79 devices`)
+  // The devices they take are excluded devices too, and no rule's.
+  expect(excludedLine(live)).toBe('359 devices excluded · 2 rules · 0 by you · 0 exceptions')
+  // A cluster alone is named alone, and a cluster with no line adds nothing.
+  const none = withoutRules(acme())
+  expect(ipLine(withClusterSaved(none, dataCenter()))).toBe(`IP exclusions: Data center's ${DC_EXCLUDED} · 15 devices`)
+  expect(ipLine(withClusterSaved(none, dataCenter({ excludeText: '' })))).toBe('IP exclusions: none')
+  expect(ipLine(withClusterSaved(acme(), dataCenter({ excludeText: '' })))).toBe(IP_EXCLUSIONS_LINE)
+})
+
+test('two clusters\' lines are named one by one, in the order of the clusters, each by its own name', () => {
+  const store = testCluster('west-stores', 'West stores', '10.64.0.0/16', { excludeText: '10.64.60.0/24\n10.64.61.5' })
+  const live = withClusterSaved(withoutRules(acme()), dataCenter(), store)
+
+  // 15 devices of the Data center's line and the 240 that 10.64.60.0/24 holds; no device is at 10.64.61.5.
+  expect(ipLine(live)).toBe(
+    `IP exclusions: Data center's ${DC_EXCLUDED}, West stores' 10.64.60.0/24, West stores' 10.64.61.5 · 255 devices`,
+  )
+})
+
+// Before the first discovery is done the cluster's lines are as typed in step 2 and no device is counted,
+// as for the setup's.
+test('the IP exclusions line names a cluster\'s lines without devices while discovery is not done', () => {
+  const filled = withCluster(withoutRules(filledSample(startSetup(initialState()))), dataCenter())
+
+  expect(filled.discovery.status).not.toBe('done')
+  expect(ipLine(filled)).toBe(`IP exclusions: Data center's ${DC_EXCLUDED}`)
+})
+
 // Until discovery is done no device is found, so there is nothing to count and the line says the ranges only.
 test('the IP exclusions line leaves the devices off while discovery is not done', () => {
   const filled = filledSample(startSetup(initialState()))
@@ -578,6 +619,22 @@ test('excluded devices counts the rules made in step 4', () => {
   // With only IP exclusions there are no rules, and their devices are still excluded.
   const ipOnly = addExclusionRule(withoutRules(acme()), 'range', '10.10.30.0/24')
   expect(excludedLine(ipOnly)).toBe('64 devices excluded · 0 rules · 0 by you · 0 exceptions')
+})
+
+// Including a device that a cluster's IP exclusions take makes it an exception to them, as including one a
+// rule excludes does, and it is one only while a line holds it.
+test('an exception to a cluster\'s IP exclusions is counted, and only while the line holds the device', () => {
+  const live = withClusterSaved(acme(), dataCenter())
+  const [taken] = foundDevices(live).filter(({ ip }) => ip === '10.10.0.1')
+  const exception = includeDevice(live, taken.id)
+
+  expect(exception.review.included).toEqual([taken.id])
+  expect(excludedLine(exception)).toBe('358 devices excluded · 2 rules · 0 by you · 1 exception')
+  expect(ipLine(exception)).toBe(`IP exclusions: 10.10.30.0/24, Data center's ${DC_EXCLUDED} · 78 devices`)
+  // The line is taken off the cluster (and the change saved): the device is no exception to anything.
+  const gone = withClusterSaved(acme(), dataCenter({ excludeText: '' }))
+  const lineless = { ...gone, review: { ...gone.review, included: [taken.id] } }
+  expect(excludedLine(lineless)).toBe('344 devices excluded · 2 rules · 0 by you · 0 exceptions')
 })
 
 // A device made an exception stays on the list when its rule goes, so it is an exception again if the
