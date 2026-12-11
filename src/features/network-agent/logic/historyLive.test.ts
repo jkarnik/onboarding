@@ -4,8 +4,8 @@ import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
 import { newClusterDraft, removeCluster, renameCluster, saveCluster } from './clusterEdits'
 import { startRoles } from './containers'
 import {
-  applyLiveMonitor, devicesInForce, extraScanView, liveMonitorAction, skipDiscovery, snapshotOfStep2,
-  startDiscovery,
+  applyLiveMonitor, devicesInForce, discardLiveMonitor, extraScanView, liveMonitorAction, skipDiscovery,
+  snapshotOfStep2, startDiscovery,
 } from './discovery'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { liveSaveLine, setupHistory } from './history'
@@ -526,14 +526,42 @@ test('pulling from New Relic\'s registry or the company\'s instead changes where
   expect(recorded(back, (s) => setRegistryAddress(s, 'other.acme.com/x')).history).toBe(back.history)
 })
 
-test('traps turned on and off are versions, at once and with no save of step 2', () => {
-  const on = recorded(started(), (s) => setTraps(s, true))
-  const off = recorded(on, (s) => setTraps(s, false))
+// Traps wait for Save changes like flow and syslog, so a version is made, and dated, at the save.
+const traps = (on: boolean): Change => (s) => setTraps(s, on)
 
+test('traps turned on and off are versions made at Save changes, and none before it', () => {
+  const live = started()
+  const waiting = recorded(live, traps(true))
+  const on = recorded(live, save(traps(true)))
+  const off = recorded(on, save(traps(false)))
+
+  expect(waiting.history).toBe(live.history)
   expect(afterStart(on)).toEqual(['Turned traps on'])
+  expect(newest(on)).toEqual({ version: 11, what: 'Turned traps on', when: 'today' })
   expect(afterStart(off)).toEqual(['Turned traps on', 'Turned traps off'])
-  // The same answer again is no change.
-  expect(recorded(on, (s) => setTraps(s, true)).history).toBe(on.history)
+  // The same answer saved again is no change, and an answer put back before the save is none either.
+  expect(recorded(on, save(traps(true))).history).toBe(on.history)
+  expect(recorded(live, save(traps(true), traps(false))).history).toBe(live.history)
+})
+
+test('traps saved with other changes are a version beside theirs, and Discard leaves none', () => {
+  const live = started()
+  const both = recorded(live, save(syslog(false), traps(true)))
+  expect(afterStart(both)).toEqual(expect.arrayContaining(['Stopped collecting syslog', 'Turned traps on']))
+  expect(afterStart(both)).toHaveLength(2)
+  const discarded = recorded(live, traps(true), discardLiveMonitor)
+  expect(discarded.history).toBe(live.history)
+  expect(discarded.monitor.traps).toBe(false)
+})
+
+test('step 2\'s button names the traps answer it saves, and the line goes once it is saved', () => {
+  const live = started()
+  expect(liveSaveLine(setTraps(live, true))).toBe('Applies at once, with no restarts. Turns traps on.')
+  expect(liveSaveLine(setSyslog(setTraps(live, true), false)))
+    .toBe('Applies at once, with no restarts. Stops collecting syslog; turns traps on.')
+  expect(liveSaveLine(save(traps(true))(live))).toBeNull()
+  expect(liveSaveLine(setTraps(save(traps(true))(live), false)))
+    .toBe('Applies at once, with no restarts. Turns traps off.')
 })
 
 test('devices moved to ping only are one version, and moved back another, counted as they are moved', () => {

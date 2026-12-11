@@ -9,7 +9,7 @@ import { clustersInForce, possessive } from './clusters'
 import { matchKey } from './deviceCredentials'
 import {
   devicesInForce, discoveryView, foundDevices, isMerged, liveMonitorAction, pingRespondersFound,
-  scannedBySave, snapshotOfStep2, standardNameOf,
+  scannedBySave, snapshotOfStep2, standardNameOf, trapsAnswerInForce,
 } from './discovery'
 import { excludingRule, monitoredPingResponders, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
@@ -797,11 +797,18 @@ function volumesBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[
   return volumeEdits(was, now)
 }
 
-// "Turned traps on" and "Turned traps off": the answer of step 2 to receiving traps, which is in force at
-// once and not at a save, so a change to it is a version as it is made. A draft shows none.
+// "Turned traps on" and "Turned traps off": the traps answer going from one to the other, or none when it
+// stays as it was or is not known on either side (a snapshot saved before the answer was kept has none).
+function trapsEdit(was: boolean | undefined, now: boolean | undefined): Item[] {
+  if (was === undefined || now === undefined || was === now) return []
+  return [{ key: 'traps', what: now ? 'Turned traps on' : 'Turned traps off' }]
+}
+
+// The traps answer of step 2, as a version: it waits for Save changes like flow and syslog (it is the
+// answer in force, trapsAnswerInForce, that is compared), so the version is made, and dated, at the save
+// and not when the answer is changed. A draft shows none.
 function trapsBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
-  if (prev.monitor.traps === next.monitor.traps) return []
-  return [{ key: 'traps', what: next.monitor.traps ? 'Turned traps on' : 'Turned traps off' }]
+  return trapsEdit(trapsAnswerInForce(prev), trapsAnswerInForce(next))
 }
 
 // A cluster's own lists and answers, as versions (`clusterEdits`). The words of a version that names a
@@ -910,7 +917,7 @@ function clustersBetween(prev: NetworkAgentState, next: NetworkAgentState): Item
 // The verbs the items of snapshotEdits and clusterEdits begin with, in the present tense.
 const PRESENT_TENSE: Readonly<Record<string, string>> = {
   Added: 'Adds', Started: 'Starts', Stopped: 'Stops', Changed: 'Changes', Excluded: 'Excludes',
-  Moved: 'Moves', Removed: 'Removes', Renamed: 'Renames', Switched: 'Switches',
+  Moved: 'Moves', Removed: 'Removes', Renamed: 'Renames', Switched: 'Switches', Turned: 'Turns',
 }
 
 const APPLIES_AT_ONCE = 'Applies at once, with no restarts.'
@@ -920,9 +927,9 @@ const NAMED_CHANGES = 3
 
 // What pressing step 2's button would do once monitoring has started (phase 10b), as one quiet line, or
 // null when it would do nothing. It says the change applies at once, and then what changes, joined with
-// "; ": the difference between step 2 and what is saved (snapshotEdits), then the difference between its
-// clusters and the clusters in force (clusterEdits), in the words of the versions that saving adds, with
-// the verbs in the present tense. A range that brings addresses to scan, the
+// "; ": the difference between step 2 and what is saved (snapshotEdits), the traps answer (trapsEdit), then
+// the difference between its clusters and the clusters in force (clusterEdits), in the words of the versions
+// that saving adds, with the verbs in the present tense. A range that brings addresses to scan, the
 // ones the button reads "Discover the new ranges" for, is "Scans <range>"; one that brings none, such as
 // an address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
 // named, then "and N more". Every change that is saved has words in the history (the ranges in another
@@ -938,7 +945,11 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
   if (!s.golive.started || saved === null || liveMonitorAction(s) === 'none') return null
   const draft = snapshotOfStep2(s)
   const scanned = scannedBySave(saved, draft)
-  const edits = [...snapshotEdits(saved, draft), ...clusterEdits(clustersInForce(s), s.monitor.clusters)]
+  const edits = [
+    ...snapshotEdits(saved, draft),
+    ...trapsEdit(saved.traps, draft.traps),
+    ...clusterEdits(clustersInForce(s), s.monitor.clusters),
+  ]
   const changes = edits.map(({ key, what }) => {
     const range = key.startsWith('range:') ? key.slice('range:'.length) : null
     if (range !== null && what === RANGES.put(range) && scanned(range)) return `Scans ${range}`

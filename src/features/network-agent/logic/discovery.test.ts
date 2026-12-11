@@ -10,8 +10,8 @@ import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } f
 import type { SnmpCredential } from './credentials'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryTicksFor,
-  discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, profileNameOf, skipDiscovery,
-  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery,
+  discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, profileNameOf, savedMonitor, skipDiscovery,
+  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery, trapsAnswerInForce,
 } from './discovery'
 import { answeredTo } from './deviceCredentials'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
@@ -20,7 +20,7 @@ import { excludeRows } from './excludeRows'
 import { buildInventory } from './inventory'
 import {
   addCredential, clusterNoCredential, moveCredential, removeCredential, replaceCredential, setFlow,
-  setNeverScanText, setSyslog, setTargetsText, startDiscoveryProblem,
+  setNeverScanText, setSyslog, setTargetsText, setTraps, startDiscoveryProblem,
 } from './monitor'
 import { startSetup } from './setup'
 import { advance } from './simulation'
@@ -88,6 +88,7 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
+      traps: false,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
       flowRate: '12,000',
       syslogRate: '3,000',
@@ -1401,4 +1402,51 @@ test('a cluster\'s IP exclusions and flow answers, saved, move nothing found and
   expect(saved.discovery.snapshot?.clusters?.[0]).toMatchObject({ excludeText: '10.10.19.0/27', syslog: true, syslogRate: '900' })
   expect(foundDevices(saved)).toHaveLength(10214)
   expect(liveMonitorAction(saved)).toBe('none')
+})
+
+// Step 2's traps answer is kept in the snapshot, and once the first discovery is done it is a step 2
+// answer like flow and syslog: in force when saved, and put back by Discard. The answer is in force as
+// typed until then. The discovery here is done and shared, as no test changes a state in place.
+const trapsDone = skipDiscovery(startDiscovery(sample()))
+const withoutTraps = (s: NetworkAgentState): NetworkAgentState => {
+  const { traps: _traps, ...snapshot } = snapshotOf(s)
+  return { ...s, discovery: { ...s.discovery, snapshot } }
+}
+test('the snapshot keeps step 2\'s traps answer', () => {
+  expect(snapshotOfStep2(sample()).traps).toBe(false)
+  expect(snapshotOfStep2(setTraps(sample(), true)).traps).toBe(true)
+})
+test('before the first discovery is done the traps answer in force is step 2\'s, and after it the saved one', () => {
+  const running = setTraps(started(), true)
+  expect([trapsAnswerInForce(running), savedMonitor(running)]).toEqual([true, null])
+  const draft = setTraps(trapsDone, true)
+  expect([trapsAnswerInForce(draft), savedMonitor(draft)?.traps, draft.monitor.traps]).toEqual([false, false, true])
+  expect(trapsAnswerInForce(applyLiveMonitor(draft))).toBe(true)
+})
+test('a traps answer changed after the first discovery is one change to save, and scans and finds nothing', () => {
+  const draft = setTraps(trapsDone, true)
+  expect(liveMonitorAction(draft)).toBe('save')
+  const saved = applyLiveMonitor(draft)
+  expect(snapshotOf(saved).traps).toBe(true)
+  expect([saved.discovery.extraScan, saved.discovery.status]).toEqual([null, 'done'])
+  expect(foundDevices(saved)).toHaveLength(foundDevices(trapsDone).length)
+  expect(liveMonitorAction(saved)).toBe('none')
+  expect(liveMonitorAction(setTraps(saved, false))).toBe('save')
+})
+test('Discard puts a traps answer back to the saved one, beside the other answers', () => {
+  const draft = setFlow(setTraps(trapsDone, true), !trapsDone.monitor.flow)
+  const discarded = discardLiveMonitor(draft)
+  expect([discarded.monitor.traps, discarded.monitor.flow]).toEqual([false, trapsDone.monitor.flow])
+  expect(discardLiveMonitor(setTraps(trapsDone, false))).toBe(trapsDone)
+})
+test('a snapshot saved before the traps answer was kept compares as unchanged, and step 2\'s answer is the one in force', () => {
+  const older = withoutTraps(setTraps(trapsDone, true))
+  expect([liveMonitorAction(older), trapsAnswerInForce(older)]).toEqual(['none', true])
+  expect(applyLiveMonitor(older)).toBe(older)
+  expect(snapshotOf(applyLiveMonitor(setFlow(older, !older.monitor.flow))).traps).toBe(true)
+})
+test('Start discovery pressed again while it runs takes a new traps answer and goes on as it was', () => {
+  const running = tick(started(), 5)
+  const again = startDiscovery(setTraps(running, true))
+  expect([again.discovery.status, again.discovery.ticks, snapshotOf(again).traps]).toEqual(['running', 5, true])
 })

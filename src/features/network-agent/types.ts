@@ -147,6 +147,10 @@ export interface SnapshotCluster {
 // setup with none. A save made before it was kept has none, and a snapshot without it compares as
 // unchanged in that respect.
 //
+// `traps` is step 2's traps answer, which once the first discovery is done is the one in force, as flow
+// and syslog are (trapsAnswerInForce, logic/discovery.ts): it waits for Save changes. A save made before
+// it was kept has none, and loads with step 2's own answer, which was in force then (normalizeDiscovery).
+//
 // `credentialMatches` keeps which of the sample's credentials each of the credentials in `credentialIds`
 // and in the clusters' own lists is (credentialMatch, logic/deviceCredentials.ts), by the key matchKey
 // makes from the credential's id and its cluster: the name of a credential the sample knows, never its
@@ -166,6 +170,7 @@ export interface DiscoverySnapshot {
   credentialIds: string[]
   flow: boolean
   syslog: boolean
+  traps?: boolean
   credentialsFingerprint?: string
   flowRate?: string
   syslogRate?: string

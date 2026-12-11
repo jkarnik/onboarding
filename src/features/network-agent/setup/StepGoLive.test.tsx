@@ -703,7 +703,7 @@ test('with SNMP off for every device step 6 has no trap address, and it is back,
 })
 
 test('with traps off step 6 has no trap address', () => {
-  atGoLiveWith(setTraps(dcJoined(), false))
+  atGoLiveWith(applyLiveMonitor(setTraps(dcJoined(), false)))
   renderStep6()
 
   expect(screen.queryByText(SETUP_TRAPS)).not.toBeInTheDocument()
@@ -845,7 +845,7 @@ test("a cluster's ping-only device is on its machines, so there is no Ping only 
 
 test('with traps off the trap notes go, and the clusters\' machines note stays on its diagrams', () => {
   setNotesOn(true)
-  atGoLiveWith(setTraps(dcJoined(), false))
+  atGoLiveWith(applyLiveMonitor(setTraps(dcJoined(), false)))
   renderStep6()
 
   const titles = noteTitles()
