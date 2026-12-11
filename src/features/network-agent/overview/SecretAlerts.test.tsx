@@ -1,7 +1,8 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateState } from '../data/networkAgentStore'
 import { changeDeviceCredentials } from '../logic/credentialAlerts'
@@ -11,6 +12,13 @@ import { secretLive } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { FleetOverview } from './FleetOverview'
 import { SecretAlerts } from './SecretAlerts'
+
+// secretAlerts is the real one, wrapped so that the test of the second row can hand the page two alerts:
+// a state with two secrets that cut-off machines' devices answered to takes a fixture of its own.
+vi.mock('../logic/secretAccess', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../logic/secretAccess')>()
+  return { ...actual, secretAlerts: vi.fn(actual.secretAlerts) }
+})
 
 // The Overview's alert for a machine that can't read a secret: one row for each secret, its lines and the
 // link to the credentials. The words are the logic's (secretAlerts), so these tests check what the page
@@ -151,4 +159,67 @@ test('once the machine has failed the failover machine reads the secret, and the
 
   expect(screen.queryByText(CHECK)).not.toBeInTheDocument()
   expect(screen.queryByText(HEADLINE)).not.toBeInTheDocument()
+})
+
+// The note on the alert (phase 16, Task 13): "A machine can't read a secret", on the first row only.
+const NOTE_TITLE = "A machine can't read a secret"
+const cardTitles = () => screen.queryAllByLabelText(/^Note \d+: /)
+  .map((card) => card.getAttribute('aria-label')!.replace(/^Note \d+: /, ''))
+const pinOfCard = (title: string) => {
+  const name = screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label')!)
+    .find((label) => label.endsWith(`: ${title}`))!
+  return screen.getByRole('img', { name: name.match(/^Note \d+/)![0] })
+}
+
+test("with notes on, the Overview after the cut has the note on the alert's row, and before it none", () => {
+  updateState(() => secretLived())
+  setNotesOn(true)
+  const { unmount } = renderOverview()
+  expect(cardTitles()).not.toContain(NOTE_TITLE)
+  unmount()
+
+  updateState(() => cutOff())
+  renderOverview()
+  expect(cardTitles().filter((title) => title === NOTE_TITLE)).toHaveLength(1)
+  // The pin is in the box round the row, which holds the row's three lines and its link.
+  const box = pinOfCard(NOTE_TITLE).parentElement!.parentElement!
+  expect(box).toContainElement(screen.getByText(CHECK))
+  expect(box).toContainElement(screen.getByRole('link', { name: 'Edit credentials' }))
+  // The problem list's own row of the same headline is outside it.
+  expect(box).not.toContainElement(screen.getByText(HEADLINE))
+})
+
+test('with two rows the note is on the first only, and the rows keep their order', () => {
+  const [alert] = secretAlerts(cutOff())
+  const second = {
+    credentialId: 'cred-9', machines: ['nyc-netagent-02'],
+    lines: ["nyc-netagent-02 can't read snmp/other-v3 from AWS Secrets Manager.", 'Check the machine.'],
+  }
+  const real = vi.mocked(secretAlerts).getMockImplementation()!
+  vi.mocked(secretAlerts).mockImplementation(() => [alert, second])
+  try {
+    setNotesOn(true)
+    render(<MemoryRouter><NotesLayout><SecretAlerts /></NotesLayout></MemoryRouter>)
+
+    expect(cardTitles()).toEqual([NOTE_TITLE])
+    const first = screen.getByText(CHECK)
+    const other = screen.getByText('Check the machine.')
+    expect(first.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const box = pinOfCard(NOTE_TITLE).parentElement!.parentElement!
+    expect(box).toContainElement(first)
+    expect(box).not.toContainElement(other)
+    expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
+  } finally {
+    vi.mocked(secretAlerts).mockImplementation(real)
+  }
+})
+
+test('with notes off the row has no pin and no card, and the same words and link', () => {
+  updateState(() => cutOff())
+  renderOverview()
+
+  expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(0)
+  expect(cardTitles()).toEqual([])
+  expect(screen.getByText(CHECK)).toBeInTheDocument()
+  expect(screen.getAllByRole('link', { name: 'Edit credentials' })).toHaveLength(1)
 })

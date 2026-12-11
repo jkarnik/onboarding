@@ -212,7 +212,9 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
       </p>
       {/* The machines that ran the command before it carried the secret manager's access settings. */}
       {rerunMachines(state).length > 0 && (
-        <div style={{ margin: '16px 0 0' }}><RerunCommands /></div>
+        <div style={{ margin: '16px 0 0' }}>
+          <Noted note={SETUP_NOTES.installRerun}><RerunCommands /></Noted>
+        </div>
       )}
       {showPanel && (
         <Noted note={SETUP_NOTES.installConnect}>

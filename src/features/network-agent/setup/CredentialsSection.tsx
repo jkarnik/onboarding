@@ -1,5 +1,7 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { Button } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
@@ -10,6 +12,7 @@ import {
 } from '../logic/credentials'
 import { addCredential, moveCredential, removeCredential, replaceCredential } from '../logic/monitor'
 import { secretsInOtherLists, secretWhere } from '../logic/secretManagers'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import type { SecretManagerSettings } from '../types'
 import { SECRET_CREDENTIALS_NOTE, SecretFields } from './SecretFields'
 
@@ -174,9 +177,10 @@ function KeepChoice({ credential, name, edits }: {
 // and what it still needs while it is incomplete. The buttons are named by kind and place, like
 // "Move up SNMPv3 user 2", so a screen reader can tell the rows apart. A credential at either
 // end of the list can't move further that way, so that button is off. An advanced setup's SNMPv3
-// credential also has the choice of where it is kept, under the header. One kept in the secret manager has
-// the manager's fields in place of the user's, and its header says where it is once it has a name.
-function CredentialRow({ credential, position, count, edits, advanced, manager, severalKept }: {
+// credential also has the choice of where it is kept, under the header, with the list's note on it when the
+// row is given one (`choiceNote`, the first SNMPv3 row of the setup's list). One kept in the secret manager
+// has the manager's fields in place of the user's, and its header says where it is once it has a name.
+function CredentialRow({ credential, position, count, edits, advanced, manager, severalKept, choiceNote }: {
   credential: SnmpCredential
   position: number
   count: number
@@ -184,12 +188,16 @@ function CredentialRow({ credential, position, count, edits, advanced, manager, 
   advanced: boolean
   manager: SecretManagerSettings
   severalKept: boolean
+  choiceNote?: Note
 }) {
   const kind = credentialLabel(credential)
   const name = `${kind} ${position}`
   const problem = credentialProblem(credential)
   const where =
     inSecretManager(credential) && credential.secretName.trim() !== '' ? secretWhere(credential, manager) : null
+  const choice = credential.version === 'v3' && advanced
+    ? <KeepChoice credential={credential} name={name} edits={edits} />
+    : null
 
   return (
     <li style={ROW}>
@@ -224,7 +232,7 @@ function CredentialRow({ credential, position, count, edits, advanced, manager, 
           </Button>
         </div>
       </div>
-      {advanced && credential.version === 'v3' && <KeepChoice credential={credential} name={name} edits={edits} />}
+      {choice !== null && (choiceNote === undefined ? choice : <Noted note={choiceNote}>{choice}</Noted>)}
       {credential.version === 'v2c' ? (
         <CommunityFields credential={credential} edit={edits.replace} />
       ) : inSecretManager(credential) ? (
@@ -242,13 +250,17 @@ function CredentialRow({ credential, position, count, edits, advanced, manager, 
 // secret manager. The secrets are masked. The list changes only through `edits`. `secretsElsewhere` is how
 // many credentials in the setup's other lists are kept in the manager (secretsInOtherLists), which the
 // owner knows and the list doesn't: a row says the manager is the setup's once two or more are kept in it.
-export function CredentialList({ credentials, edits, secretsElsewhere = 0 }: {
+// `choiceNote` is pinned to the choice of where the first SNMPv3 credential is kept, in an advanced setup:
+// only the setup's own list is given one, so a cluster's list has no second pin.
+export function CredentialList({ credentials, edits, secretsElsewhere = 0, choiceNote }: {
   credentials: readonly SnmpCredential[]
   edits: CredentialEdits
   secretsElsewhere?: number
+  choiceNote?: Note
 }) {
   const { mode, monitor } = useNetworkAgent()
   const kept = credentials.filter(inSecretManager).length
+  const firstV3 = credentials.findIndex((c) => c.version === 'v3')
   return (
     <>
       {credentials.length === 0 ? (
@@ -265,6 +277,7 @@ export function CredentialList({ credentials, edits, secretsElsewhere = 0 }: {
               advanced={mode === 'advanced'}
               manager={monitor.secretManager}
               severalKept={kept + secretsElsewhere >= 2}
+              choiceNote={i === firstV3 ? choiceNote : undefined}
             />
           ))}
         </ol>
@@ -303,6 +316,7 @@ export function CredentialsSection() {
         credentials={credentials}
         edits={SETUP_EDITS}
         secretsElsewhere={secretsInOtherLists(state, null)}
+        choiceNote={SETUP_NOTES.monitorSecretManager}
       />
     </section>
   )

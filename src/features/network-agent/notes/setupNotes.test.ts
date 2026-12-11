@@ -4,8 +4,8 @@ import { SETUP_NOTES, setupNote } from './setupNotes'
 // The elements the design lists for the six setup steps, by the key their note is kept under.
 const KEYS = [
   'installMode', 'installRegion', 'installFirewall', 'installProxy', 'installRegistry',
-  'installRegistryScope', 'installControlPlane', 'installCopy', 'installConnect',
-  'monitorCredentials', 'monitorExclusions', 'monitorVolumes', 'monitorTraps', 'monitorClusters',
+  'installRegistryScope', 'installControlPlane', 'installCopy', 'installConnect', 'installRerun',
+  'monitorCredentials', 'monitorSecretManager', 'monitorExclusions', 'monitorVolumes', 'monitorTraps', 'monitorClusters',
   'monitorClusterCredentials', 'monitorClusterLists', 'monitorClusterData',
   'discoverProgress', 'discoverModels', 'discoverSeparate', 'discoverDraftedProfile',
   'excludeDevices', 'excludeShared', 'excludeAnsweredTo', 'excludePingOnly',
@@ -117,7 +117,7 @@ test('no note names Kentik', () => {
 // flow type and so names it.
 test('the step 2 and cluster notes name neither Kentik nor kTranslate', () => {
   const keys = Object.keys(SETUP_NOTES).filter((key) => key.startsWith('monitor'))
-  expect(keys).toHaveLength(8)
+  expect(keys).toHaveLength(9)
   for (const key of keys) {
     const note = SETUP_NOTES[key as keyof typeof SETUP_NOTES]
     const words = [note.title, ...note.parts.map((part) => part.text)].join(' ')
@@ -242,4 +242,70 @@ test('the simple-or-advanced note is the same in both setups', () => {
   expect(setupNote('installMode', 'simple')).toBe(SETUP_NOTES.installMode)
   expect(setupNote('installMode', 'advanced')).toBe(SETUP_NOTES.installMode)
   expect(SETUP_NOTES.installMode.parts[0].text).toContain('polling per profile')
+})
+
+// Phase 16's notes on the secret manager: two new notes (step 2's choice of where an SNMPv3 credential is
+// kept, and step 1's machines that run the command again), and the words of four older ones that now say
+// what the secret manager changes.
+test("the secret manager's two notes are behaviour notes with the titles and words the design gives", () => {
+  expect(SETUP_NOTES.monitorSecretManager.title).toBe('Kept in your secret manager')
+  expect(SETUP_NOTES.monitorSecretManager.kind).toBe('behaviour')
+  expect(SETUP_NOTES.monitorSecretManager.parts).toEqual([
+    {
+      label: 'What happens',
+      text:
+        'Advanced only. Each SNMPv3 user is kept in New Relic, as before, or read from the ' +
+        "customer's AWS Secrets Manager, Azure Key Vault or GCP Secret Manager, one per setup, and " +
+        'the list shows only where the secret is. Community strings always stay in New Relic: the ' +
+        'agent reads only SNMPv3 credentials from a secret manager.',
+    },
+    {
+      label: 'Backend',
+      text:
+        'New Relic keeps only where the secret is: the manager, the secret\'s name, and Azure\'s ' +
+        "vault name or GCP's project ID. Each machine reads the secret when it loads its config, " +
+        "with the access settings its install command carries; discovery and the profile builder's " +
+        "SNMP walk read it the same way. Today's agent reads an SNMPv3 credential from one secret " +
+        'like this: aws.sm.<name>, azure.kv.<name> or gcp.sm.<name> in its SNMP file.',
+    },
+  ])
+  expect(SETUP_NOTES.installRerun.title).toBe('Machines to run the command again')
+  expect(SETUP_NOTES.installRerun.kind).toBe('behaviour')
+  expect(SETUP_NOTES.installRerun.parts).toEqual([
+    {
+      label: 'What happens',
+      text:
+        "Once a credential is kept in a secret manager, every machine's command carries the " +
+        "cloud's access settings as placeholders, filled in on the machine, so New Relic never " +
+        'sees them. Machines installed before that are listed here and on the Overview until ' +
+        "they've run the new command.",
+    },
+    {
+      label: 'Backend',
+      text:
+        'The setup must know which machines have the access settings it needs now: a machine ' +
+        "without them can't read the secret.",
+    },
+  ])
+})
+
+test('the install notes that say what the command carries and what is allowed name the secret manager', () => {
+  const text = (key: 'installMode' | 'installFirewall' | 'installCopy' | 'installControlPlane', label: string) =>
+    SETUP_NOTES[key].parts.find((part) => part.label === label)?.text
+  expect(text('installMode', 'What happens')).toBe(
+    'Simple leaves out clusters, the company registry, credentials read from your secret manager, ' +
+      'customizing profiles and polling per profile. A simple setup can switch to advanced at any time.',
+  )
+  expect(text('installFirewall', 'Backend')).toContain(
+    "the control plane and the image registry, and the secret manager when a credential is kept in one;",
+  )
+  expect(text('installCopy', 'Backend')).toMatch(
+    /^The command carries this setup's join token and, once a credential is kept in a secret manager, that cloud's access settings as placeholders filled in on the machine\. /,
+  )
+  expect(text('installControlPlane', 'Must get right')).toContain(
+    'A credential kept in a secret manager comes in that config as the secret\'s place only; the machine ' +
+      'reads it with the access settings its command carries.',
+  )
+  // Still the same two parts, and the same engineering note.
+  expect(SETUP_NOTES.installControlPlane.parts.map((part) => part.label)).toEqual(['Today', 'Must get right'])
 })

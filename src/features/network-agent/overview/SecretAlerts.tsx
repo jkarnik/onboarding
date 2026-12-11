@@ -1,11 +1,13 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
+import { Noted } from '../../../components/notes/Noted'
 import { buttonLinkStyle } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { secretAlerts } from '../logic/secretAccess'
 import type { SecretAlert } from '../logic/secretAccess'
 import { setupPath } from '../logic/setup'
+import { LIVE_NOTES } from '../notes/liveNotes'
 import { AlertRow } from './AlertRow'
 import { namesKept } from './namesKept'
 
@@ -16,7 +18,8 @@ import { namesKept } from './namesKept'
 // where the credential's place is kept, the page the setup summary's Edit of What to monitor opens. The
 // words come from the logic (secretAlerts), which also gives the fleet's problem its headline, so the
 // row and the problem say the same thing once each. With no machine to tell of there is no row, and so
-// no room is taken.
+// no room is taken. The alerts' note is pinned to the first row, as the credential alerts' is
+// (CredentialAlerts), so it is there while there is a row and once, however many secrets there are.
 
 // The words of the link and the page it leads to, as the credential alerts' link has them
 // (CredentialAlerts): the page of the setup summary's Edit link of What to monitor.
@@ -53,7 +56,11 @@ function SecretAlertRow({ alert }: { alert: Readonly<SecretAlert> }) {
 export function SecretAlerts() {
   return (
     <>
-      {secretAlerts(useNetworkAgent()).map((alert, i) => (
+      {secretAlerts(useNetworkAgent()).map((alert, i) => i === 0 ? (
+        <Noted key={`${alert.credentialId} ${i}`} note={LIVE_NOTES.liveSecretAccess}>
+          <SecretAlertRow alert={alert} />
+        </Noted>
+      ) : (
         <SecretAlertRow key={`${alert.credentialId} ${i}`} alert={alert} />
       ))}
     </>

@@ -1,6 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, newCredential } from '../logic/credentials'
 import { addCredential } from '../logic/monitor'
@@ -12,6 +14,7 @@ import {
 
 beforeEach(() => {
   localStorage.clear()
+  setNotesOn(false)
   updateState(startSetup)
   updateState(connectInRegion)
 })
@@ -429,4 +432,88 @@ test("a secret in a cluster's own list counts toward the line, though it is anot
   render(<CredentialsSection />)
   await userEvent.click(inManager('SNMPv3 user 1'))
   expect(screen.getAllByText(ONE_MANAGER)).toHaveLength(1)
+})
+
+// The note on the choice of where an SNMPv3 credential is kept (phase 16, Task 13): on the first SNMPv3 row
+// of the setup's list, in an advanced setup, and never on a cluster's own list.
+const NOTE_TITLE = 'Kept in your secret manager'
+const cardTitles = () => screen.queryAllByLabelText(/^Note \d+: /)
+  .map((card) => card.getAttribute('aria-label')!.replace(/^Note \d+: /, ''))
+const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
+
+test("with notes on, the first SNMPv3 row's choice has the note, and no other row has one", () => {
+  setNotesOn(true)
+  updateState((s) => addCredential(addCredential(addCredential({ ...s, mode: 'advanced' }, 'v2c'), 'v3'), 'v3'))
+  render(<NotesLayout><CredentialsSection /></NotesLayout>)
+
+  expect(cardTitles()).toEqual([NOTE_TITLE])
+  // The pin is in the box round the first choice (the second row's is the one under the community's).
+  const box = pins()[0].parentElement!.parentElement!
+  expect(box).toContainElement(group('SNMPv3 user 2'))
+  expect(box).not.toContainElement(group('SNMPv3 user 3'))
+  expect(pins()).toHaveLength(1)
+  // The note is on the choice and not on the row: the row's title and fields stand outside the box.
+  expect(box).not.toContainElement(screen.getByText('2. SNMPv3 user'))
+})
+
+test('the note stays on the choice of the first SNMPv3 row while it moves to the secret manager', async () => {
+  setNotesOn(true)
+  advancedV3(); render(<NotesLayout><CredentialsSection /></NotesLayout>)
+  const box = pins()[0].parentElement!.parentElement!
+
+  await userEvent.click(inManager('SNMPv3 user 1'))
+
+  expect(cardTitles()).toEqual([NOTE_TITLE])
+  expect(pins()[0].parentElement!.parentElement).toBe(box)
+  expect(box).toContainElement(group('SNMPv3 user 1'))
+})
+
+test('a simple setup, a list of community strings and notes off have no pin on the choice', () => {
+  setNotesOn(true)
+  updateState((s) => addCredential(addCredential({ ...s, mode: 'simple' }, 'v2c'), 'v3'))
+  const simple = render(<NotesLayout><CredentialsSection /></NotesLayout>)
+  expect(cardTitles()).toEqual([])
+  simple.unmount()
+
+  updateState((s) => ({ ...s, mode: 'advanced', monitor: { ...s.monitor, credentials: [newCredential('cred-9', 'v2c')] } }))
+  const community = render(<NotesLayout><CredentialsSection /></NotesLayout>)
+  expect(cardTitles()).toEqual([])
+  community.unmount()
+
+  setNotesOn(false)
+  advancedV3(); render(<NotesLayout><CredentialsSection /></NotesLayout>)
+  expect(pins()).toHaveLength(0)
+  // The choice is there, as the second row, after the community string set above.
+  expect(group('SNMPv3 user 2')).toBeInTheDocument()
+})
+
+test("a cluster's own list, which is given no note, has no second pin", () => {
+  setNotesOn(true)
+  updateState((s) => ({ ...s, mode: 'advanced' }))
+  const edits: CredentialEdits = { add: vi.fn(), replace: vi.fn(), move: vi.fn(), remove: vi.fn() }
+  render(<NotesLayout><CredentialList credentials={[newCredential('own-1', 'v3')]} edits={edits} /></NotesLayout>)
+
+  // The list still offers the choice, as an advanced setup's cluster has it, but there is nothing to pin.
+  expect(group('SNMPv3 user 1')).toBeInTheDocument()
+  expect(pins()).toHaveLength(0)
+  expect(cardTitles()).toEqual([])
+})
+
+test("both lists at once give the note once: the setup's carries it and a cluster's does not", () => {
+  setNotesOn(true)
+  updateState((s) => withCluster(addCredential({ ...s, mode: 'advanced' }, 'v3'), testCluster(
+    'dc', 'Data center', '10.10.0.0/20',
+    { credentials: 'own', ownCredentials: [newCredential('dc-cred-1', 'v3')] },
+  )))
+  const edits: CredentialEdits = { add: vi.fn(), replace: vi.fn(), move: vi.fn(), remove: vi.fn() }
+  render(
+    <NotesLayout>
+      <CredentialsSection />
+      <CredentialList credentials={getState().monitor.clusters[0].ownCredentials} edits={edits} />
+    </NotesLayout>,
+  )
+
+  expect(screen.getAllByRole('radiogroup')).toHaveLength(2)
+  expect(cardTitles()).toEqual([NOTE_TITLE])
+  expect(pins()).toHaveLength(1)
 })

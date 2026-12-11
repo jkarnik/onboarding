@@ -1084,14 +1084,17 @@ test('an advanced step 2 pins the clusters note on the Clusters section', () => 
   expect(cardNames()).toEqual([
     'Note 1: Never scan and IP exclusions',
     'Note 2: SNMP credentials',
-    'Note 3: Expected flow and syslog volumes',
-    'Note 4: SNMP traps',
-    'Note 5: Clusters',
+    'Note 3: Kept in your secret manager',
+    'Note 4: Expected flow and syslog volumes',
+    'Note 5: SNMP traps',
+    'Note 6: Clusters',
   ])
   const clusters = screen.getByRole('heading', { level: 3, name: 'Clusters (optional)' })
-  expect(boxOfPin(5)).toContainElement(clusters)
-  expect(boxOfPin(5)).toContainElement(screen.getByRole('button', { name: '+ Add cluster' }))
-  expect(boxOfPin(5)).not.toContainElement(screen.getByText(TRAPS_QUESTION))
+  expect(boxOfPin(6)).toContainElement(clusters)
+  expect(boxOfPin(6)).toContainElement(screen.getByRole('button', { name: '+ Add cluster' }))
+  expect(boxOfPin(6)).not.toContainElement(screen.getByText(TRAPS_QUESTION))
+  // The secret manager's note is on the first SNMPv3 row's choice, inside the credentials' box.
+  expect(boxOfPin(3)).toContainElement(screen.getByRole('radiogroup', { name: /^Where SNMPv3 user \d+ is kept$/ }))
 })
 
 // Notes off takes the pins and the cards away and leaves the step as it was: what was typed is still in the
