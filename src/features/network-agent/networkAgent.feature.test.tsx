@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
 import { draftedProfilePath } from './logic/draftedProfile'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
-import { completeStep, startSetup } from './logic/setup'
+import { completeStep, setSetupMode, startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
 import {
   connectInRegion, discovered, eventFound, filledSample, readyToStart, running,
@@ -296,7 +296,8 @@ test('/network-agent/profiles/:profileId/edit shows the profile editor in a fram
 test('/network-agent/profiles/:profileId/draft shows the drafted profile, and the editor leads back to it', async () => {
   vi.stubGlobal('fetch', () => new Promise(() => {}))
   const user = userEvent.setup()
-  updateState(() => discovered())
+  // Advanced, where the screen offers Edit in profile builder.
+  updateState(() => setSetupMode(discovered(), 'advanced'))
   const back = '/network-agent/setup/discover?model=ruckus-icx-8200-48pf'
   const here = draftedProfilePath('ruckus-icx-8200-48pf', back)
   renderAt(here, <Where />)

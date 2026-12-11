@@ -7,6 +7,7 @@ import { updateState } from '../data/networkAgentStore'
 import { draftedProfilePath } from '../logic/draftedProfile'
 import { mergeDraftPr } from '../logic/drafts'
 import { backLabelFor, backPathFrom, editorPath, saveCustomizedProfile } from '../logic/profileEditor'
+import { setSetupMode } from '../logic/setup'
 import { customizedOf, discovered } from '../logic/testStates'
 import type { DraftStage } from '../types'
 import { DraftedProfilePage } from './DraftedProfilePage'
@@ -71,9 +72,11 @@ function renderAt(path: string) {
   )
 }
 
-// The discovered sample, whose RUCKUS ICX 8200-48PF draft is in use, and the page opened from step 3.
+// The discovered sample, whose RUCKUS ICX 8200-48PF draft is in use, and the page opened from step 3. The
+// setup is advanced, which is where the screen offers Edit in profile builder: a new setup is simple,
+// and the simple tests below open the page on `discovered()` as it comes.
 function openDraft(id: string = R, back: string = DISCOVER_BACK) {
-  updateState(() => discovered())
+  updateState(() => setSetupMode(discovered(), 'advanced'))
   return renderAt(draftedProfilePath(id, back))
 }
 
@@ -134,6 +137,37 @@ test.each([
   expect(screen.getByText(IN_REVIEW)).toBeInTheDocument()
   expect(screen.queryByText(working)).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Edit in profile builder' })).toBeInTheDocument()
+})
+
+// A simple setup shows none of advanced's parts, and customizing a profile is advanced's. The rest of the
+// screen is the same in both: the walk, where the draft is used, the pull request with its stages, View
+// pull request and Back. Edit in profile builder is a link, View pull request a button.
+test('in a simple setup there is no Edit in profile builder, and the rest of the screen stays', async () => {
+  const user = userEvent.setup()
+  updateState(() => discovered())
+  renderAt(draftedProfilePath(R, DISCOVER_BACK))
+
+  expect(screen.queryByRole('link', { name: 'Edit in profile builder' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Edit in profile builder' })).not.toBeInTheDocument()
+  expect(screen.queryByText('Edit in profile builder')).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Drafted profile: RUCKUS ICX 8200-48PF' })).toBeInTheDocument()
+  expect(screen.getByText('From an SNMP walk of FL-TPA-STR173-SW2 (10.64.21.14)')).toBeInTheDocument()
+  expect(screen.getByText('Found in the walk: 9 MIBs · 110 metrics · 31 tags')).toBeInTheDocument()
+  expect(screen.getByText('In use now · Local · 48 devices polled with it')).toBeInTheDocument()
+  expect(screen.getByText(IN_REVIEW)).toBeInTheDocument()
+  expect(stages()).toEqual(['Drafted ✓, done', 'In use ✓, done', 'Pull request raised ✓, done', 'Merged ○, not yet'])
+  expect(screen.getByRole('link', { name: 'Back to Discover' })).toHaveAttribute('href', DISCOVER_BACK)
+
+  await user.click(screen.getByRole('button', { name: 'View pull request' }))
+
+  expect(screen.getByRole('dialog', { name: 'Pull request #482' })).toBeInTheDocument()
+})
+
+test('in an advanced setup there are both Edit in profile builder and View pull request', () => {
+  openDraft()
+
+  expect(screen.getByRole('link', { name: 'Edit in profile builder' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'View pull request' })).toBeInTheDocument()
 })
 
 test('Back returns to where it was opened, named for it', async () => {
