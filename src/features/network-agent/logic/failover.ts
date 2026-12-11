@@ -56,9 +56,13 @@ function freeFailover(s: NetworkAgentState): string | null {
   return free ?? null
 }
 
-// Whether a failed machine's work waits, with no failover machine free to take it: what the row of
-// the Integrations page calls needing attention (needsAttention, summary.ts).
-export const workWaits = (s: NetworkAgentState): boolean => waitingWork(s).length > 0
+// Whether something of a failed machine waits for it: its work, which keeps its slot while no failover
+// machine is free to take it or none can (outOfReach), or the trap address of a cluster in another
+// network, which it keeps while the failover machine stands in at its place (clusterTrapAddress,
+// trapAddresses.ts), so the traps sent there aren't received. It is what the row of the Integrations
+// page calls needing attention (needsAttention, summary.ts).
+export const workWaits = (s: NetworkAgentState): boolean =>
+  waitingWork(s).length > 0 || s.recovery.failed.some((name) => trapAddressesHeld(s, name).length > 0)
 
 // A saved version of the setup as a banner cites it: its number and when it was saved.
 interface CitedVersion {
@@ -395,13 +399,19 @@ function failureBanner(s: NetworkAgentState, name: string): string {
 // that held none. A cluster's machine never takes failover. While the failover machine stands in at
 // its place (clusterStandIns, roles.ts) it takes the place back, with the addresses the place holds:
 // "it takes its flow processing (1,333 records a second) and its flow address 10.30.1.31 back from
-// the failover machine." With no place to take back, as once another of the cluster's machines has
-// taken it, it joins as one of the cluster's: "it joins as a machine for Data center."
+// the failover machine." A trap address the failed machine keeps, as a cluster's in another network
+// (clusterTrapAddress, trapAddresses.ts), was never the failover machine's, so the lead-in says its
+// traps come back: "it takes its SNMP polling (710 devices) back from the failover machine and
+// receives the traps sent to 10.30.1.23 again." With no place to take back, as once another of the
+// cluster's machines has taken it, it joins as one of the cluster's: "it joins as a machine for Data
+// center."
 export function replacementTakes(s: NetworkAgentState, name: string): string {
   const standIn = clusterStandIns(s).find(({ failed }) => failed === name)
   if (standIn !== undefined && isWorkRole(standIn.role)) {
     const work = workText(s, standIn.role, standIn.slot) + addressText(s, standIn.role, standIn.slot)
-    return `it takes its ${work} back from the failover machine.`
+    const kept = trapAddressesHeld(s, name).map(({ ip }) => ip)
+    const traps = kept.length === 0 ? '' : ` and receives the traps sent to ${listOf(kept)} again`
+    return `it takes its ${work} back from the failover machine${traps}.`
   }
   const held = roleOf(s, name)
   if (held === null || !isWorkRole(held.role)) {

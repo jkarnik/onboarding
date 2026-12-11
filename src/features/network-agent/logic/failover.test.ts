@@ -859,6 +859,11 @@ test("the holder of Data center's trap address in another network: the failover 
       `trap address 10.30.1.23, which is in another network. Traps sent to 10.30.1.23 aren't received ` +
       `until ${first} is back or replaced. Bring ${first} back, or set up another machine for Data center.`,
   ])
+  // Its replacement takes the place back, and the traps sent to the address are received again.
+  expect(replacementTakes(failed, first)).toBe(
+    'it takes its SNMP polling (710 devices) back from the failover machine and receives the traps ' +
+      'sent to 10.30.1.23 again.',
+  )
 })
 
 test('Replace machine works as for any failed machine: the replacement takes its place back', () => {
