@@ -1,20 +1,25 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
+import { clusterGroups, clusterPlans, clusterShares } from './clusterPlan'
 import { machineShare, startRoles } from './containers'
-import { applyLiveMonitor } from './discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { setSyslog, setSyslogRate } from './monitor'
+import { placesOf } from './places'
 import { collectorPlan } from './plan'
 import { setDefault, setOverride } from './polling'
 import {
-  fillOrderLine, raiseFlowVolume, roleCapacityAlerts, takesNextMachine, takesOne,
+  clusterCapacityAlerts, fillOrderLine, growSmallClusters, raiseFlowVolume, roleCapacityAlerts,
+  takesNextMachine, takesOne,
 } from './roleCapacity'
 import { roleOf } from './roles'
 import { PING_PER_MACHINE, provisionRows, roleNeeds } from './sizing'
 import {
-  DATA_CENTER_ONLY, HQ_ONLY, discovered, nameOf, pollEvery, savedAs, settle, startedFleet,
+  DATA_CENTER_ONLY, HQ_ONLY, dcFlow, dcLive, dcPartlyLive, discovered, nameOf, pollEvery,
+  sampleReady, savedAs, savedCluster, settle, smallClusters, startedFleet, withClustersLive,
+  withDataCenter,
 } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
@@ -500,4 +505,282 @@ test('the order line names Ping only when the plan has the role, and takes the m
   // One alert alone needs no line, and a plan with no Ping only role keeps the line it had.
   expect(fillOrderLine(pingingFleet())).toBeNull()
   expect(fillOrderLine(startedWith(10))).toBe(FILL_ORDER)
+})
+
+// Clusters (07, Task 5). Data center keeps 4,000 flow records and 800 syslog messages a second on
+// machines of its own: 3 flow machines and 1 syslog machine. dcLive has all its machines in, the
+// setup's too; dcPartlyLive has its k SNMP polling machines and 2 of the 3 flow machines, none for
+// syslog. Each takes a few seconds to build, so each is built on first use and shared, as no test
+// below changes a state in place.
+let dcBuilt: NetworkAgentState | undefined
+function dc(): NetworkAgentState {
+  if (dcBuilt === undefined) dcBuilt = dcLive()
+  return dcBuilt
+}
+let dcPartBuilt: NetworkAgentState | undefined
+function dcPart(): NetworkAgentState {
+  if (dcPartBuilt === undefined) dcPartBuilt = dcPartlyLive()
+  return dcPartBuilt
+}
+
+const DC = ['data-center']
+
+test('Data center with all its machines, and the setup with all its own, has no alert of any kind', () => {
+  expect(roleCapacityAlerts(dc())).toEqual([])
+  expect(clusterCapacityAlerts(dc())).toEqual([])
+})
+
+test("the setup's flow counts its own machines only, and not Data center's", () => {
+  // 8 flow machines are in, the setup's 5 (8,000 records a second) and Data center's 3. Raised to 15,000
+  // the setup's alone are at 150% of the 10,000 its 5 take, not 94% of the 16,000 all 8 take.
+  const raised = raiseFlowVolume(dc())
+  expect(raised.fleet.roles.flow).toHaveLength(8)
+  const [alert, ...others] = roleCapacityAlerts(raised)
+  expect(others).toEqual([])
+  expect(alert.text).toBe('Flow is at 150% of what its 5 machines take')
+  expect(alert.percent).toBe(150)
+  // It names the setup's machines, none of Data center's, and raising the setup's flow leaves Data
+  // center's own machines at 4,000 of the 6,000 their 3 take.
+  for (const name of dcFlow(raised)) expect(alert.nearText).not.toContain(name)
+  expect(clusterCapacityAlerts(raised)).toEqual([])
+})
+
+test("the setup's SNMP polling counts its own machines only, and not Data center's", () => {
+  const s = pollEvery(dc(), 30)
+  const own = placesOf(s, 'snmp', null).length
+  // Data center's machines are in the list too, so counting every machine would say another number.
+  expect(s.fleet.roles.snmp.length).toBeGreaterThan(own)
+  const alert = roleCapacityAlerts(s).find(({ role }) => role === 'snmp')
+  expect(alert?.text).toMatch(new RegExp(`^SNMP polling is at \\d+% of what its ${own} machines take$`))
+})
+
+test("fillOrderLine counts the setup's alerts and not the clusters'", () => {
+  // The setup's flow is full and Data center's flow and syslog are short, so three alerts in all, but
+  // the order of the roles is about the setup's roles, of which one alerts.
+  const raised = raiseFlowVolume(dcPart())
+  expect(roleCapacityAlerts(raised)).toHaveLength(1)
+  expect(clusterCapacityAlerts(raised)).toHaveLength(2)
+  expect(fillOrderLine(raised)).toBeNull()
+})
+
+test("a cluster's flow short of a machine says its 2 are full, and its syslog with none says so", () => {
+  const [one, two] = dcFlow(dcPart())
+  expect(dcFlow(dcPart())).toHaveLength(2)
+  expect(roleCapacityAlerts(dcPart())).toEqual([])
+  expect(clusterCapacityAlerts(dcPart())).toEqual([
+    {
+      role: 'flow',
+      text: "Data center's flow is at 100% of what its 2 machines take",
+      percent: 100,
+      actions: ['add-machine'],
+      clusters: DC,
+      nearText: `${one} and ${two} are each at 100% of what one machine takes. ${POINT_SOME_OF_THEIR}`,
+    },
+    {
+      role: 'syslog',
+      text: "Data center's syslog has no machines yet",
+      percent: 100,
+      actions: ['add-machine'],
+      clusters: DC,
+    },
+  ])
+})
+
+test("the machines a cluster joins fill its flow and then its syslog, and clear their alerts", () => {
+  const flowFull = joinMachine(dcPart(), { clusters: DC })
+  expect(dcFlow(flowFull)).toHaveLength(3)
+  expect(clusterCapacityAlerts(flowFull).map(({ text }) => text)).toEqual([
+    "Data center's syslog has no machines yet",
+  ])
+  const all = joinMachine(flowFull, { clusters: DC })
+  expect(clusterCapacityAlerts(all)).toEqual([])
+})
+
+test("a cluster's one flow machine says it is the only one, and its machine in the singular", () => {
+  // Data center with its k SNMP polling machines and one for flow, monitoring started on what fits.
+  let s = withDataCenter()
+  const [{ machines }] = clusterPlans(s)
+  for (let i = 0; i < machines + 1; i++) s = joinMachine(s, { clusters: DC })
+  const started = settle(startRoles(s))
+  const [flow] = clusterCapacityAlerts(started)
+  const [only] = dcFlow(started)
+  expect(flow.text).toBe("Data center's flow is at 200% of what its 1 machine takes")
+  expect(flow.nearText).toBe(
+    `${only} is the only flow machine. `
+      + 'Point some of its devices at the machine you add, once it connects.',
+  )
+})
+
+test('no cluster alerts before monitoring has started', () => {
+  const joined = joinMachine(withDataCenter(), { clusters: DC })
+  expect(joined.golive.started).toBe(false)
+  expect(clusterCapacityAlerts(joined)).toEqual([])
+})
+
+test('a cluster with no machine has no alert: it is waiting for one, which the Overview says', () => {
+  const s = withClustersLive()
+  expect(s.golive.started).toBe(true)
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+// West (10.64.0.0/22, 868 devices) and North (10.64.4.0/22, 852), started, with their machines.
+const WEST_NORTH = ['west', 'north']
+const SHARED = 'West and North need more than this machine takes. Set up another machine for one of them.'
+
+test('West and North on a machine of their own each are at 84% and 83%, so there is no alert', () => {
+  const s = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['north'] })
+  expect(clusterGroups(s).map(({ clusterIds }) => clusterIds)).toEqual([['west'], ['north']])
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+test('West and North sharing one machine need more than it takes, as one alert for both', () => {
+  const s = joinMachine(withClustersLive(), { clusters: WEST_NORTH })
+  // 1,720 devices on the one machine that takes 1,030: 167%, though the plan counts 2 machines.
+  expect(clusterCapacityAlerts(s)).toEqual([
+    { role: 'snmp', text: SHARED, percent: 167, actions: ['add-machine'], clusters: WEST_NORTH },
+  ])
+})
+
+test("a cluster that needs more than its machines hold alerts at 90%, not for being short", () => {
+  // Polled every 30 s each device loads twice as much, so West's 868 devices load 1,736 of the 1,030
+  // its one machine takes: its alert says its one machine "takes".
+  const s = pollEvery(joinMachine(withClustersLive(), { clusters: ['west'] }), 30)
+  const [west] = clusterCapacityAlerts(s)
+  expect(west.text).toBe('West is at 169% of what its 1 machine takes')
+  expect(west.percent).toBe(169)
+  expect(west.clusters).toEqual(['west'])
+  expect(west.actions).toEqual(['add-machine'])
+})
+
+test('a shared group is not short of its machines until it is at 90%, whatever its plan counts', () => {
+  // The plan counts a machine for each cluster (2), and the shared machine is one, but 232 devices
+  // are 23% of what it takes.
+  const pair = ['stores-north', 'stores-south']
+  const s = joinMachine(settle(startRoles(smallClusters())), { clusters: pair })
+  const [group] = clusterGroups(s)
+  expect([group.clusterIds, group.machines.length, group.needs]).toEqual([pair, 1, 2])
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+// The two small clusters, Stores north and Stores south, on one machine named for both, monitoring
+// started: 232 devices together, 23% of what the machine takes.
+const PAIR = ['stores-north', 'stores-south']
+const sharingPair = (): NetworkAgentState =>
+  joinMachine(settle(startRoles(smallClusters())), { clusters: PAIR })
+
+test('growing the small clusters makes the machine they share too small for them, at 90%', () => {
+  const small = sharingPair()
+  expect(clusterCapacityAlerts(small)).toEqual([])
+  const grown = growSmallClusters(small)
+  expect(grown.fleet.grownClusters).toEqual(PAIR)
+  const [group] = clusterGroups(grown)
+  expect([group.devices, group.load]).toEqual([232, 928])
+  expect(clusterCapacityAlerts(grown)).toEqual([{
+    role: 'snmp',
+    text: 'Stores north and Stores south need more than this machine takes. '
+      + 'Set up another machine for one of them.',
+    percent: 90,
+    actions: ['add-machine'],
+    clusters: PAIR,
+  }])
+})
+
+test('growing twice changes nothing, and neither does it when no cluster is small', () => {
+  const grown = growSmallClusters(sharingPair())
+  expect(growSmallClusters(grown)).toBe(grown)
+  // West and North take most of a machine each, and Data center keeps flow and syslog.
+  const bigClusters = withClustersLive()
+  expect(growSmallClusters(bigClusters)).toBe(bigClusters)
+  expect(growSmallClusters(dcPart())).toBe(dcPart())
+})
+
+test('growing adds to the clusters already grown, and keeps them', () => {
+  const small = sharingPair()
+  const grown = growSmallClusters({ ...small, fleet: { ...small.fleet, grownClusters: ['other'] } })
+  expect(grown.fleet.grownClusters).toEqual(['other', ...PAIR])
+})
+
+// A machine for one of two sharing clusters (Q25): a cluster's own machine comes first, so the way
+// out the alert tells the customer, "Set up another machine for one of them", takes its slot. The
+// pair share nyc-netagent-02 (the first machine, -01, polls for the setup); a machine joined next is -03.
+const [SHARING_MACHINE, NEXT_MACHINE] = [nameOf(2), nameOf(3)]
+const [NORTH, SOUTH] = PAIR
+
+test('a machine named for one of two sharing clusters polls it, and the shared machine keeps the other', () => {
+  const grown = growSmallClusters(sharingPair())
+  expect(clusterCapacityAlerts(grown).map(({ percent }) => percent)).toEqual([90])
+  const s = joinMachine(grown, { clusters: [SOUTH] })
+  // The new machine holds Stores south's SNMP polling, as its first place.
+  expect(roleOf(s, NEXT_MACHINE)?.role).toBe('snmp')
+  expect(placesOf(s, 'snmp', SOUTH)[0]).toBe(roleOf(s, NEXT_MACHINE)?.slot)
+  // The shared machine polls Stores north's block alone, and the new one Stores south's.
+  const [north, south] = clusterPlans(s)
+  expect(clusterShares(s)).toMatchObject({ [SHARING_MACHINE]: north.devices, [NEXT_MACHINE]: south.devices })
+  // The two are no longer a group, and nothing alerts: each is at 45% of what its machine takes.
+  expect(clusterGroups(s).map(({ clusterIds, machines }) => [clusterIds, machines])).toEqual([
+    [[NORTH], [SHARING_MACHINE]], [[SOUTH], [NEXT_MACHINE]],
+  ])
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+test('a second machine named for both of the sharing clusters holds no role, and the alert stays', () => {
+  const grown = growSmallClusters(sharingPair())
+  const s = joinMachine(grown, { clusters: PAIR })
+  expect(roleOf(s, NEXT_MACHINE)).toBeNull()
+  expect(s.fleet.roles).toEqual(grown.fleet.roles)
+  expect(clusterCapacityAlerts(s)).toEqual(clusterCapacityAlerts(grown))
+  expect(clusterGroups(s)).toEqual(clusterGroups(grown))
+})
+
+test('a machine named for both clusters, once each has a machine of its own, holds no role', () => {
+  const own = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['north'] })
+  const s = joinMachine(own, { clusters: WEST_NORTH })
+  expect(roleOf(s, nameOf(4))).toBeNull()
+  expect(s.fleet.roles).toEqual(own.fleet.roles)
+  expect(clusterGroups(s).map(({ clusterIds }) => clusterIds)).toEqual([['west'], ['north']])
+  expect(clusterCapacityAlerts(s)).toEqual(clusterCapacityAlerts(own))
+})
+
+test('the small pair, not grown, still polls on the one machine they share', () => {
+  const s = sharingPair()
+  const [north, south] = clusterPlans(s)
+  expect(roleOf(s, SHARING_MACHINE)?.role).toBe('snmp')
+  expect(clusterShares(s)[SHARING_MACHINE]).toBe(north.devices + south.devices)
+  const [group, ...others] = clusterGroups(s)
+  expect([group.clusterIds, group.machines, group.needs, others]).toEqual([PAIR, [SHARING_MACHINE], 2, []])
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+test('a shared machine no cluster needs any more is given up, and each cluster polls on its own', () => {
+  // The grown pair has outgrown the machine they share. Stores south's own machine joined, and then
+  // Stores north's: the shared machine has nothing left to poll.
+  const south = joinMachine(growSmallClusters(sharingPair()), { clusters: [SOUTH] })
+  const s = settle(joinMachine(south, { clusters: [NORTH] }))
+  expect(roleOf(s, SHARING_MACHINE)).toBeNull()
+  expect(roleOf(s, NEXT_MACHINE)?.role).toBe('snmp')
+  expect(roleOf(s, nameOf(4))?.role).toBe('snmp')
+  expect(clusterGroups(s).map(({ clusterIds }) => clusterIds)).toEqual([[NORTH], [SOUTH]])
+})
+
+test('a machine named for one of two clusters the shared machine takes is for its flow, not its polling', () => {
+  // The pair take a /25 each, as before, and Stores north keeps 500 flow records a second on machines
+  // of its own. The machine they share is at 23% of what it takes, so it goes on polling both, and
+  // the machine named for Stores north alone takes its flow (Q25: only a shared machine the clusters
+  // have outgrown is passed over for the cluster's own).
+  const keeping = savedCluster(sampleReady(), 'Stores north', '10.64.60.0/25', {
+    flow: true, flowRate: '500',
+  })
+  const pair = settle(skipDiscovery(startDiscovery(
+    savedCluster(keeping, 'Stores south', '10.64.60.128/25'),
+  )))
+  const shared = joinMachine(settle(startRoles(pair)), { clusters: PAIR })
+  const s = joinMachine(shared, { clusters: [NORTH] })
+  expect(roleOf(s, NEXT_MACHINE)?.role).toBe('flow')
+  expect(roleOf(s, SHARING_MACHINE)?.role).toBe('snmp')
+  const [north, south] = clusterPlans(s)
+  expect(clusterShares(s)[SHARING_MACHINE]).toBe(north.devices + south.devices)
+  expect(clusterGroups(s).map(({ clusterIds, machines }) => [clusterIds, machines])).toEqual([
+    [PAIR, [SHARING_MACHINE]],
+  ])
+  expect(clusterCapacityAlerts(s)).toEqual([])
 })

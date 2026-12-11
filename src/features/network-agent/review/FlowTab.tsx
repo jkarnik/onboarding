@@ -8,9 +8,9 @@ import {
   setDeviceKept, setInterfaceKept,
 } from '../logic/flowSources'
 import type { FlowDevice, FlowDeviceState, FlowInterface } from '../logic/flowSources'
-import { addresses, addressSpan } from '../logic/routing'
-import type { AddressInfo } from '../logic/routing'
-import { countOf } from '../logic/targets'
+import { clustersInForce, possessive } from '../logic/clusters'
+import { addresses, addressSpan, clusterAddresses } from '../logic/routing'
+import { countOf, formatCount } from '../logic/targets'
 import type { NetworkAgentState } from '../types'
 
 // The Flow page: the flow senders discovery matched to devices, a box to keep or drop the flow
@@ -184,14 +184,27 @@ function DeviceCard({ device }: { device: Readonly<FlowDevice> }) {
   )
 }
 
-// The line above the cards: how many devices send flow, and where it arrives: the flow machines
-// that hold an address and the addresses together. With no flow machine in, or flow off, there is
-// no address to give.
-function arrivesLine(count: number, list: readonly AddressInfo[]): string {
+// The line above the cards: how many devices send flow, and where it arrives: the flow machines that
+// hold an address and the addresses together. The setup's own come first and then, in step 2's order, those
+// of each cluster that keeps flow on machines of its own, with its name: "arrives at 5 + 3 flow machines:
+// 10.20.0.31 to 10.20.0.35 UDP 9995, and Data center's 10.30.1.31 to 10.30.1.33 UDP 9995". With no flow
+// machine in, or flow off, there is no address to give.
+function arrivesLine(count: number, state: NetworkAgentState): string {
   const from = `Flow from ${countOf(count, 'device')}`
-  return list.length === 0
-    ? from
-    : `${from} arrives at ${countOf(list.length, 'flow machine')}: ${addressSpan(list)}`
+  const owners = [
+    { whose: '', list: addresses(state).flow },
+    ...clustersInForce(state).map(({ id, name }) => (
+      { whose: `${possessive(name)} `, list: clusterAddresses(state, id).flow }
+    )),
+  ].filter(({ list }) => list.length > 0)
+  if (owners.length === 0) return from
+  const machines = owners.reduce((sum, { list }) => sum + list.length, 0)
+  const counts = owners.map(({ list }) => formatCount(list.length)).join(' + ')
+  const places = owners.map(({ whose, list }) => `${whose}${addressSpan(list)}`)
+  const where = places.length < 2
+    ? places[0]
+    : `${places.slice(0, -1).join(', ')}, and ${places[places.length - 1]}`
+  return `${from} arrives at ${counts} flow machine${machines === 1 ? '' : 's'}: ${where}`
 }
 
 // The Flow page: where flow arrives, the ingest a month that dropping the rest at the edge saves and
@@ -206,7 +219,7 @@ export function FlowTab() {
 
   return (
     <div>
-      <p style={ARRIVES}>{arrivesLine(devices.length, addresses(state).flow)}</p>
+      <p style={ARRIVES}>{arrivesLine(devices.length, state)}</p>
       <div aria-live="polite">
         <p style={SAVING}>{flowSavingLine(state)}</p>
         <p style={KEPT}>{`Kept: about ${formatIngest(flowIngest(state).keptGb)} a month`}</p>

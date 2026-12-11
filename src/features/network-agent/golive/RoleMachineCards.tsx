@@ -6,11 +6,11 @@ import { StatusPill } from '../../../components/ui/StatusPill'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { clustersInForce, possessive } from '../logic/clusters'
 import { containerStatus, machineShare } from '../logic/containers'
-import type { ContainerStatus } from '../logic/containers'
+import type { ContainerStatus, MachineShare } from '../logic/containers'
 import { machineGroups } from '../logic/machineGroups'
 import { machineSizeText } from '../logic/planText'
 import { placesOf } from '../logic/places'
-import { clusterRoleFill, roleFill } from '../logic/roles'
+import { clusterRoleFill, clusterStandIns, roleFill } from '../logic/roles'
 import type { RoleFill } from '../logic/roles'
 import { MACHINE_SIZE, ROLE_LABELS, totalNeeded } from '../logic/sizing'
 import { countOf, formatCount } from '../logic/targets'
@@ -101,13 +101,15 @@ const POINT: CSSProperties = { ...MUTED, margin: '0 0 8px' }
 
 // One card of a group: the machine that holds the slot, or null while none has joined it, whether
 // that machine is connected, the address it holds, if it holds one, the trap addresses it also holds,
-// one line each, and the clusters it is named for ("West and North"), if any.
+// one line each, the clusters it is named for ("West and North"), if any, and, on a card of failover,
+// the machine of a cluster it stands in for (clusterStandIns, roles.ts), if it does.
 interface Slot {
   name: string | null
   connected: boolean
   address: string | null
   traps: string[]
   named: string | null
+  standsInFor: string | null
 }
 
 // One group of cards: a row of the provision table by its label, which is also the group's key. The
@@ -206,6 +208,7 @@ function groupsOf(state: NetworkAgentState): Group[] {
   const trapLines = trapLinesOf(state)
   const named = new Map(state.machines.map(({ name, clusters }) =>
     [name, namedFor(clusterNames, clusters)] as const))
+  const standing = new Map(clusterStandIns(state).map(({ by, failed }) => [by, failed] as const))
   return machineGroups(state).flatMap(({ role, label, clusters, names: listed, addresses }): Group[] => {
     const { names, need, missing } = heldBy(state, setup, role, clusters, listed)
     const holds = new Map(addresses.flatMap(({ holder, address }) =>
@@ -221,6 +224,7 @@ function groupsOf(state: NetworkAgentState): Group[] {
         address: name === null ? null : holds.get(name) ?? null,
         traps: name === null ? [] : trapLines.get(name) ?? [],
         named: clusterNamed.length === 0 ? null : listOf(clusterNamed),
+        standsInFor: role === 'failover' && name !== null ? standing.get(name) ?? null : null,
       }
     })
     if (slots.length === 0) return []
@@ -256,18 +260,30 @@ function machinesCount(connected: number, needed: number): string {
   return `${formatCount(connected)} of ${formatCount(needed)} connected`
 }
 
+// What a card says its machine takes: the share of its slot, or, for the failover machine, what it is
+// for, "Failover machine · stands in for any machine". In the failover group, a failover machine that
+// stands in at a cluster's place says for whom instead, "Failover machine · stands in for
+// nyc-netagent-05", as its card at that place has the share. Nothing for a machine that holds no role.
+function shareLineOf(
+  card: string, share: MachineShare | null, standsInFor: string | null,
+): string | null {
+  if (standsInFor !== null) return `${card} · stands in for ${standsInFor}`
+  if (share === null) return null
+  return share.role === 'failover' ? `${card} · ${STANDS_IN}` : share.text
+}
+
 // The card of one slot. A machine still to join is a dashed line named by its role, and by its cluster
 // when the group is a cluster's. One that has joined shows its name, whether it is connected, what it
 // takes of the work, the clusters it is named for, the address it holds and, once monitoring has
 // started, the status of its container. A machine that is offline is not connected and says so, and
 // it keeps the address it held while it is down (routing.ts). The failover machine takes no share, so
-// its card says what it is for.
+// its card says what it is for (shareLineOf).
 function Card({ state, card, slot }: { state: NetworkAgentState; card: string; slot: Slot }) {
-  const { name, connected, address, traps, named } = slot
+  const { name, connected, address, traps, named, standsInFor } = slot
   if (name === null) {
     return <li style={{ ...CARD, ...NEEDED }}>{`${card} · Waiting · ${NEEDS}`}</li>
   }
-  const share = machineShare(state, name)
+  const shareLine = shareLineOf(card, machineShare(state, name), standsInFor)
   const container = CONTAINER_TEXT[containerStatus(state, name)]
   return (
     <li style={CARD}>
@@ -275,9 +291,7 @@ function Card({ state, card, slot }: { state: NetworkAgentState; card: string; s
       {connected
         ? <StatusPill status="connected" />
         : <StatusPill status="error" label="Offline" />}
-      {share !== null && (
-        <div>{share.role === 'failover' ? `${card} · ${STANDS_IN}` : share.text}</div>
-      )}
+      {shareLine !== null && <div>{shareLine}</div>}
       {named !== null && <div>{`For ${named}`}</div>}
       {address !== null && <div>{`holds ${address}`}</div>}
       {traps.map((line) => <div key={line}>{line}</div>)}
@@ -330,15 +344,24 @@ function sharedClauses(state: NetworkAgentState): string[] {
     `${listOf(names)} share ${machines === 1 ? 'a machine' : `${machines} machines`}`)
 }
 
+// How many machines the groups show connected, each once: a failover machine that stands in at a
+// cluster's place has a card there and one in failover.
+function connectedMachines(groups: readonly Group[]): number {
+  const names = groups.flatMap(({ slots }) =>
+    slots.flatMap(({ name, connected }) => (connected && name !== null ? [name] : [])))
+  return new Set(names).size
+}
+
 // The heading and the groups of cards, in one block so that the page can place or wrap them as a
-// whole. The heading counts the machines that are connected against the machines the plan needs:
-// "Machines · 1 of 23 connected", and never with the larger number first (machinesCount), and says
-// which clusters share a machine when any do (sharedClauses). The groups are lists named by their
-// headings (h4s, one level under the "Machines" h3), so a screen reader says what each list is and
-// how many it holds. Until discovery is done there are no groups, and only the line that says so is
-// shown: a count of machines worked out before the devices are found would be wrong. With `pingNote`
-// (step 6 gives it) the heading of the Ping only group has the note, and the group is there only
-// while devices in no cluster are monitored with ping only (a cluster's are on its own machines).
+// whole. The heading counts the machines that are connected, each once (connectedMachines), against
+// the machines the plan needs: "Machines · 1 of 23 connected", and never with the larger number
+// first (machinesCount), and says which clusters share a machine when any do (sharedClauses). The
+// groups are lists named by their headings (h4s, one level under the "Machines" h3), so a screen
+// reader says what each list is and how many it holds. Until discovery is done there are no groups,
+// and only the line that says so is shown: a count of machines worked out before the devices are
+// found would be wrong. With `pingNote` (step 6 gives it) the heading of the Ping only group has the
+// note, and the group is there only while devices in no cluster are monitored with ping only (a
+// cluster's are on its own machines).
 export function RoleMachineCards({ pingNote }: { pingNote?: Note }) {
   const state = useNetworkAgent()
 
@@ -352,8 +375,7 @@ export function RoleMachineCards({ pingNote }: { pingNote?: Note }) {
   }
 
   const groups = groupsOf(state)
-  const connected = groups.reduce((sum, group) => sum + group.connected, 0)
-  const count = machinesCount(connected, totalNeeded(state))
+  const count = machinesCount(connectedMachines(groups), totalNeeded(state))
   return (
     <div>
       <h3 style={HEADING}>{['Machines', count, ...sharedClauses(state)].join(' · ')}</h3>

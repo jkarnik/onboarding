@@ -21,6 +21,7 @@ const NO_FLEET: FleetState = {
   flowRaised: false,
   containers: {},
   grownClusters: [],
+  otherNetwork: [],
   commandRerun: {},
   secretUnreadable: [],
 }
@@ -82,4 +83,16 @@ test('commandRerun leaves out a name every object has, and an empty one', () => 
   const { commandRerun } = normalizeNetworkAgent({ fleet: { commandRerun: saved } }, initialState()).fleet
   expect(commandRerun).toEqual({ a: 'k3' })
   expect(Object.getPrototypeOf(commandRerun)).toBe(Object.prototype)
+})
+
+test('a save without otherNetwork loads with none, and a saved list keeps its names once each', () => {
+  const fleet = {
+    roles: { snmp: ['nyc-netagent-01'], flow: [], syslog: [], failover: [] },
+    joining: 0, flowRaised: false, containers: {},
+  }
+  const load = (extra: object) =>
+    normalizeNetworkAgent({ machines: [FIRST_MACHINE], fleet: { ...fleet, ...extra } }, initialState())
+  expect(load({}).fleet.otherNetwork).toEqual([])
+  expect(load({ otherNetwork: [1, 'x', 'x'] }).fleet.otherNetwork).toEqual(['x'])
+  expect(load({ otherNetwork: 'x' }).fleet.otherNetwork).toEqual([])
 })

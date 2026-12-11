@@ -504,19 +504,22 @@ export type MachineRole = 'snmp' | 'ping' | 'flow' | 'syslog' | 'failover'
 // failover machine runs nothing until it is needed, so it has none, and there is none before the
 // start. `grownClusters` are the ids of the clusters the Demo's "Grow the small store clusters" has
 // grown: their devices load four times as much, so the capacity alert of the machine they share
-// shows. `commandRerun` records the settings each machine's command was made with, by the machine's
-// name, so that a later change to them knows who must run it again: the value is the key of those
-// settings, and a machine is there only if it joined before a change. `secretUnreadable` are the
-// machines the Demo has cut off from the secret manager, so that they can no longer read their
-// credentials. Nothing is held, joining, raised, grown, started, to run again or cut off before the
-// customer or the Demo does it, so a new setup has empty lists, 0, false, no containers and no
-// settings of any command.
+// shows. `otherNetwork` are the ids of the clusters the Demo's "Put a cluster in another network" has
+// put in a network other than the failover machine's, each id once, so the failover machine can't
+// take the cluster's addresses. `commandRerun` records the settings each machine's command was made
+// with, by the machine's name, so that a later change to them knows who must run it again: the value
+// is the key of those settings, and a machine is there only if it joined before a change.
+// `secretUnreadable` are the machines the Demo has cut off from the secret manager, so that they can no
+// longer read their credentials. Nothing is held, joining, raised, grown, moved, started, to run again
+// or cut off before the customer or the Demo does it, so a new setup has empty lists, 0, false, no
+// containers and no settings of any command.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
   flowRaised: boolean
   containers: Record<string, number>
   grownClusters: string[]
+  otherNetwork: string[]
   commandRerun: Record<string, string>
   secretUnreadable: string[]
 }

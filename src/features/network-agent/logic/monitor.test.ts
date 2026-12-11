@@ -13,6 +13,7 @@ import { connectAgentNow } from './install'
 import { monitoredLoads } from './load'
 import {
   addCredential,
+  addTargetAddress,
   fillSampleMonitor,
   monitorTargets,
   moveCredential,
@@ -699,4 +700,23 @@ test('the manager is asked about after the credentials and before the volumes', 
   expect(startDiscoveryProblem(noneComplete)).toBe(NEED_CREDENTIAL)
   // And the lines and the clusters come before the credentials, as they did.
   expect(startDiscoveryProblem(setTargetsText(azure, ''))).toBe(NEED_TARGET)
+})
+
+test('addTargetAddress puts an address on its own line at the end of the main list', () => {
+  const s = setTargetsText(initialState(), '10.0.0.0/24\n10.0.1.0/24\n')
+  expect(addTargetAddress(s, '10.66.1.10').monitor.targetsText).toBe('10.0.0.0/24\n10.0.1.0/24\n10.66.1.10')
+  expect(addTargetAddress(setTargetsText(s, ''), '10.66.1.10').monitor.targetsText).toBe('10.66.1.10')
+})
+
+test('addTargetAddress changes nothing for an address that is its own line or one that is no address', () => {
+  const s = setTargetsText(initialState(), '10.66.1.0/24\n10.66.2.7\n10.66.3.5/32')
+  expect(addTargetAddress(s, '10.66.2.7')).toBe(s)
+  expect(addTargetAddress(s, '10.66.3.5')).toBe(s)
+  expect(addTargetAddress(s, 'not an address')).toBe(s)
+  expect(addTargetAddress(s, '10.66.2.0/24')).toBe(s)
+})
+
+test('addTargetAddress puts an address a range covers on a line of its own', () => {
+  const s = setTargetsText(initialState(), '10.66.1.0/24\n10.66.2.7')
+  expect(addTargetAddress(s, '10.66.1.10').monitor.targetsText).toBe('10.66.1.0/24\n10.66.2.7\n10.66.1.10')
 })
