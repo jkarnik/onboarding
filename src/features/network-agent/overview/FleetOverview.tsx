@@ -20,6 +20,7 @@ import { agentIntegration } from '../logic/summary'
 import { upgradeBanner } from '../logic/upgrade'
 import { LIVE_NOTES } from '../notes/liveNotes'
 import { SetupPicker } from '../SetupPicker'
+import { RerunCommands } from '../setup/RerunCommands'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { CapacityAlerts } from './CapacityAlerts'
 import { FleetMachinesTable } from './FleetMachinesTable'
@@ -105,7 +106,9 @@ function Section({ title, headingRef, note, children }: {
 
 // The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
 // the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
-// machine that can't get an image (ImagePullAlert) and the scheduled-discovery alert. A kind with
+// machine that can't get an image (ImagePullAlert), the scheduled-discovery alert and, last, the machines
+// that must run the install command again for the secret manager's access settings (RerunCommands, the
+// list step 1 shows too, a row for each group with its command to copy). A kind with
 // nothing to say adds no row, so a fleet with nothing to warn about shows no alerts at all. The
 // upgrade banner hands the focus to `focusGoesTo` when it goes with the focus on it, and the image
 // alert does when "Try again" takes the focus off the page with it.
@@ -132,6 +135,7 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
         : <Noted note={LIVE_NOTES.overviewUpgrade}>{banner}</Noted>}
       <ImagePullAlert focusGoesTo={focusGoesTo} />
       <ScheduledAlert />
+      <RerunCommands />
     </div>
   )
 }
