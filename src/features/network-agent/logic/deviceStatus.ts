@@ -1,3 +1,4 @@
+import { ACME_SITES } from '../../../sample/acmeRetail'
 import type { NetworkAgentState } from '../types'
 import { clusterShareAt } from './clusterPlan'
 import { deviceCluster } from './clusters'
@@ -19,7 +20,8 @@ import { inTargets, ipToNumber, parseTargets } from './targets'
 // (deviceProblemLists). That part reads the roles, the plan and the devices
 // monitored, so this file now imports the logic of the feature and not only types: it may import
 // nothing that imports it back, and its one importer, excludeRows.ts, is read by the setup screens
-// only. Every function here is pure.
+// only. Last come the Demo's two device events (takeDevicesOffline, stopSnmpOnDevices), which write
+// the lists above. Every function here is pure.
 
 // The two firewalls of the first data center that never answer ping, by hostname.
 export const NO_PING_HOSTNAMES: readonly string[] = ['TX-DAL-DC01-FW1', 'TX-DAL-DC01-FW2']
@@ -187,3 +189,44 @@ export const deviceProblemLists = oncePerState((s): Readonly<DeviceProblemLists>
   }
   return lists
 })
+
+// The Demo's two device events. Each takes the first devices of a site in address order, from the devices
+// the setup monitors, and hands back the state it was given once there is nothing left to do, which is
+// what turns its button off. Both wait for monitoring to start, as pings and polls begin there.
+const OFFLINE_DEVICES = 32
+const STOPPED_DEVICES = 1
+
+// The ids of the first `count` monitored devices of the first site of a kind, in address order, those
+// polled with SNMP only when `snmpOnly`. Worked out once for each state and kind, so read-only.
+const firstOfSite = (kind: 'store' | 'hq', count: number, snmpOnly: boolean) =>
+  oncePerState((s): ReadonlyArray<string> => {
+    const site = ACME_SITES.find((candidate) => candidate.kind === kind)
+    return monitoredLoads(s)
+      .filter(({ device, mode }) => device.siteId === site?.id && (!snmpOnly || mode === 'snmp'))
+      .map(({ device }) => device)
+      .sort((a, b) => (ipToNumber(a.ip) ?? 0) - (ipToNumber(b.ip) ?? 0))
+      .slice(0, count)
+      .map(({ id }) => id)
+  })
+const storeDevices = firstOfSite('store', OFFLINE_DEVICES, false)
+const headOfficeSnmpDevices = firstOfSite('hq', STOPPED_DEVICES, true)
+
+// The Demo's "Take some devices offline": the first 32 monitored devices of the first store site stop
+// answering ping and SNMP, so after the setup's number of missed pings the Overview counts them
+// offline. They join `devices.offline` once, so a second press changes nothing.
+export function takeDevicesOffline(s: NetworkAgentState): NetworkAgentState {
+  if (!s.golive.started) return s
+  const fresh = storeDevices(s).filter((id) => !s.devices.offline.includes(id))
+  if (fresh.length === 0) return s
+  return { ...s, devices: { ...s.devices, offline: [...s.devices.offline, ...fresh] } }
+}
+
+// The Demo's "Stop SNMP on a device that still answers ping": the first monitored SNMP device of the
+// head office stops answering SNMP and keeps answering ping, so it stays online and the Overview says
+// its metrics stopped. It joins `devices.snmpStopped` once, so a second press changes nothing.
+export function stopSnmpOnDevices(s: NetworkAgentState): NetworkAgentState {
+  if (!s.golive.started) return s
+  const fresh = headOfficeSnmpDevices(s).filter((id) => !s.devices.snmpStopped.includes(id))
+  if (fresh.length === 0) return s
+  return { ...s, devices: { ...s.devices, snmpStopped: [...s.devices.snmpStopped, ...fresh] } }
+}
