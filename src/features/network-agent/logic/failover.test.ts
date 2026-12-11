@@ -758,6 +758,36 @@ test("the holder of Data center's trap address: the failover machine takes that 
   ])
 })
 
+// The failover machine that stands in can fail too (Demo: "Fail a machine" on it). It stands in no more,
+// so the banner of the machine it stood in for stops saying so; the stand-in's own banner names the
+// work that waits (probes D and C2 of 07's phase review).
+test("a Data center flow machine's banner stops saying the failover machine stands in once it fails too", () => {
+  const s = dc()
+  const [flow] = dcFlow(s)
+  const [standIn] = s.fleet.roles.failover
+  const failed = failMachine(failMachine(s, flow), standIn)
+
+  expect(failureBanners(failed)).toEqual([
+    `Data center's machine ${flow} is down. The failover machine stood in until it stopped responding ` +
+      `too. Bring ${flow} back, or set up another machine for Data center.`,
+    `${standIn} stopped responding. Its flow processing (1,333 records a second) and its flow address ` +
+      `10.30.1.31 wait for a replacement. Bring ${standIn} back, or set up another machine for Data center.`,
+  ])
+})
+
+test("the Data center trap holder's banner stops saying the failover machine stands in once it fails too", () => {
+  const s = dc()
+  const [first] = clusterMachines(s, 'data-center')
+  const [standIn] = s.fleet.roles.failover
+  const failed = failMachine(failMachine(s, first), standIn)
+
+  expect(failureBanners(failed)[0]).toBe(
+    `Data center's machine ${first} is down. The failover machine stood in until it stopped responding ` +
+      `too. Bring ${first} back, or set up another machine for Data center.`,
+  )
+  expect(failureBanners(failed)[1]).toContain(`${standIn} stopped responding. Its SNMP polling`)
+})
+
 test('with the failover machine failed first, a failed Data center flow machine waits with its address', () => {
   const s = dc()
   const [flow] = dcFlow(s)
@@ -864,6 +894,21 @@ test("the holder of Data center's trap address in another network: the failover 
   expect(replacementTakes(failed, first)).toBe(
     'it takes its SNMP polling (710 devices) back from the failover machine and receives the traps ' +
       'sent to 10.30.1.23 again.',
+  )
+})
+
+// The trap address stays with the machine that failed, so its banner keeps saying the traps aren't
+// received after the failover machine that stood in has failed too.
+test("the trap holder in another network keeps its traps line once the failover machine fails too", () => {
+  const s = away()
+  const [first] = clusterMachines(s, 'data-center')
+  const [standIn] = s.fleet.roles.failover
+  const failed = failMachine(failMachine(s, first), standIn)
+
+  expect(failureBanners(failed)[0]).toBe(
+    `Data center's machine ${first} is down, and the failover machine can't take over its trap address ` +
+      `10.30.1.23, which is in another network. Traps sent to 10.30.1.23 aren't received until ${first} ` +
+      `is back or replaced. Bring ${first} back, or set up another machine for Data center.`,
   )
 })
 

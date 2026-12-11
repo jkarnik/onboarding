@@ -1,10 +1,12 @@
 import { useId, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { problems } from '../logic/fleetAlerts'
 import type { Problem } from '../logic/fleetAlerts'
 import { formatCount } from '../logic/targets'
+import { LIVE_NOTES } from '../notes/liveNotes'
 import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
 
@@ -27,6 +29,10 @@ import { AlertRow } from './AlertRow'
 // that lists no cluster, `clusters: []`, shows the setup's own command, the one with no NR_CLUSTERS, and
 // one with no `clusters` at all shows none. A problem that has a `lead` of its own shows it above the
 // command in place of the usual one.
+//
+// The access lists' note is pinned to the first problem of devices that don't accept SNMP from the
+// failover machine (a problem for each cluster that has some can follow it), so it is there while one
+// shows and once.
 
 // The colour of the chip of each kind of problem, from the theme. The chip is 12px text, which needs
 // 4.5:1 against the panel it stands on: the amber has 5.7:1, and the red is the theme's red for words
@@ -124,11 +130,18 @@ export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
 // The rows of the problems the fleet has, one after the other, to stand among the other alerts. A
 // fragment, not a box of its own, so that its rows keep the same gap between them as the others do.
 export function ProblemList() {
+  const list = problems(useNetworkAgent())
+  const firstAccessList = list.find(({ accessList }) => accessList)
   return (
     <>
-      {problems(useNetworkAgent()).map((problem) => (
-        <ProblemRow key={`${problem.label} ${problem.text}`} problem={problem} />
-      ))}
+      {list.map((problem) => {
+        const key = `${problem.label} ${problem.text}`
+        return problem === firstAccessList ? (
+          <Noted key={key} note={LIVE_NOTES.liveAccessLists}><ProblemRow problem={problem} /></Noted>
+        ) : (
+          <ProblemRow key={key} problem={problem} />
+        )
+      })}
     </>
   )
 }

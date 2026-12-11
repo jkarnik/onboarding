@@ -11,7 +11,11 @@ import { addSender, sendTraps } from '../logic/traps'
 import { FleetOverview } from './FleetOverview'
 import { TrapsLine } from './TrapsLine'
 
-beforeEach(() => localStorage.clear())
+// The notes add a pin and a card to the line, and these tests are about the line.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 
 const SENT =
   "Traps · 1,204 today, each tied to its device · 3 devices sent traps but aren't monitored"
@@ -102,7 +106,6 @@ test('there is no line before monitoring has started', () => {
 })
 
 test('on the Overview it stands right under the devices line, and before the alerts', () => {
-  setNotesOn(false)
   updateAccount(withTraps)
   updateState(sendTraps)
   render(
@@ -116,5 +119,7 @@ test('on the Overview it stands right under the devices line, and before the ale
   const devices = screen.getByText(/online or offline comes from ping/)
   const traps = screen.getByText((_, element) =>
     element?.tagName === 'P' && element.textContent?.startsWith('Traps · 1,204 today') === true)
-  expect(devices.nextElementSibling).toBe(traps)
+  // Each line has the box of its note round it (the box takes no room with the notes off), and the
+  // two lines' boxes stand one after the other.
+  expect(devices.parentElement?.parentElement?.nextElementSibling).toBe(traps.parentElement)
 })

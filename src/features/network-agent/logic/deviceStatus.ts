@@ -22,8 +22,8 @@ import { inTargets, ipToNumber, parseTargets } from './targets'
 // each machine polls (devicesPolledBy) and which devices each device problem of the Overview is about
 // (deviceProblemLists). That part reads the roles, the plan and the devices
 // monitored, so this file now imports the logic of the feature and not only types: it may import
-// nothing that imports it back, and its one importer, excludeRows.ts, is read by the setup screens
-// only. Last come the Demo's two device events (takeDevicesOffline, stopSnmpOnDevices), which write
+// nothing that imports it back. It is imported by excludeRows.ts (the setup screens), failover.ts and
+// fleetAlerts.ts (the banners and alerts), the Overview's devices line and the Demo's controls. Last come the Demo's two device events (takeDevicesOffline, stopSnmpOnDevices), which write
 // the lists above. Every function here is pure.
 
 // The two firewalls of the first data center that never answer ping, by hostname.

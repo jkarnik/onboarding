@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { startRoles } from '../logic/containers'
@@ -21,7 +22,11 @@ import { REGISTRY_NEEDED } from '../setup/InstallCommand'
 import type { NetworkAgentState } from '../types'
 import { CapacityAlerts } from './CapacityAlerts'
 
-beforeEach(() => localStorage.clear())
+// The notes add a pin and a card to a row, and these tests are about the rows.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 // A test that watches the console puts it back.
 afterEach(() => vi.restoreAllMocks())
 

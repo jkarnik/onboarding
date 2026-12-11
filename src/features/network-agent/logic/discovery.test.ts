@@ -1290,6 +1290,7 @@ test('a credential removed after the first discovery stops answering to its devi
   // own, which only the devices that answer to the user find.
   expect(snapshotDevices(removed.discovery.snapshot!)).toHaveLength(10214)
   expect(foundDevices(applyLiveMonitor(removed)).length).toBeLessThan(10214)
+  expect(applyLiveMonitor(removed).discovery.snapshot!.foundWith).toBeUndefined()
   const discarded = discardLiveMonitor(removed)
   expect(discarded.monitor.credentials.map((c) => c.id)).toEqual(['cred-2'])
   expect(foundDevices(discarded)).toHaveLength(10214)
@@ -1311,9 +1312,10 @@ test('after go live a credential removed or replaced and saved leaves every devi
     expect(liveMonitorAction(edited)).toBe('save')
     expect(idsOf(foundDevices(saved))).toEqual(ids)
     expect(discoveryView(saved).found).toBe(10214)
-    // The snapshot's own scope is what its credentials find, and the devices it doesn't find are the
-    // baseline's to keep.
-    expect(snapshotDevices(saved.discovery.snapshot!).length).toBeLessThan(10214)
+    // The snapshot keeps the credential it no longer lists for the setup's list, so the devices that
+    // accepted it are still in its own scope, and are tried with the list it has.
+    expect(saved.discovery.snapshot!.foundWith).toEqual(['|acme-community'])
+    expect(snapshotDevices(saved.discovery.snapshot!)).toHaveLength(10214)
     expect(answeredTo(phone, saved)).toBeNull()
   }
   // A range the snapshot no longer scans takes its devices with it, the baseline's included.

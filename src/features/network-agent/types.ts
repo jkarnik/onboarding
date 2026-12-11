@@ -165,6 +165,13 @@ export interface SnapshotCluster {
 // `credentialsFingerprint` holds all of them together, and is what the live step 2 compares. A save
 // made before it was kept has none, and then a switch or a cluster that comes or goes hides an edit
 // made beside it.
+//
+// `foundWith` keeps, from go live on, the credentials the snapshots before this one held and this one no
+// longer does, because one was removed or edited in place to another: the owner of its list (a cluster's
+// id, empty for the setup's), a bar, and the sample's credential it matches (the `credentialMatches`
+// value). A device found stays found (spec §5): one that accepts a match kept for the list it is tried
+// with is found as one that accepts a credential the list holds, while its address is scanned, and it
+// goes through the list it has now (answeredTo), only pinged when none works. Left out when none is kept.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -178,6 +185,7 @@ export interface DiscoverySnapshot {
   clusters?: SnapshotCluster[]
   credentialMatches?: Record<string, string>
   credentialFingerprints?: Record<string, string>
+  foundWith?: string[]
 }
 
 // The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.
@@ -453,8 +461,10 @@ export interface UpgradeState {
 // of the setup the work was restored from and when it was saved, as the history gave them when the
 // takeover happened, so a version saved later never changes what the banner cites. They are both
 // null for a takeover saved without them, whose banner cites the latest saved version. A failed
-// machine is in the list once, and its entry goes when its replacement joins. A failed machine
-// without one keeps its own role and slot while it is down, and the work of that slot waits.
+// machine is in the list once, and its entry goes when its replacement joins, when the plan gives the
+// place up (settleRoles, roles.ts), or when another machine of its cluster takes the place back from
+// the failover machine that stands in (handBack, roles.ts). A failed machine without an entry keeps
+// its own role and slot while it is down, and the work of that slot waits.
 export interface RecoveryState {
   failed: string[]
   replacing: { name: string; token: string; ticks: number } | null
@@ -527,10 +537,11 @@ export interface RemovedCluster {
 }
 
 // What the Demo has made happen to devices, by device id (`dev-<n>`), each id once. `offline` are the
-// devices that stopped answering ping, `snmpStopped` those that stopped answering SNMP, `pingBlocked`
-// those that answer SNMP but no longer ping, and `refuseFailover` those the failover machine can't
-// reach. `credentialChanged` has the devices whose credential was changed on the device: 'switched'
-// when another of the allowed credentials still works, 'none' when none does. `traps.today` is how
+// devices that are down, which answer neither ping nor SNMP, `snmpStopped` those that stopped answering
+// SNMP, `pingBlocked` those that answer SNMP but no longer ping, and `refuseFailover` those the
+// failover machine can't reach. `credentialChanged` has the devices whose credential was changed on
+// the device: 'switched' when another of the allowed credentials still works, 'none' when none does,
+// which stops their SNMP polling (answeredTo, deviceCredentials.ts). `traps.today` is how
 // many traps the setup has taken today, a whole number from 0 up, and `traps.unknownSenders` the
 // addresses that sent traps and are no device the setup monitors, as dotted IP addresses. A new setup
 // has empty lists, `{}`, and `{ today: 0, unknownSenders: [] }`.

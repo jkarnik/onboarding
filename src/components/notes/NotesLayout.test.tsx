@@ -247,6 +247,55 @@ test('a block has its pin at the top right corner of its box', () => {
   expect(corner).toHaveStyle({ position: 'absolute', top: '-8px', right: '-8px' })
 })
 
+test("a block noted inside another stacked has its pin in the column of the other's, 4px under it", () => {
+  render(
+    <NotesLayout>
+      <Noted note={FIRST}>
+        <Noted stacked note={SECOND}><p>Both</p></Noted>
+      </Noted>
+    </NotesLayout>,
+  )
+
+  // Both pins are in the one box at the corner, a column with 4px between them, the outer's first.
+  const outer = screen.getByRole('img', { name: 'Note 1' })
+  const inner = screen.getByRole('img', { name: 'Note 2' })
+  const column = outer.parentElement as HTMLElement
+  expect(inner.parentElement).toBe(column)
+  expect(column).toHaveStyle({
+    position: 'absolute', top: '-8px', right: '-8px', display: 'flex', flexDirection: 'column', gap: '4px',
+  })
+  expect(Array.from(column.children)).toEqual([outer, inner])
+  // The pin is not in the stacked note's box, though the note is: the box of the outer holds the column.
+  expect(boxOf('Both')).not.toContainElement(inner)
+  expect(boxOf('Both').parentElement).toContainElement(inner)
+  // The stacked note's box is tall enough for the two pins and a gap, so what comes next is clear of them.
+  expect(boxOf('Both')).toHaveStyle({ minHeight: '40px' })
+})
+
+test('a note that is not stacked has its pin at the corner of its own box, and no minimum height', () => {
+  render(
+    <NotesLayout>
+      <Noted note={FIRST}>
+        <Noted note={SECOND}><p>Both</p></Noted>
+      </Noted>
+    </NotesLayout>,
+  )
+
+  const inner = screen.getByRole('img', { name: 'Note 2' })
+  expect(inner.parentElement).not.toBe(screen.getByRole('img', { name: 'Note 1' }).parentElement)
+  expect(boxOf('Both')).toContainElement(inner)
+  expect(boxOf('Both')).not.toHaveStyle({ minHeight: '40px' })
+})
+
+test('a stacked note with no block note round it has its pin at its own corner', () => {
+  render(<NotesLayout><Noted stacked note={FIRST}><p>Alone</p></Noted></NotesLayout>)
+
+  const pin = screen.getByRole('img', { name: 'Note 1' })
+  expect(boxOf('Alone')).toContainElement(pin)
+  expect(pin.parentElement).toHaveStyle({ position: 'absolute', top: '-8px', right: '-8px' })
+  expect(boxOf('Alone')).not.toHaveStyle({ minHeight: '40px' })
+})
+
 test('an inline element has its pin just after it, with its card under the row', () => {
   render(<Noted inline note={FIRST}><button type="button">Copy</button></Noted>)
 

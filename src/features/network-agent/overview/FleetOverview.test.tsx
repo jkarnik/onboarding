@@ -5,12 +5,14 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { changeDeviceCredentials } from '../logic/credentialAlerts'
+import { stopSnmpOnDevices, takeDevicesOffline } from '../logic/deviceStatus'
 import { applyLiveMonitor } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
-import { problems } from '../logic/fleetAlerts'
+import { problems, refuseFailoverSample } from '../logic/fleetAlerts'
 import { joinMachine } from '../logic/joining'
-import { monitoredLoads } from '../logic/load'
-import { setFlow, setSyslog } from '../logic/monitor'
+import { loadsOutsideClusters, monitoredLoads } from '../logic/load'
+import { setFlow, setSyslog, setTraps } from '../logic/monitor'
 import { clusterMachines } from '../logic/places'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
 import { clusterCapacityAlerts, raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
@@ -23,6 +25,7 @@ import {
   accountOf, changeCluster, dcFlow, dcLive, dcPartlyLive, discovered, joined, labLive, live, liveCompany,
   liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withClustersLive, withoutRules,
 } from '../logic/testStates'
+import { sendTraps } from '../logic/traps'
 import { UPGRADE_TICKS, failImagePull, offerUpgrade, upgradeAll } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
 import { FleetOverview } from './FleetOverview'
@@ -659,77 +662,77 @@ test("the picker's note is Note 1 on the Overview", () => {
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
-const MACHINES_NOTE = 'Note 1: Machines'
-const FAILOVER_NOTE = 'Note 2: Failover and replacement'
-const SHARED_NOTE = `Note 3: ${SHARED}`
-const DISCOVERY_NOTE = 'Note 4: Discovery'
+// The two notes of the devices line come first on every Overview, round it and inside it (Task 9), so the
+// cards are numbered after them. `named` gives the names of the cards for these titles, numbered from 1
+// in this order.
+const STATUS_TITLE = 'Online or offline comes from ping, not the metrics stream'
+const named = (...of: string[]) => of.map((title, i) => `Note ${i + 1}: ${title}`)
+const DEVICES_NOTES = [STATUS_TITLE, 'Devices']
+const WHOLE = [...DEVICES_NOTES, 'Machines', 'Failover and replacement', SHARED, 'Discovery']
 
-test('notes on with no machine rows: the one line has Note 1 on the heading and no failover note', () => {
+test('notes on with no machine rows: the one line has Note 3 on the heading and no failover note', () => {
   // Monitoring has not started, so no machine has a row and the table is one line saying so. The
   // failover note has no table to pin to, so the shared devices' note (the 2 routers an agent outside
-  // the setups polls) comes second and the Discovery section's third.
+  // the setups polls) comes after the heading's and the Discovery section's last.
   updateState(() => discovered())
   renderOverview({ notes: true })
 
   expect(screen.getByText('No machines yet: monitoring has not started.')).toBeInTheDocument()
-  expect(cardNames()).toEqual([MACHINES_NOTE, `Note 2: ${SHARED}`, 'Note 3: Discovery'])
+  expect(cardNames()).toEqual(named(...DEVICES_NOTES, 'Machines', SHARED, 'Discovery'))
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
-  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
 })
 
-test('the title row is inside the notes layout: Note 1 is on the Machines heading', () => {
+test("the title row is inside the notes layout: the devices line's notes come first, then the Machines heading's", () => {
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
 
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual(named(...WHOLE))
   // The layout's column, beside the rail, holds the title row and the sections.
   const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
   expect(column).toContainElement(screen.getByRole('heading', { level: 1, name: 'Network Agent' }))
   expect(column).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
   expect(column).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
   expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: 'Saved setup' }))
-  // Note 1 is pinned to the heading and Note 2 to the table; Note 3 is the shared devices'
-  // heading's and Note 4 the discovery line's.
+  // Notes 1 and 2 are the devices line's. Note 3 is pinned to the heading and Note 4 to the table; Note 5
+  // is the shared devices' heading's and Note 6 the discovery line's.
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
-  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
   // The note's box holds the scroll box (the region and the fades over its edges).
   const table = machinesRegion().parentElement?.parentElement as HTMLElement
-  expect(within(table).getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
+  expect(within(table).getByRole('img', { name: 'Note 4' })).toBeInTheDocument()
 })
 
 test('the capacity and upgrade notes show only with their alerts', () => {
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual(named(...WHOLE))
 
   act(() => updateState(raiseFlowVolume))
-  expect(cardNames()).toEqual([
-    'Note 1: Capacity alerts', 'Note 2: Machines', 'Note 3: Failover and replacement',
-    `Note 4: ${SHARED}`, 'Note 5: Discovery',
-  ])
+  expect(cardNames()).toEqual(named(
+    ...DEVICES_NOTES, 'Capacity alerts', 'Machines', 'Failover and replacement', SHARED, 'Discovery',
+  ))
 
   act(() => updateState(offerUpgrade))
-  expect(cardNames()).toEqual([
-    'Note 1: Capacity alerts', 'Note 2: Upgrades', 'Note 3: Machines',
-    'Note 4: Failover and replacement', `Note 5: ${SHARED}`, 'Note 6: Discovery',
-  ])
+  expect(cardNames()).toEqual(named(
+    ...DEVICES_NOTES, 'Capacity alerts', 'Upgrades', 'Machines', 'Failover and replacement', SHARED, 'Discovery',
+  ))
 
   // The machine the alert asks for joins, and the alert and its note go.
   act(() => updateState((s) => settle(joinMachine(s))))
-  expect(cardNames()).toEqual([
-    'Note 1: Upgrades', 'Note 2: Machines', 'Note 3: Failover and replacement', `Note 4: ${SHARED}`,
-    'Note 5: Discovery',
-  ])
+  expect(cardNames()).toEqual(named(
+    ...DEVICES_NOTES, 'Upgrades', 'Machines', 'Failover and replacement', SHARED, 'Discovery',
+  ))
 
   act(() => updateState(() => wholeFleet()))
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual(named(...WHOLE))
 })
 
 test('notes off: no pins or cards, and the page is whole', async () => {
   const user = userEvent.setup()
   updateState(() => offerUpgrade(raiseFlowVolume(wholeFleet())))
   renderOverview({ notes: true })
-  expect(cardNames()).toHaveLength(6)
+  expect(cardNames()).toHaveLength(8)
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
 
@@ -951,10 +954,10 @@ test('pins the discovery note on the line', () => {
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
 
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual(named(...WHOLE))
   // The pin is on the block that holds the line, and not on the heading or the button.
   const box = screen.getByText(BEFORE_ANY_RUN).parentElement?.parentElement as HTMLElement
-  expect(within(box).getByRole('img', { name: 'Note 4' })).toBeInTheDocument()
+  expect(within(box).getByRole('img', { name: 'Note 6' })).toBeInTheDocument()
   expect(box).not.toContainElement(runNow())
   // The pin stands after the line (an `inline` note, in a row with it): on the corner of a block that has
   // no padding it covered the line's last characters, "02:14" read "02:1".
@@ -1065,9 +1068,9 @@ test("the section's heading carries its note, and with the notes off the section
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
 
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual(named(...WHOLE))
   const heading = sharedHeading() as HTMLElement
-  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 5' })).toBeInTheDocument()
   // The note is on the heading and not on the line or the button under it.
   expect(within(sharedSection()).getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
 
@@ -1224,4 +1227,185 @@ test("the flow and syslog section shows while only a cluster keeps flow and sysl
   expect(diagram('syslog')).toBeNull()
   expect(screen.getByRole('region', { name: "How Data center's flow reaches New Relic" })).toBeInTheDocument()
   expect(screen.getByRole('region', { name: "How Data center's syslog reaches New Relic" })).toBeInTheDocument()
+})
+
+// The notes of the devices line, the credential alerts, the clusters, the traps and the access lists
+// (Task 9). Data center's setup, live, with the Demo's device events applied: 32 devices offline, one that
+// stopped answering SNMP, a credential changed on two, traps sent and 12 devices that refuse the failover
+// machine. Built once: no test changes a state in place.
+let eventsBuilt: NetworkAgentState | undefined
+function withEvents(): NetworkAgentState {
+  if (eventsBuilt === undefined) {
+    eventsBuilt = [
+      takeDevicesOffline, stopSnmpOnDevices, changeDeviceCredentials, sendTraps, refuseFailoverSample,
+    ].reduce((now, event) => event(now), dcState())
+  }
+  return eventsBuilt
+}
+
+// The titles of the cards in the rail, in the order they are numbered, with their numbers left off.
+const titles = () => cardNames().map((name) => (name ?? '').replace(/^Note \d+: /, ''))
+
+
+test('with the Demo events applied, the Overview has all six notes, the online or offline note first', () => {
+  updateState(() => withEvents())
+  renderOverview({ notes: true })
+
+  // Reading order: the devices line (the engineering note round it, then its own), the Traps line under
+  // it, the credential alert, the access-list problem, and then the sections.
+  expect(titles().slice(0, 5)).toEqual([
+    STATUS_TITLE, 'Devices', 'Traps', 'Credential alerts', 'Access lists',
+  ])
+  expect(titles()).toContain('Clusters')
+  expect(cardNames()[0]).toBe(`Note 1: ${STATUS_TITLE}`)
+})
+
+// A note's pin is in the box round its element: the box is the element's parent, or, for an alert row,
+// its parent's (the row's box is round the row).
+test('each pin is on its element: the devices line, the Traps line, the first credential alert and the access-list problem', () => {
+  updateState(() => withEvents())
+  renderOverview({ notes: true })
+
+  // The engineering note's box holds the devices line's box, and both pins, at the corner of the outer
+  // box and not in the line's own.
+  const line = screen.getByText(/^9,870 devices · 9,838 online · 32 offline · online or offline comes from ping/)
+  const outerBox = line.parentElement?.parentElement as HTMLElement
+  expect(within(outerBox).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(within(outerBox).getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
+  expect(within(line.parentElement as HTMLElement).queryByRole('img')).toBeNull()
+  // Both notes are on the one line, at one corner, so their pins are in one column, the first's above.
+  const column = screen.getByRole('img', { name: 'Note 1' }).parentElement as HTMLElement
+  expect(Array.from(column.children)).toEqual([
+    screen.getByRole('img', { name: 'Note 1' }), screen.getByRole('img', { name: 'Note 2' }),
+  ])
+  // The line's box holds the column of the two, with room under for it, so the Traps pin is clear.
+  expect(line.parentElement).toHaveStyle({ minHeight: '40px' })
+  // The Traps line has its own.
+  const traps = screen.getByText(/^Traps · 1,204 today, each tied to its device/)
+  expect(within(traps.parentElement as HTMLElement).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
+  // Only the first credential alert has a pin: the second, whose credential no longer works, has none.
+  const switched = screen.getByText(/^NY-NYC-HQ01-SW1 stopped answering to/).parentElement?.parentElement
+  expect(within(switched?.parentElement as HTMLElement).getByRole('img', { name: 'Note 4' })).toBeInTheDocument()
+  const none = screen.getByRole('link', { name: 'Edit credentials' }).parentElement?.parentElement
+  expect(follows(switched as HTMLElement, none as HTMLElement)).toBe(true)
+  expect(within(none as HTMLElement).queryByRole('img')).toBeNull()
+  expect(screen.getAllByRole('img', { name: 'Note 4' })).toHaveLength(1)
+  // The access-list problem, which is the last problem of the list, has the Access lists note.
+  const access = screen.getByText(/don't accept SNMP from the failover machine/).parentElement?.parentElement
+  expect(within(access?.parentElement as HTMLElement).getByRole('img', { name: 'Note 5' })).toBeInTheDocument()
+})
+
+// With no capacity alert for a cluster, the Clusters note is on the table of machines, whose lines name
+// the clusters their machines work for. It stands inside the failover note's box, on the same table.
+test("with no alert for a cluster, the Clusters note is on the Machines table and names the failover machine taking its address", () => {
+  updateState(() => withEvents())
+  renderOverview({ notes: true })
+
+  expect(clusterCapacityAlerts(withEvents())).toEqual([])
+  // The failover note's box holds the Clusters note's box round the table, and both pins, in one column
+  // at the failover note's corner and not in the Clusters note's own box.
+  const failover = machinesRegion().parentElement?.parentElement?.parentElement as HTMLElement
+  const own = machinesRegion().parentElement?.parentElement as HTMLElement
+  const failoverPin = screen.getByRole('img', { name: `Note ${titles().indexOf('Failover and replacement') + 1}` })
+  const clustersPin = screen.getByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })
+  expect(failover).toContainElement(failoverPin)
+  expect(failover).toContainElement(clustersPin)
+  expect(own).not.toContainElement(clustersPin)
+  expect(clustersPin.parentElement).toBe(failoverPin.parentElement)
+  // The card says the failover machine takes a cluster's flow, syslog or trap address, with an alert.
+  expect(screen.getByLabelText(`Note ${titles().indexOf('Clusters') + 1}: Clusters`)).toHaveTextContent(
+    "A failed cluster machine's work goes to the failover machine with an alert, its flow, syslog or trap " +
+    'address with it, until the cluster has a machine again.',
+  )
+})
+
+// A cluster that has an alert of its own carries the note there, with the capacity note round it, and the
+// table has none: a note is pinned once.
+test("a cluster's capacity alerts carry the Clusters note, once, and the table does not", () => {
+  updateState(() => dcPartlyLive())
+  renderOverview({ notes: true })
+
+  expect(clusterCapacityAlerts(getState()).length).toBeGreaterThan(0)
+  expect(roleCapacityAlerts(getState())).toEqual([])
+  expect(titles().filter((title) => title === 'Clusters')).toHaveLength(1)
+  const alert = screen.getByText("Data center's flow is at 100% of what its 2 machines take").parentElement
+    ?.parentElement?.parentElement as HTMLElement
+  const pin = screen.getByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })
+  // The capacity note's box holds the rows, and the Clusters note's box is inside it. The pin is in
+  // the capacity note's, at its corner.
+  expect(alert).not.toContainElement(pin)
+  expect(within(alert.parentElement as HTMLElement)
+    .getByRole('img', { name: `Note ${titles().indexOf('Capacity alerts') + 1}` })).toBeInTheDocument()
+  expect(titles().indexOf('Capacity alerts')).toBeLessThan(titles().indexOf('Clusters'))
+  const table = machinesRegion().parentElement?.parentElement as HTMLElement
+  expect(within(table).queryByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })).toBeNull()
+  // The rows start the capacity note's box, so the two pins are at one corner, in one column.
+  const capacity = screen.getByRole('img', { name: `Note ${titles().indexOf('Capacity alerts') + 1}` })
+  expect(pin.parentElement).toBe(capacity.parentElement)
+})
+
+// With rows of the setup's own above the clusters', the clusters' rows have a corner of their own.
+test("the clusters' pin stands on its own corner when the setup has capacity alerts above the clusters'", () => {
+  updateState(() => raiseFlowVolume(dcPartlyLive()))
+  renderOverview({ notes: true })
+
+  expect(roleCapacityAlerts(getState()).length).toBeGreaterThan(0)
+  expect(clusterCapacityAlerts(getState()).length).toBeGreaterThan(0)
+  expect(titles().filter((title) => title === 'Clusters')).toHaveLength(1)
+  const pin = screen.getByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })
+  const capacity = screen.getByRole('img', { name: `Note ${titles().indexOf('Capacity alerts') + 1}` })
+  expect(pin.parentElement).not.toBe(capacity.parentElement)
+  expect(pin.parentElement).toHaveStyle({ top: '-8px' })
+})
+
+// A problem of devices that refuse the failover machine for each place has the note once, on the first.
+test('with two access-list problems, the Access lists note is on the first only', () => {
+  const s = withEvents()
+  const outside = loadsOutsideClusters(s).slice(0, 3).map(({ device }) => device.id)
+  updateState(() => ({
+    ...s, devices: { ...s.devices, refuseFailover: [...s.devices.refuseFailover, ...outside] },
+  }))
+  renderOverview({ notes: true })
+
+  expect(problems(getState()).filter(({ accessList }) => accessList)).toHaveLength(2)
+  expect(titles().filter((title) => title === 'Access lists')).toHaveLength(1)
+  const first = screen.getByText(/in Data center don't accept SNMP from the failover machine/)
+  const second = screen.getByText(/in no cluster don't accept SNMP from the failover machine/)
+  // The first row's box is the note's, and the second row stands beside it with no pin.
+  const note = first.parentElement?.parentElement?.parentElement as HTMLElement
+  expect(within(note).getByRole('img', { name: /^Note \d+$/ })).toBeInTheDocument()
+  expect(note).not.toContainElement(second)
+  expect(within(second.parentElement?.parentElement as HTMLElement).queryByRole('img')).toBeNull()
+})
+
+// Each note is there only while its element is. Data center, live, before any Demo event: its devices
+// line has the two notes, the Traps line shows with traps in force, and the Clusters note is on the table.
+test('the credential, access-list and Traps notes come and go with their elements', () => {
+  updateState(() => dcState())
+  renderOverview({ notes: true })
+
+  expect(titles().slice(0, 3)).toEqual([STATUS_TITLE, 'Devices', 'Traps'])
+  expect(titles()).not.toContain('Credential alerts')
+  expect(titles()).not.toContain('Access lists')
+  expect(titles()).toContain('Clusters')
+
+  act(() => updateState(changeDeviceCredentials))
+  expect(titles().slice(0, 4)).toEqual([STATUS_TITLE, 'Devices', 'Traps', 'Credential alerts'])
+
+  act(() => updateState(refuseFailoverSample))
+  expect(titles().slice(0, 5)).toEqual([STATUS_TITLE, 'Devices', 'Traps', 'Credential alerts', 'Access lists'])
+
+  // Traps turned off after go live are off once saved (trapsAnswerInForce), as a customer's Save changes does:
+  // the line and its note go; the others stay.
+  act(() => updateState((s) => applyLiveMonitor(setTraps(s, false))))
+  expect(titles().slice(0, 4)).toEqual([STATUS_TITLE, 'Devices', 'Credential alerts', 'Access lists'])
+})
+
+// With no cluster, the Clusters note has no element to be on.
+test('a setup with no cluster has no Clusters note', () => {
+  updateState(() => wholeFleet())
+  renderOverview({ notes: true })
+
+  expect(titles()).not.toContain('Clusters')
+  expect(titles().slice(0, 2)).toEqual([STATUS_TITLE, 'Devices'])
 })

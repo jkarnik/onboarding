@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from 'vitest'
+import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { deviceCluster } from './clusters'
@@ -6,14 +7,17 @@ import type { SnmpCredential } from './credentials'
 import { changeDeviceCredentials, credentialAlerts } from './credentialAlerts'
 import { acceptsCredential, answeredTo } from './deviceCredentials'
 import { deviceStatus } from './deviceStatus'
-import { applyLiveMonitor, foundDevices, pingRespondersFound } from './discovery'
+import { applyLiveMonitor, foundDevices, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { problems } from './fleetAlerts'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
 import { monitoredLoads, snmpLoads } from './load'
-import { addCredential, moveCredential, removeCredential, replaceCredential } from './monitor'
+import { addCredential, moveCredential, removeCredential, replaceCredential, setSyslog } from './monitor'
+import { startSetup } from './setup'
 import { formatCount } from './targets'
-import { changeCluster, live, withClustersLive, withPingOnly } from './testStates'
+import {
+  MONITORING_STARTED, changeCluster, filledSample, live, withClustersLive, withPingOnly,
+} from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -281,4 +285,61 @@ test("a cluster switching to the setup's list sends its devices back through tha
   expect(alert.text).toMatch(/^[\d,]+ devices no longer answer to any of the setup's credentials\.$/)
   expect(alert.devices).toContain(before.hostname)
   expect(alert.devices).not.toContain(firstIn(s, 'west')!.hostname)
+})
+
+// Fix round 1 (09 Task 3 review). Removing both credentials leaves every device with no answer, and the
+// devices that answer none are one alert whatever they answered to before: cred-1's and cred-2's devices
+// alike, not one alert for each.
+test('removing both credentials raises one alert with the count of every device', () => {
+  const both = removeCredential(removeCredential(lived(), 'cred-1'), 'cred-2')
+  const none = whereAnswer(both, (id) => id !== null, (id) => id === null)
+  expect(none.length).toBe(snmpLoads(both).length)
+  expect(credentialAlerts(both)).toEqual([
+    { deviceId: none[0].id, text: NO_ANSWER(none.length), switched: false, devices: hostnamesOf(none) },
+  ])
+  expect(problems(both).filter((p) => p.text.includes('answer to any of'))).toHaveLength(1)
+})
+
+// A setup that went live polling with the community alone, so the data centers and the head office's gear
+// have no answer and are not found: the user is added after go live, and saving makes them found.
+function communityOnly(): NetworkAgentState {
+  const ready = removeCredential(filledSample(startSetup(initialState())), 'cred-2')
+  const discovered = skipDiscovery(startDiscovery(ready))
+  const golive = { ...MONITORING_STARTED.golive, baseline: discovered.discovery.snapshot }
+  return { ...discovered, ...MONITORING_STARTED, golive }
+}
+
+// A device found after go live answered when it was found, so a credential that found it, taken out again,
+// leaves it found and in the one alert for the devices that answer none. The baseline holds none of them.
+test('a credential added after go live, then removed, leaves its devices found and in the none alert', () => {
+  const before = communityOnly()
+  const withUser = addCredential(before, 'v3')
+  const added = saved(replaceCredential(withUser, { ...USER, id: 'cred-3' }))
+  const foundBy = foundDevices(added)
+  expect(foundBy.length).toBeGreaterThan(foundDevices(before).length)
+  expect(credentialAlerts(added)).toEqual([])
+
+  const removed = saved(removeCredential(added, 'cred-3'))
+  expect(foundDevices(removed).map(({ id }) => id)).toEqual(foundBy.map(({ id }) => id))
+  const none = snmpLoads(removed).map(({ device }) => device).filter(
+    (d) => answeredTo(d, added) !== null && answeredTo(d, removed) === null)
+  expect(none.length).toBeGreaterThan(1)
+  expect(none.some((d) => d.hostname === 'TX-DAL-DC01-SW1')).toBe(true)
+  expect(credentialAlerts(removed)).toEqual([
+    { deviceId: none[0].id, text: NO_ANSWER(none.length), switched: false, devices: hostnamesOf(none) },
+  ])
+  // A further Save keeps them too.
+  const again = saved(setSyslog(removed, false))
+  expect(again.discovery.snapshot).not.toBe(removed.discovery.snapshot)
+  expect(foundDevices(again).map(({ id }) => id)).toEqual(foundBy.map(({ id }) => id))
+  expect(credentialAlerts(again)).toEqual(credentialAlerts(removed))
+})
+
+// What a snapshot keeps of a credential it no longer lists is for the list it was in: West's second
+// community taken out keeps the devices of West's list found, and finds no device of the setup's list.
+test("a credential taken out of a cluster's own list is kept for that list alone", () => {
+  const s = clustered()
+  const trimmed = saved(changeCluster(s, 'west', { ownCredentials: [STORES_COMMUNITY] }))
+  expect(trimmed.discovery.snapshot?.foundWith).toEqual(['west|acme-community'])
+  expect(foundDevices(trimmed).map(({ id }) => id)).toEqual(foundDevices(s).map(({ id }) => id))
 })

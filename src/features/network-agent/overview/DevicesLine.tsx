@@ -13,8 +13,10 @@ import type { NetworkAgentState } from '../types'
 // there are some. The counts are worked out once for each state (deviceStatusCounts), so the line
 // costs a lookup on every render, and the count of missed pings is the setup's one number.
 
-// A line of the page's own size, with the gap under it that the line above it has.
-const LINE: CSSProperties = { margin: '0 0 20px' }
+// A line of the page's own size. The gap under it is the Overview's (FleetOverview), which holds it and
+// the Traps line, so that a note's card can stand between the two lines. The room on the right keeps the
+// pins of its notes, on the line's corner, off the last words of its first line.
+const LINE: CSSProperties = { margin: 0, paddingRight: 16 }
 
 // The line's words for a state.
 function devicesLine(s: NetworkAgentState): string {

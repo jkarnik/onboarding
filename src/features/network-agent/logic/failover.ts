@@ -22,14 +22,14 @@ import { standsInFor } from './upgrade'
 // the place back (recovery.ts, settleRoles), and is still the setup's failover machine meanwhile
 // (roleFill). Without a free failover machine the failed machine keeps its slot and its work waits,
 // for its replacement (recovery.ts), which takes the slot back when it joins, or for a free failover
-// machine: one that comes back, joins, or is let go
-// by the plan, or whose part in a rolling upgrade is over. At a cluster's place it waits for a machine
-// of the cluster too: a connected one with no role takes the place at the next settling (settleRoles),
-// which is what the banner's "set up another machine for <cluster>" asks for. A failover machine that
-// stands in for a machine that is upgrading, or is upgrading itself (upgrade.ts), is busy, so it is
-// not free. Settling
-// the roles (settleRoles) never gives an offline machine a slot it did not hold, nor fills a gap with
-// one, and takes one out of its slot only when the plan drops that slot, and then nothing of it waits.
+// machine: one that comes back, joins, or is let go by the plan, or whose part in a rolling upgrade
+// is over. At a cluster's place it waits for a machine of the cluster too: a connected one with no
+// role takes the place at the next settling (settleRoles), which is what the banner's "set up another
+// machine for <cluster>" asks for. A failover machine that stands in for a machine that is upgrading,
+// or is upgrading itself (upgrade.ts), is busy, so it is not free. Settling the roles (settleRoles)
+// never gives an offline machine a slot it did not hold, nor fills a gap with one. It takes a setup
+// machine out of its slot only when the plan drops that slot, and then nothing of it waits; a
+// cluster's offline machine also loses its place to a connected machine of the cluster with no role.
 // What is saved is the machine's status, the roles and the takeovers (RecoveryState in types.ts), and
 // the banners are worked out from them. It must not import the store or the normalizers: recovery.ts
 // imports it, and the normalizer of the recovery state imports recovery.ts. It reads who stands in
@@ -333,7 +333,10 @@ function waitingBanner(s: NetworkAgentState, name: string, place: FailedPlace): 
 // nyc-netagent-05 is back or replaced." and the ending. The holder of its trap address, which keeps the
 // address while the failover machine stands in (clusterTrapAddress), says "… is down. The failover
 // machine is standing in, but can't take over its trap address 10.30.1.23, which is in another network.
-// Traps sent to 10.30.1.23 aren't received until …" and the ending.
+// Traps sent to 10.30.1.23 aren't received until …" and the ending. Once the failover machine that
+// stood in has failed too, the banner says so: "Data center's machine nyc-netagent-02 is down. The
+// failover machine stood in until it stopped responding too." and the ending, and for the trap holder
+// in another network the wording of a machine with no takeover, which keeps its traps line.
 function clusterBanner(
   s: NetworkAgentState, name: string, place: FailedPlace, clusters: readonly Cluster[],
 ): string {
@@ -346,9 +349,17 @@ function clusterBanner(
     return `${down}, and the failover machine ${cantTakeText(kept, name)} ${bring}`
   }
   // A machine taken over holds no place, so it holds only an address the failover machine can't take.
+  // Once the machine that stood in has failed too (the Demo's "Fail a machine" lists it), it stands in
+  // no more, and its own banner names the work that waits: this one says no more of it.
+  const standInFailed = isMachineFailed(s, place.takeover.by)
   const [kept] = trapAddressesHeld(s, name)
   if (kept !== undefined) {
-    return `${down}. The failover machine is standing in, but ${cantTakeText(kept, name)} ${bring}`
+    return standInFailed
+      ? `${down}, and the failover machine ${cantTakeText(kept, name)} ${bring}`
+      : `${down}. The failover machine is standing in, but ${cantTakeText(kept, name)} ${bring}`
+  }
+  if (standInFailed) {
+    return `${down}. The failover machine stood in until it stopped responding too. ${bring}`
   }
   const named = placeAddresses(s, place.role, place.slot)
   const took = named.length === 0 ? '' : ` and took over its ${listOf(named)}`
@@ -361,10 +372,10 @@ function clusterBanner(
 // of its cluster's machines took its place from the failover machine (handBack, roles.ts), another took
 // the place that waited for it (fillClusters, roles.ts), or the plan gave the place up and the cluster's
 // other machines carry its work. The state keeps no trace of which, so a spare of the cluster's that
-// held no role when it failed reads the same. The banner has no
-// command under it (failureClusters), and stays while the machine is down. Any other machine, which is
-// the failover machine itself or one of the setup's whose slot the plan dropped: "nyc-netagent-23
-// stopped responding. It had no work to move."
+// held no role when it failed reads the same. The banner has no command under it (failureClusters),
+// and stays while the machine is down. Any other machine, which is the failover machine itself or one
+// of the setup's whose slot the plan dropped: "nyc-netagent-23 stopped responding. It had no work to
+// move."
 function noPlaceBanner(s: NetworkAgentState, name: string): string {
   const named = namedClusters(s, name)
   if (named.length === 0) return `${name} stopped responding. It had no work to move.`
