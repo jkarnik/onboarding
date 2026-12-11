@@ -497,8 +497,13 @@ test("a machine named for two clusters polls both and takes neither's flow", () 
   expect(clusterRoleFill(shared, 'west').snmp).toMatchObject({ need: 1, connected: 1 })
   expect(clusterRoleFill(shared, 'north').snmp).toMatchObject({ need: 1, connected: 1 })
   expect(clusterRoleFill(shared, 'west').flow).toMatchObject({ need: 1, connected: 0, missing: 1 })
+  // West's own machine comes first (Q25): the machine named for West alone takes West's SNMP polling
+  // from the shared one, which goes on polling North, and West's flow waits for the next of its own.
   const own = joinMachine(shared, { clusters: ['west'] })
-  expect(own.fleet.roles.flow).toEqual([lastMachine(own).name])
+  expect(roleOf(own, lastMachine(own).name)?.role).toBe('snmp')
+  expect(own.fleet.roles.flow).toEqual([])
+  const flow = joinMachine(own, { clusters: ['west'] })
+  expect(flow.fleet.roles.flow).toEqual([lastMachine(flow).name])
 
   const snmp = shared.fleet.roles.snmp.filter((n) => n !== name)
   const back = settleRoles(holding(shared, { snmp, flow: [name] }))

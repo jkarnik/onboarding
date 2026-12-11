@@ -6,7 +6,7 @@ import {
   COLLECTOR_LIMIT, FLOW_PER_MACHINE, PING_LOAD, SYSLOG_PER_MACHINE, loadsInCluster, totalLoad,
 } from './load'
 import { oncePerState } from './memo'
-import { placeClusters, placesOf } from './places'
+import { placesOf } from './places'
 import { buildUnits, packUnits, splitsOf } from './plan'
 import type { PlacedLoad, PlanSplit } from './plan'
 import type { DataKind } from './sizing'
@@ -153,16 +153,24 @@ export function clusterWhatIf(s: NetworkAgentState): number {
 // of the cluster's places (placesOf, places.ts) taking block k, as the setup's slot k takes
 // collector k (containers.ts). A cluster too big for one machine gives each of its machines a
 // block, a machine clusters share takes a block of each, and a place past the plan's blocks takes
-// none of them. A block that no place has yet waits for its machine. Worked out once for each state
-// and shared.
-const sharesByPlace = oncePerState((s): ReadonlyMap<number, ClusterShare> => {
-  const shares = new Map<number, { devices: number; ranges: string[] }>()
+// none of them. A cluster's own machines are its first places (placesOf), so a machine it shares with
+// others takes a block of it only once its own machines have theirs. A block that no place has yet
+// waits for its machine. `clusters` are the ids of the clusters whose block the place takes, which
+// are the ones it polls for: a shared machine that takes none of a cluster's blocks does not poll for
+// it. Worked out once for each state and shared.
+interface PlaceShare extends ClusterShare {
+  readonly clusters: readonly string[]
+}
+
+const sharesByPlace = oncePerState((s): ReadonlyMap<number, PlaceShare> => {
+  const shares = new Map<number, { devices: number; ranges: string[]; clusters: string[] }>()
   for (const { plan, blocks } of detailsOf(s)) {
     placesOf(s, 'snmp', plan.cluster.id).forEach((place, slot) => {
-      const share = shares.get(place) ?? { devices: 0, ranges: [] }
+      const share = shares.get(place) ?? { devices: 0, ranges: [], clusters: [] }
       if (slot < blocks.length) {
         share.devices += blocks[slot].devices
         share.ranges.push(...blocks[slot].ranges)
+        share.clusters.push(plan.cluster.id)
       }
       shares.set(place, share)
     })
@@ -225,18 +233,16 @@ function grouped(
   return groups.sort((a, b) => plans.indexOf(a[0]) - plans.indexOf(b[0]))
 }
 
-// The clusters in force by group, in their order. Clusters a connected machine is named for
-// together are one group (its `-e NR_CLUSTERS=west,north`), and so are the clusters a place of SNMP
-// polling works for together (placeClusters, places.ts), so a shared machine that is down, or that
-// the failover machine stands in for, keeps its group. Sharing is for SNMP polling only: a machine
-// named for several clusters only polls them (settleRoles). The list is new on each call.
+// The clusters in force by group, in their order. Clusters are one group while one place of SNMP
+// polling takes blocks of them together (sharesByPlace), a machine named `-e NR_CLUSTERS=west,north`
+// that polls both, so a shared machine that is down, or that the failover machine stands in for,
+// keeps its group, and one that stops polling a cluster, because the cluster has machines of its own
+// by now, no longer joins them. Sharing is for SNMP polling only: a machine named for several
+// clusters only polls them (settleRoles). The list is new on each call.
 export function clusterGroups(s: NetworkAgentState): ClusterGroup[] {
-  const named = s.machines
-    .filter(({ status }) => status === 'connected')
-    .map(({ clusters }) => clusters)
   const { snmp } = s.fleet.roles
-  const placed = snmp.map((_, place) => placeClusters(s, 'snmp', place))
-  return grouped(clusterPlans(s), [...named, ...placed]).map((plans) => {
+  const polled = [...sharesByPlace(s).values()].map(({ clusters }) => clusters)
+  return grouped(clusterPlans(s), polled).map((plans) => {
     const held = new Set(plans.flatMap(
       ({ cluster, machines }) => placesOf(s, 'snmp', cluster.id).slice(0, machines),
     ))
