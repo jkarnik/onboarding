@@ -1,9 +1,13 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
 import type { NetworkAgentState } from '../types'
+import {
+  addCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate, setClusterTargets,
+} from './clusterEdits'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeDevices, moveToPingOnly } from './exclusions'
 import { flowDevices, setDeviceKept } from './flowSources'
+import { joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
 import { collectorPlan } from './plan'
@@ -19,7 +23,7 @@ import {
 import { clusterPlans } from './clusterPlan'
 import {
   DATA_CENTER_ONLY, HQ_ONLY, changeCluster, discovered, idsOf, liveOver, pollEvery, raised, sampleReady,
-  savedAs, testCluster, withCluster, withClusters, withDataCenter,
+  savedAs, startedFleet, testCluster, withCluster, withClusters, withDataCenter,
 } from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
@@ -582,4 +586,33 @@ test("the sizing text keeps a cluster's split ranges and counts its machines in 
   const saving = text.find((line) => line.startsWith('Polling half as often'))
   expect(saving).toMatch(/^Polling half as often would need \d+ SNMP machines? instead of \d+\.$/)
   expect(saving!.endsWith(`instead of ${rest + dc.machines}.`)).toBe(true)
+})
+
+// Data center (10.10.0.0/20 and 10.10.16.0/21) added to the whole fleet once monitoring has started,
+// keeping 4,000 flow records and 800 syslog messages a second on machines of its own, and saved as the
+// live Save changes saves it. Its plan holds 3 SNMP polling machines, 3 for flow and 1 for syslog.
+function dataCenterAddedLive(fleet: NetworkAgentState): NetworkAgentState {
+  const id = 'data-center'
+  let s = setClusterTargets(addCluster(fleet, 'Data center'), id, '10.10.0.0/20\n10.10.16.0/21')
+  s = setClusterFlowRate(setClusterFlow(s, id, true), id, '4000')
+  s = setClusterSyslogRate(setClusterSyslog(s, id, true), id, '800')
+  return applyLiveMonitor(s)
+}
+
+test("the setup's flow and syslog loads keep a cluster's moved flow and syslog until its own machines are in", () => {
+  const fleet = startedFleet()
+  const s = dataCenterAddedLive(fleet)
+  const before = roleLoads(fleet)
+  expect([before.flow, before.syslog]).toEqual([12000, 3000])
+  expect([volumeLeft(s, 'flow'), volumeLeft(s, 'syslog')]).toEqual([8000, 2200])
+  expect(roleLoads(s)).toMatchObject({ flow: 12000, syslog: 3000 })
+  expect(roleNeeds(s)).toEqual(roleNeeds(fleet))
+  // Data center's 3 SNMP polling machines and 1 of its 3 flow machines: its flow is 2,667 short of it.
+  let joined = s
+  for (let i = 0; i < 4; i++) joined = joinMachine(joined, { clusters: ['data-center'] })
+  expect(roleLoads(joined)).toMatchObject({ flow: 8000 + 2667, syslog: 3000 })
+  // Its flow and its syslog are in: the setup keeps what no cluster keeps.
+  for (let i = 0; i < 3; i++) joined = joinMachine(joined, { clusters: ['data-center'] })
+  expect(roleLoads(joined)).toMatchObject({ flow: 8000, syslog: 2200 })
+  expect(roleNeeds(joined).flow).toBe(Math.ceil(8000 / FLOW_PER_MACHINE))
 })

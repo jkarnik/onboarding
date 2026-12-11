@@ -1,11 +1,12 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import {
-  addCluster, removeCluster, setClusterFlow, setClusterFlowRate, setClusterTargets,
+  addCluster, removeCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate,
+  setClusterTargets,
 } from './clusterEdits'
 import {
-  carriedOver, clusterGroups, clusterPlans, clusterShareAt, clusterShares, clusterSplits, clusterWaiting,
-  clusterWhatIf, keepsKind,
+  carriedClusters, carriedOver, carriedVolume, clusterGroups, clusterPlans, clusterShareAt, clusterShares,
+  clusterSplits, clusterWaiting, clusterWhatIf, keepsKind,
 } from './clusterPlan'
 import { deviceCluster } from './clusters'
 import { applyLiveMonitor } from './discovery'
@@ -18,12 +19,14 @@ import { clusterMachines } from './places'
 import { collectorPlan } from './plan'
 import { PING_RESPONDERS } from './pingResponders'
 import { clusterRoleFill, roleOf, settleRoles } from './roles'
-import { FLOW_PER_MACHINE, pingOnlyCount, provisionRows, roleNeeds, totalNeeded } from './sizing'
+import {
+  FLOW_PER_MACHINE, pingOnlyCount, provisionRows, roleLoads, roleNeeds, totalNeeded,
+} from './sizing'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 import type { Change } from './testStates'
 import {
   changeCluster, lastMachine, live, nameOf, startedFleet, withClusters, withClustersLive, withDataCenter,
-  withFailoverMachine, withStatus,
+  withDataCenterLive, withFailoverMachine, withStatus,
 } from './testStates'
 
 // The plan of each cluster, on the sample with discovery done: West (10.64.0.0/22, 868 devices) and
@@ -373,4 +376,81 @@ test('devices moved to ping only that a new cluster takes are carried as ping on
   expect(pingOnlyCount(added)).toBe(5)
   expect(collectorPlan(added).devices).toBe(collectorPlan(s).devices)
   expect(pingOnlyCount(withWestMachine(added))).toBe(0)
+})
+
+// A cluster whose flow or syslog moves onto machines of its own after go live (spec §4, "Editing
+// later"): its devices keep sending to the setup's machines until the customer points them at the
+// cluster's machines' addresses, as those connect, so the setup's machines keep that share of the
+// volume meanwhile (carriedClusters, carriedVolume). Data center (10.10.0.0/20 and 10.10.16.0/21,
+// the setup's credentials, number 1) is added to the whole fleet, started, keeping `flowRate` flow
+// records a second, and saved as the live Save changes saves it. Its plan: 3 SNMP polling machines,
+// then 3 for its 4,000 flow and 1 for its syslog, in the order the machines that join are given work.
+const addDcLive = (s: NetworkAgentState, flowRate: string): NetworkAgentState => {
+  let added = addCluster(s, 'Data center')
+  added = setClusterTargets(added, 'data-center', '10.10.0.0/20\n10.10.16.0/21')
+  added = setClusterFlow(added, 'data-center', true)
+  added = setClusterFlowRate(added, 'data-center', flowRate)
+  return applyLiveMonitor(added)
+}
+
+// The state with `count` more machines joined for Data center.
+const withDcMachines = (s: NetworkAgentState, count: number): NetworkAgentState => {
+  let joined = s
+  for (let i = 0; i < count; i++) joined = joinMachine(joined, { clusters: ['data-center'] })
+  return joined
+}
+
+test("a cluster's flow moved onto its own machines stays on the setup's machines until its own take it", () => {
+  const s = addDcLive(fleet(), '4000')
+  expect(carriedVolume(s, 'flow')).toBe(4000)
+  expect(roleLoads(s).flow).toBe(12000)
+  // Its 3 SNMP polling machines and its first flow machine are in: one of 3 places of flow is held.
+  const t = withDcMachines(s, clusterPlans(s)[0].machines + 1)
+  expect(carriedVolume(t, 'flow')).toBe(2667)
+  const all = withDcMachines(t, 2)
+  expect([carriedVolume(all, 'flow'), roleLoads(all).flow]).toEqual([0, 8000])
+})
+
+test('a cluster that kept its flow when monitoring started carries nothing', () => {
+  const s = withDataCenterLive()
+  expect(carriedVolume(s, 'flow')).toBe(0)
+  expect(carriedVolume(s, 'syslog')).toBe(0)
+  expect(carriedClusters(s)).toEqual([])
+})
+
+test('carriedClusters says which kinds wait, and how many of the places are held', () => {
+  let s = addDcLive(fleet(), '4000')
+  s = setClusterSyslogRate(setClusterSyslog(s, 'data-center', true), 'data-center', '800')
+  s = applyLiveMonitor(s)
+  const [carried, ...others] = carriedClusters(s)
+  expect(others).toEqual([])
+  expect(carried).toMatchObject({
+    kinds: ['flow', 'syslog'], held: 0, need: 4, volume: { flow: 4000, syslog: 800 },
+  })
+  expect(carried.cluster.id).toBe('data-center')
+  // Its SNMP polling machines and flow machines are in, so its flow is let go and the syslog waits.
+  const flowIn = withDcMachines(s, clusterPlans(s)[0].machines + 3)
+  expect(carriedClusters(flowIn)).toMatchObject([
+    { kinds: ['syslog'], held: 0, need: 1, volume: { flow: 0, syslog: 800 } },
+  ])
+  expect([carriedVolume(flowIn, 'flow'), carriedVolume(flowIn, 'syslog')]).toEqual([0, 800])
+  expect(carriedClusters(withDcMachines(flowIn, 1))).toEqual([])
+})
+
+test('nothing is carried before monitoring starts, or for a kind the setup did not collect then', () => {
+  expect(carriedClusters(withDataCenter())).toEqual([])
+  const s = addDcLive(fleet(), '4000')
+  expect(carriedVolume(s, 'flow')).toBe(4000)
+  const baseline = s.golive.baseline!
+  const flowWasOff = { ...s, golive: { ...s.golive, baseline: { ...baseline, flow: false } } }
+  expect(carriedVolume(flowWasOff, 'flow')).toBe(0)
+})
+
+test('the carry lasts only while the cluster keeps the kind', () => {
+  const s = addDcLive(fleet(), '4000')
+  expect(carriedClusters(s)).toHaveLength(1)
+  const dropped = applyLiveMonitor(setClusterFlow(s, 'data-center', false))
+  expect(carriedClusters(dropped)).toEqual([])
+  expect(carriedVolume(dropped, 'flow')).toBe(0)
+  expect(carriedClusters(withDcMachines(s, 6))).toEqual([])
 })

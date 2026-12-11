@@ -258,6 +258,71 @@ export function clusterPlans(s: NetworkAgentState): ClusterPlan[] {
   return detailsOf(s).map(({ plan }) => plan)
 }
 
+// A cluster in force whose flow or syslog moved onto machines of its own after go live (spec §4,
+// "Editing later"): its devices keep sending to the setup's machines until the customer points them
+// at the cluster's machines' addresses, as those connect. `kinds` are the kinds still waiting, flow
+// then syslog; `held` and `need` add up over them, the places of each kind that are held (capped at
+// its need) and the machines it needs (`flowMachines`, `syslogMachines`); and `volume` is the part of
+// each kind its machines don't take yet, which the setup's machines keep, 0 for a kind not waiting.
+export interface CarriedCluster {
+  cluster: Cluster
+  kinds: DataKind[]
+  held: number
+  need: number
+  volume: Record<DataKind, number>
+}
+
+const DATA_KINDS: readonly DataKind[] = ['flow', 'syslog']
+
+// The clusters in force whose flow or syslog is carried by the setup's machines, in their order. Once
+// monitoring has started, a cluster carries a kind that the setup collected when it started
+// (`golive.baseline`) and the cluster didn't keep then (it is not among the baseline's clusters, or
+// answered No to it), which it keeps now (keepsKind), while fewer of its places of the kind are held
+// (placesOf) than it needs. A cluster that kept the kind from the start carries nothing: its devices
+// were pointed at its own machines. The state keeps no record of the move, so the carry lasts exactly
+// while all of this holds. The cost: a cluster that grows past its machines later shows the carry
+// again. Nothing is carried before monitoring starts, nor in a save made before the baseline was kept.
+// The list is new on each call.
+export function carriedClusters(s: NetworkAgentState): CarriedCluster[] {
+  const { baseline } = s.golive
+  if (baseline === null) return []
+  const before = new Map((baseline.clusters ?? []).map((kept) => [kept.id, kept]))
+  return detailsOf(s).flatMap(({ plan }): CarriedCluster[] => {
+    const { cluster } = plan
+    const carried: CarriedCluster = {
+      cluster, kinds: [], held: 0, need: 0, volume: { flow: 0, syslog: 0 },
+    }
+    for (const kind of DATA_KINDS) {
+      const need = kind === 'flow' ? plan.flowMachines : plan.syslogMachines
+      const kept = before.get(cluster.id)?.[kind] === true
+      if (!baseline[kind] || kept || !keepsKind(s, cluster, kind)) continue
+      const held = Math.min(placesOf(s, kind, cluster.id).length, need)
+      if (held >= need) continue
+      carried.kinds.push(kind)
+      carried.held += held
+      carried.need += need
+      carried.volume[kind] = Math.round(keptVolume(cluster, kind) * (need - held) / need)
+    }
+    return carried.kinds.length === 0 ? [] : [carried]
+  })
+}
+
+// The totals of what the clusters' machines don't take yet, by kind, worked out once for each state.
+const carriedTotals = oncePerState((s): Readonly<Record<DataKind, number>> => {
+  const totals: Record<DataKind, number> = { flow: 0, syslog: 0 }
+  for (const { volume } of carriedClusters(s)) {
+    for (const kind of DATA_KINDS) totals[kind] += volume[kind]
+  }
+  return totals
+})
+
+// How much of a kind of data a second the clusters' devices still send to the setup's machines, which
+// the setup's flow and syslog machines keep carrying until the clusters' own take it (roleLoads,
+// sizing.ts): the sum of the clusters' `volume` for the kind, 0 when none is carried.
+export function carriedVolume(s: NetworkAgentState, kind: DataKind): number {
+  return carriedTotals(s)[kind]
+}
+
 // The ranges of the clusters in force that are too big for one machine and are split across several,
 // cluster by cluster, each in address order, as the setup's own are (collectorPlan's splits).
 export const clusterSplits = oncePerState(
