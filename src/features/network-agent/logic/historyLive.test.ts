@@ -1122,3 +1122,24 @@ test('cred-2 moved out of the secret manager is a version too, and a save that c
   expect(after(recorded(fromStart, save(typed)), fromStart)).toEqual([CHANGED])
   expect(after(recorded(fromStart, save()), fromStart)).toEqual([])
 })
+
+// The same when the secret is kept in a cluster's own list and the setup's list keeps none (the own-list
+// path of credentialsDiffer, history.ts): another manager is another set of settings on the machines that
+// read the cluster's secret, so it is a version. With no credential kept in a secret manager anywhere the
+// manager is read by nothing, so changing it is none.
+const westSecret: Partial<Cluster> = {
+  credentials: 'own', ownCredentials: [{ id: 'west-stores-cred-1', version: 'v3', secretName: SAMPLE_SECRET.name }],
+  nextCredentialSeq: 2,
+}
+
+test("a change of secret manager, with the secret kept in a cluster's own list, is \"Changed the SNMP credentials\"", () => {
+  const kept = startedWithClusters((s) => edited(westSecret)(addWest(s)))
+  const azure = recorded(kept, save(toAzure))
+  expect(afterStart(kept)).toEqual([])
+  expect(afterStart(azure)).toEqual([CHANGED])
+  expect(liveSaveLine(toAzure(kept))).toBe('Applies at once, with no restarts. Changes the SNMP credentials.')
+
+  const none = startedWithClusters(addWest)
+  expect(liveMonitorAction(toAzure(none))).toBe('none')
+  expect(recorded(none, save(toAzure)).history).toBe(none.history)
+})
