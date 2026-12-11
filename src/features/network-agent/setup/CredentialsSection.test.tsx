@@ -436,6 +436,17 @@ test("moving a row back to New Relic and into the manager again gives the secret
   expect(getState().monitor.credentials[0]).toEqual({ id: 'cred-1', version: 'v3', secretName: '' })
 })
 
+// The row's header puts where the secret is beside its title, and moves it as one block under the title
+// when it won't fit, so the secret's name is not broken across two lines in a narrow column (a layout the
+// browser decides; jsdom has none, so the style is what is checked).
+test("the place of a secret is one block that moves under the row's title as a whole", async () => {
+  advancedV3(); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  await userEvent.type(screen.getByLabelText('Secret name'), 'snmp/acme-retail-v3')
+  const place = screen.getByText('AWS Secrets Manager · snmp/acme-retail-v3')
+  expect(place).toHaveStyle({ display: 'inline-block', maxWidth: '100%' })
+})
+
 test('the one-manager line shows with two credentials kept there, and not with one', async () => {
   advancedV3(2); render(<CredentialsSection />)
   await userEvent.click(inManager('SNMPv3 user 1'))

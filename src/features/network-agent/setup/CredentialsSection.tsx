@@ -139,7 +139,13 @@ const KEEPING: ReadonlyArray<{ where: CredentialKeeping; label: string }> = [
   { where: 'secret-manager', label: 'In your secret manager' },
 ]
 
-const WHERE: CSSProperties = { marginLeft: 8, color: 'var(--muted)', fontSize: 13, overflowWrap: 'anywhere' }
+// Where a secret is kept, beside the row's title. It is one block that moves to its own line under the
+// title when it won't fit beside it, so the secret's name is never split across two lines; it breaks
+// inside only when it is wider than the row. The gap to the title is the title's margin, so the block
+// starts at the row's edge on its own line.
+const WHERE: CSSProperties = {
+  display: 'inline-block', maxWidth: '100%', color: 'var(--muted)', fontSize: 13, overflowWrap: 'anywhere',
+}
 
 const CHOICE: CSSProperties = { display: 'flex', flexWrap: 'wrap', columnGap: 16, rowGap: 4, margin: '0 0 12px' }
 
@@ -210,7 +216,7 @@ function CredentialRow({ credential, position, count, edits, advanced, manager, 
     <li style={ROW}>
       <div style={ROW_HEADER}>
         <span style={{ minWidth: 0 }}>
-          <span style={{ fontWeight: 600 }}>{`${position}. ${kind}`}</span>
+          <span style={{ fontWeight: 600, marginRight: 8 }}>{`${position}. ${kind}`}</span>
           {where !== null && <span style={WHERE}>{where}</span>}
         </span>
         <div style={{ display: 'flex', gap: 6 }}>
