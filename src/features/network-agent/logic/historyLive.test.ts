@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { SAMPLE_CREDENTIALS } from '../data/sampleData'
+import { SAMPLE_CREDENTIALS, SAMPLE_SECRET } from '../data/sampleData'
 import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
 import { newClusterDraft, removeCluster, renameCluster, saveCluster } from './clusterEdits'
 import { startRoles } from './containers'
@@ -14,10 +14,11 @@ import {
 } from './monitor'
 import { setDefault, setOfflineAfter } from './polling'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
+import { setSecretManagerKind, setSecretVaultName } from './secretManagers'
 import { setSetupMode } from './setup'
 import {
-  ALL_DEVICES, SAMPLE_RULE_VERSIONS, fullJourney, liveOver, readyToStart, recorded, settleRecorded,
-  withPingOnly,
+  ALL_DEVICES, SAMPLE_RULE_VERSIONS, fullJourney, live as liveFleet, liveOver, readyToStart, recorded,
+  secretLive, settleRecorded, withPingOnly,
 } from './testStates'
 import type { Change } from './testStates'
 
@@ -924,4 +925,36 @@ test('a save that only removes a cluster has the first sentence alone, and adds 
   const renamed = recorded(live, renameTo('west-stores', 'Pacific stores'))
   expect(liveMonitorAction(renamed)).toBe('none')
   expect(liveSaveLine(renamed)).toBeNull()
+})
+
+// An SNMPv3 credential kept in a secret manager is told in no words of its own: the credentials'
+// fingerprint covers where each credential is kept and, while one is kept, the manager (vault and
+// project included), so moving one in or out, or changing the manager, is "Changed the SNMP
+// credentials" when step 2 is saved, whatever the secret's name. The live fleet is a simple setup, whose
+// fill keeps cred-2 in New Relic, so the test makes it advanced first (a simple setup can't keep one).
+const CHANGED = 'Changed the SNMP credentials'
+const keepCred2: Change = (s) =>
+  replaceCredential(s, { id: 'cred-2', version: 'v3', secretName: SAMPLE_SECRET.name })
+const toAzure: Change = (s) => setSecretVaultName(setSecretManagerKind(s, 'azure'), 'acme-netops')
+
+test('cred-2 kept in the secret manager, and a change of manager, are "Changed the SNMP credentials"', () => {
+  const advanced = { ...liveFleet(), mode: 'advanced' as const }
+  const kept = recorded(advanced, save(keepCred2))
+  expect(liveSaveLine(keepCred2(advanced))).toBe('Applies at once, with no restarts. Changes the SNMP credentials.')
+  expect(after(kept, advanced)).toEqual([CHANGED])
+  expect(newest(kept)).toMatchObject({ what: CHANGED, when: 'today' })
+
+  // Another cloud is another set of settings on every machine, so it is a version as well, and the same
+  // change in a setup that kept the secret from the start is the one version.
+  const azure = recorded(kept, save(toAzure))
+  expect(after(azure, kept)).toEqual([CHANGED])
+  const fromStart = secretLive()
+  expect(after(recorded(fromStart, save(toAzure)), fromStart)).toEqual([CHANGED])
+})
+
+test('cred-2 moved out of the secret manager is a version too, and a save that changes nothing is none', () => {
+  const fromStart = secretLive()
+  const typed: Change = (s) => replaceCredential(s, SAMPLE_CREDENTIALS[1])
+  expect(after(recorded(fromStart, save(typed)), fromStart)).toEqual([CHANGED])
+  expect(after(recorded(fromStart, save()), fromStart)).toEqual([])
 })

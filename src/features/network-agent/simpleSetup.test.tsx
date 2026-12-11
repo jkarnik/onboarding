@@ -4,14 +4,23 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../components/notes/notesStore'
 import { updateState } from './data/networkAgentStore'
+import { SAMPLE_CREDENTIALS, SAMPLE_SECRET } from './data/sampleData'
 import { startRoles } from './logic/containers'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { draftedProfilePath } from './logic/draftedProfile'
 import { mergeDraftPr } from './logic/drafts'
+import { failMachine } from './logic/failover'
 import { addEveryMachine } from './logic/joining'
 import { saveCustomizedProfile } from './logic/profileEditor'
-import { SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, setupPath } from './logic/setup'
-import { COMPANY_REGISTRY, customizedOf, dcJoined, sampleReady, settle } from './logic/testStates'
+import { startReplacement } from './logic/recovery'
+import {
+  OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, setupPath,
+} from './logic/setup'
+import { advance } from './logic/simulation'
+import {
+  COMPANY_REGISTRY, customizedOf, dcJoined, nameOf, sampleReady, settle,
+} from './logic/testStates'
+import { FleetOverview } from './overview/FleetOverview'
 import { SetupSummaryPage } from './overview/SetupSummaryPage'
 import { DraftedProfilePage } from './review/DraftedProfilePage'
 import { ProfilesPage } from './review/ProfilesPage'
@@ -46,6 +55,7 @@ function open(state: NetworkAgentState, path: string) {
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
         <Route path={SETUP_SUMMARY_PATH} element={<SetupSummaryPage />} />
+        <Route path={OVERVIEW_PATH} element={<FleetOverview />} />
         <Route path={PROFILES} element={<ProfilesPage />} />
         <Route path="/network-agent/profiles/:profileId/draft" element={<DraftedProfilePage />} />
       </Routes>
@@ -91,11 +101,17 @@ const DATA_CENTER_OWN: Partial<Cluster> = {
   excludeText: '10.10.19.0/27',
 }
 
-// An advanced setup: Data center beside the company's registry, with Data center's machines joined. The
-// mode and the registry come after the fill and discovery, so nothing the fills of other phases add
-// comes in under them.
+// The sample's credentials with the SNMPv3 user, cred-2, kept in the secret manager, which is how the fill
+// of an advanced setup has them. The sample is filled as a simple setup here, whose fill types the user in,
+// so the advanced setup says it in step 2 before its discovery, where a secret has to be to be in force.
+const SECRET_CREDENTIALS = SAMPLE_CREDENTIALS.map((c) =>
+  c.id === 'cred-2' ? { id: 'cred-2', version: 'v3' as const, secretName: SAMPLE_SECRET.name } : c)
+
+// An advanced setup: Data center beside the company's registry and cred-2 in AWS Secrets Manager, with
+// Data center's machines joined. The mode and the registry come after the fill and discovery, so nothing
+// the fills of other phases add comes in under them.
 function advancedSetup(): NetworkAgentState {
-  const set = customized(dcJoined({}, DATA_CENTER_OWN))
+  const set = customized(dcJoined({ credentials: SECRET_CREDENTIALS }, DATA_CENTER_OWN))
   return {
     ...set, mode: 'advanced', install: { ...set.install, registry: { ...COMPANY_REGISTRY } },
   }
@@ -135,6 +151,12 @@ const ADVANCED_WORDS: Array<[string, RegExp]> = [
   ["a cluster's line in the summary", /Cluster [^:\n]+:/],
   ['an Images line', /Images:/],
   ['Edit in profile builder', /Edit in profile builder/],
+  // Phase 16: a credential in a secret manager is advanced only, so a simple setup shows no choice of it,
+  // no line about it in the summary, no firewall rule for it and no placeholder in a command.
+  ['the secret manager choice', /In your secret manager/],
+  ["the summary's secret manager line", /Secret manager:/],
+  ['the secret manager rule', /secretsmanager\./],
+  ["a secret manager's placeholder in a command", /\$YOUR_/],
   ['a word about a cluster', /cluster/i],
 ]
 
@@ -248,6 +270,17 @@ test("a simple setup's summary shows no part of an advanced one", () => {
   expect(advancedIn(wordsOf(view.container))).toEqual([])
 })
 
+// The Overview shows a command only when a machine has stopped and its replacement is asked for, so that
+// is the Overview this reads. Its command is the first install's, which carries a secret manager's access
+// settings and rule when one is in use, and a simple setup has none.
+test("a simple setup's Overview, with a machine being replaced, shows no part of an advanced one", () => {
+  const up = live(simple())
+  const view = open(startReplacement(advance(failMachine(up, nameOf(2))), nameOf(2)), OVERVIEW_PATH)
+  expect(screen.getByText(/^Replacing nyc-netagent-02\./)).toBeInTheDocument()
+  expect(view.container.querySelector('pre')).toHaveTextContent('docker run')
+  expect(advancedIn(wordsOf(view.container))).toEqual([])
+})
+
 // ---- The advanced half
 
 test("an advanced setup's step 1 asks where machines get the agent's images", () => {
@@ -334,6 +367,7 @@ test("an advanced setup's summary has the Images line and Data center's line", (
   const view = open(live(advanced()), SETUP_SUMMARY_PATH)
   const words = wordsOf(view.container)
   expect(words).toContain(`Images: ${COMPANY_REGISTRY.address} (version 2.4.0)`)
+  expect(words).toContain('Secret manager: AWS Secrets Manager · snmp/acme-retail-v3')
   expect(words).toContain(
     'Cluster Data center: 10.10.0.0/20, 10.10.16.0/21 · its own credentials · Never scan: 10.10.8.61-10.10.8.110 · ' +
     'IP exclusions: 10.10.19.0/27 · Flow on its own machines: 4,000 records a second · ' +
@@ -354,4 +388,25 @@ test("a simple setup's drafted profile screen has View pull request and no Edit 
   expect(screen.getByRole('button', { name: 'View pull request' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Edit in profile builder' })).not.toBeInTheDocument()
   expect(screen.queryByText('Edit in profile builder')).not.toBeInTheDocument()
+})
+
+// Phase 16: cred-2 kept in AWS Secrets Manager (SECRET_CREDENTIALS) is shown in step 2, joins step 1's
+// command as the access settings to fill in on the machine and its rule to "Before you start", is in the
+// command of step 6 too, and has a line in the summary (the summary's test).
+test("an advanced setup's step 2 says where cred-2 is kept, in the manager and the secret's name", () => {
+  open(advanced(), setupPath('monitor'))
+  expect(screen.getByText('AWS Secrets Manager · snmp/acme-retail-v3')).toBeInTheDocument()
+  expect(screen.getAllByRole('radio', { name: 'In your secret manager' })[0]).toBeChecked()
+})
+
+test("an advanced setup's step 1 has the AWS settings in its command and the AWS rule in Before you start", () => {
+  const view = open(advanced(), setupPath('install'))
+  expect(view.container.querySelector('pre')).toHaveTextContent('-e AWS_REGION=$YOUR_AWS_REGION')
+  const before = screen.getByRole('heading', { name: 'Before you start' }).parentElement
+  expect(before).toHaveTextContent('secretsmanager.<your AWS region>.amazonaws.com (AWS Secrets Manager)')
+})
+
+test("an advanced setup's step 6 command has the AWS settings too", () => {
+  const view = open(advanced(), setupPath('go-live'))
+  expect(wordsOf(view.container)).toContain('-e AWS_REGION=$YOUR_AWS_REGION')
 })
