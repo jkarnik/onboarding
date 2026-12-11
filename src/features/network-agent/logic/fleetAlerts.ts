@@ -1,5 +1,5 @@
 import type { NetworkAgentState } from '../types'
-import { machineAddress } from './allowList'
+import { failoverNames, machineAddress } from './allowList'
 import { clusterPlans } from './clusterPlan'
 import { clustersInForce } from './clusters'
 import { credentialAlerts } from './credentialAlerts'
@@ -142,9 +142,13 @@ function waitingProblems(s: NetworkAgentState): Problem[] {
 
 // The address the failover machine polls from: the first failover machine that has connected, in the
 // order the machines joined, which is the one step 6 lists first for the devices to allow (allowList.ts),
-// or null when none has, and then nobody stands in for a machine that fails.
+// or null when none has, and then nobody stands in for a machine that fails. A machine standing in for
+// a failed one has left the failover list for that machine's place, which a takeover names, so both
+// the waiting and the standing-in machines are read (failoverNames, allowList.ts): it polls, and the
+// devices that refuse it are a live problem. A failed machine that waits in the list is offline, so it
+// is never the one read.
 function failoverAddress(s: NetworkAgentState): string | null {
-  const { failover } = s.fleet.roles
+  const failover = failoverNames(s)
   const machine = s.machines.find(({ name, status }) => status === 'connected' && failover.includes(name))
   return machine === undefined ? null : machineAddress(s, machine.name)
 }

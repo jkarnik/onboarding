@@ -10,10 +10,11 @@ import { problems, refuseFailoverSample } from './fleetAlerts'
 import { addEveryMachine, joinMachine } from './joining'
 import { loadsInCluster, loadsOutsideClusters, monitoredLoads } from './load'
 import { setTargetsText } from './monitor'
+import { clusterMachines } from './places'
 import { setOfflineAfter } from './polling'
 import { advance } from './simulation'
 import {
-  discovered, live, named, nameOf, running, sampleReady, settle, startedFleet,
+  dcLive, discovered, live, named, nameOf, running, sampleReady, settle, startedFleet,
   startedWithoutFailover, upgrading, withClusters, withClustersLive, withDataCenter,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
@@ -557,4 +558,27 @@ test("the Demo's devices wait for monitoring to start and for a cluster that has
   // West's range holds no device of the sample, so the first cluster has none to take.
   const empty = settle(startRoles(withClusters((t) => setClusterTargets(t, 'west', '192.0.2.0/24'))))
   expect(refuseFailoverSample(empty)).toBe(empty)
+})
+
+// While the failover machine stands in for a failed machine, no machine that is up waits in the
+// failover list (a takeover names it, failMachine), and the machine standing in polls, so the devices
+// that refuse it are still a problem: the same one, in the same words, as while it waits (07, Task
+// 9-iii). Data center's setup, live, has the failover machine, -24; its first cluster machine and the
+// setup's first SNMP polling machine each fail. A failed setup machine waits offline in the failover
+// list and isn't polling, so it is not the address the problem names.
+test('the devices that refuse the failover machine stay a problem while it stands in for a failed machine', () => {
+  const waiting = refuseFailoverSample(dcLive())
+  const [before] = refusing(waiting)
+  expect(refusing(waiting)).toHaveLength(1)
+  expect(before).toMatchObject({ accessList: true })
+  expect(before.text).toMatch(/^12 devices in Data center don't accept SNMP from the failover machine \(10\.21\.0\.24\)\./)
+  const failedNames = [clusterMachines(waiting, 'data-center')[0], waiting.fleet.roles.snmp[0]]
+  for (const name of failedNames) {
+    const standing = refuseFailoverSample(failMachine(dcLive(), name))
+    const up = (machine: string) => standing.machines.find((m) => m.name === machine)?.status === 'connected'
+    expect(standing.recovery.takeovers.map(({ by }) => by), name).toEqual([nameOf(24)])
+    expect(standing.fleet.roles.failover.filter(up), name).toEqual([])
+    expect(refusing(standing), name).toEqual([before])
+    expect(problems(standing).filter(({ accessList }) => accessList), name).toEqual([before])
+  }
 })

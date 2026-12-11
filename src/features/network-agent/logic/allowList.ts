@@ -40,8 +40,9 @@ function joinedAddresses(s: NetworkAgentState, names: readonly string[]): string
 // The failover machines: those in the failover list, which holds the machines waiting offline for
 // their replacements as well, and those standing in now, which a takeover names (`by`) because a
 // failover machine that takes over leaves the list for the failed machine's place (takeOver,
-// failover.ts).
-function failoverNames(s: NetworkAgentState): string[] {
+// failover.ts). Exported for the Overview's access-list problem (fleetAlerts.ts), which reads the
+// failover machine whether it waits or stands in.
+export function failoverNames(s: NetworkAgentState): string[] {
   return [...s.fleet.roles.failover, ...s.recovery.takeovers.map(({ by }) => by)]
 }
 
