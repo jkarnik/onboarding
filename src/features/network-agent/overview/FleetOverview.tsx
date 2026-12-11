@@ -154,7 +154,7 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
 
 // The devices line, with the note about where online or offline comes from round it and the devices
 // line's own inside that, and under it the Traps line (TrapsLine, which has its own note while it
-// shows). The two notes are on one line and so at one corner: the second's pin stands under the first.
+// shows). The two notes are on one line and so at one corner: their pins are in one column there.
 function StatusLines() {
   return (
     <div style={STATUS_LINES}>
@@ -171,7 +171,7 @@ function StatusLines() {
 // The table of machines, with the failover note pinned to it. With no machine the table is one line
 // saying so, and the note has no table to pin to. A table with a line that names the clusters a machine
 // works for, under the machine's name, has the clusters' note pinned to it too, inside the failover
-// note's box and under its pin, unless a cluster has a capacity alert, which carries that note
+// note's box and in a column with its pin, unless a cluster has a capacity alert, which carries that note
 // (CapacityAlerts): a note is pinned once. A pin can't stand in a cell, so the table is where the lines are.
 // The table is mounted anew when that note moves to it or from it, which loses nothing but how far it
 // has scrolled.
@@ -286,7 +286,7 @@ function DiscoveryRow() {
 //
 // The notes are numbered down the page, each while its element shows: the picker's note first, while it
 // shows, then the devices line's two (where online or offline comes from, round the line, and the
-// devices line's own, inside it, with its pin under the first's), the Traps line's, the credential
+// devices line's own, inside it, with its pin in a column with the first's), the Traps line's, the credential
 // alerts' on the first of them, the access lists' on the problem of devices that refuse the failover
 // machine, the capacity and upgrade notes on their alerts (with the clusters' note on the clusters'
 // capacity alerts, after the capacity note), the machines' heading, the failover note on their table

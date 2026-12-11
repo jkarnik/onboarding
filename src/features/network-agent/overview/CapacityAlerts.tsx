@@ -41,8 +41,8 @@ import { namesKept } from './namesKept'
 // has its command, under its name, to pick from. The line about the order the setup's roles fill in
 // is about the setup's roles and doesn't count the clusters' rows. The clusters' note is pinned to the
 // clusters' rows together while there are any, inside the capacity note's box that holds every row; with
-// none of the setup's rows above them they start that box, so its pin stands under the capacity note's
-// (`stacked`) and not on it.
+// none of the setup's rows above them they start that box, so its pin joins the capacity note's, in a
+// column at the corner (`stacked`), and not on it.
 
 // The words of the two ways out. The button that adds a machine says its role to a screen reader, as
 // more than one role can be alerting and the buttons would otherwise all have the same name.

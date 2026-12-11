@@ -1266,15 +1266,20 @@ test('each pin is on its element: the devices line, the Traps line, the first cr
   updateState(() => withEvents())
   renderOverview({ notes: true })
 
-  // The engineering note's box holds the devices line's box, and the line's own pin is in that one only.
+  // The engineering note's box holds the devices line's box, and both pins, at the corner of the outer
+  // box and not in the line's own.
   const line = screen.getByText(/^9,870 devices · 9,838 online · 32 offline · online or offline comes from ping/)
-  expect(within(line.parentElement as HTMLElement).getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
-  // Both notes are on the one line, at one corner, so the second's pin stands under the first's.
-  expect(screen.getByRole('img', { name: 'Note 1' }).parentElement).toHaveStyle({ top: '-8px' })
-  expect(screen.getByRole('img', { name: 'Note 2' }).parentElement).toHaveStyle({ top: '16px' })
-  expect(within(line.parentElement as HTMLElement).queryByRole('img', { name: 'Note 1' })).toBeNull()
-  expect(within(line.parentElement?.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' }))
-    .toBeInTheDocument()
+  const outerBox = line.parentElement?.parentElement as HTMLElement
+  expect(within(outerBox).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(within(outerBox).getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
+  expect(within(line.parentElement as HTMLElement).queryByRole('img')).toBeNull()
+  // Both notes are on the one line, at one corner, so their pins are in one column, the first's above.
+  const column = screen.getByRole('img', { name: 'Note 1' }).parentElement as HTMLElement
+  expect(Array.from(column.children)).toEqual([
+    screen.getByRole('img', { name: 'Note 1' }), screen.getByRole('img', { name: 'Note 2' }),
+  ])
+  // The line's box holds the column of the two, with room under for it, so the Traps pin is clear.
+  expect(line.parentElement).toHaveStyle({ minHeight: '40px' })
   // The Traps line has its own.
   const traps = screen.getByText(/^Traps · 1,204 today, each tied to its device/)
   expect(within(traps.parentElement as HTMLElement).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
@@ -1297,13 +1302,16 @@ test("with no alert for a cluster, the Clusters note is on the Machines table an
   renderOverview({ notes: true })
 
   expect(clusterCapacityAlerts(withEvents())).toEqual([])
+  // The failover note's box holds the Clusters note's box round the table, and both pins, in one column
+  // at the failover note's corner and not in the Clusters note's own box.
   const failover = machinesRegion().parentElement?.parentElement?.parentElement as HTMLElement
   const own = machinesRegion().parentElement?.parentElement as HTMLElement
-  expect(within(failover).getByRole('img', { name: `Note ${titles().indexOf('Failover and replacement') + 1}` }))
-    .toBeInTheDocument()
-  expect(within(own).getByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })).toBeInTheDocument()
-  expect(within(own).queryByRole('img', { name: `Note ${titles().indexOf('Failover and replacement') + 1}` }))
-    .toBeNull()
+  const failoverPin = screen.getByRole('img', { name: `Note ${titles().indexOf('Failover and replacement') + 1}` })
+  const clustersPin = screen.getByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })
+  expect(failover).toContainElement(failoverPin)
+  expect(failover).toContainElement(clustersPin)
+  expect(own).not.toContainElement(clustersPin)
+  expect(clustersPin.parentElement).toBe(failoverPin.parentElement)
   // The card says the failover machine takes a cluster's flow, syslog or trap address, with an alert.
   expect(screen.getByLabelText(`Note ${titles().indexOf('Clusters') + 1}: Clusters`)).toHaveTextContent(
     "A failed cluster machine's work goes to the failover machine with an alert, its flow, syslog or trap " +
@@ -1322,17 +1330,18 @@ test("a cluster's capacity alerts carry the Clusters note, once, and the table d
   expect(titles().filter((title) => title === 'Clusters')).toHaveLength(1)
   const alert = screen.getByText("Data center's flow is at 100% of what its 2 machines take").parentElement
     ?.parentElement?.parentElement as HTMLElement
-  const pin = within(alert).getByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })
-  // The capacity note's box holds the rows, and the Clusters note's box is inside it.
+  const pin = screen.getByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })
+  // The capacity note's box holds the rows, and the Clusters note's box is inside it. The pin is in
+  // the capacity note's, at its corner.
+  expect(alert).not.toContainElement(pin)
   expect(within(alert.parentElement as HTMLElement)
     .getByRole('img', { name: `Note ${titles().indexOf('Capacity alerts') + 1}` })).toBeInTheDocument()
   expect(titles().indexOf('Capacity alerts')).toBeLessThan(titles().indexOf('Clusters'))
   const table = machinesRegion().parentElement?.parentElement as HTMLElement
   expect(within(table).queryByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })).toBeNull()
-  // The rows start the capacity note's box, so the two pins are at one corner and the second is under it.
+  // The rows start the capacity note's box, so the two pins are at one corner, in one column.
   const capacity = screen.getByRole('img', { name: `Note ${titles().indexOf('Capacity alerts') + 1}` })
-  expect(capacity.parentElement).toHaveStyle({ top: '-8px' })
-  expect(pin.parentElement).toHaveStyle({ top: '16px' })
+  expect(pin.parentElement).toBe(capacity.parentElement)
 })
 
 // With rows of the setup's own above the clusters', the clusters' rows have a corner of their own.
@@ -1344,6 +1353,8 @@ test("the clusters' pin stands on its own corner when the setup has capacity ale
   expect(clusterCapacityAlerts(getState()).length).toBeGreaterThan(0)
   expect(titles().filter((title) => title === 'Clusters')).toHaveLength(1)
   const pin = screen.getByRole('img', { name: `Note ${titles().indexOf('Clusters') + 1}` })
+  const capacity = screen.getByRole('img', { name: `Note ${titles().indexOf('Capacity alerts') + 1}` })
+  expect(pin.parentElement).not.toBe(capacity.parentElement)
   expect(pin.parentElement).toHaveStyle({ top: '-8px' })
 })
 
