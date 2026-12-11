@@ -3,21 +3,25 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../components/notes/notesStore'
-import { updateState } from './data/networkAgentStore'
+import { getState, updateState } from './data/networkAgentStore'
 import { startRoles } from './logic/containers'
 import { changeDeviceCredentials } from './logic/credentialAlerts'
 import { stopSnmpOnDevices, takeDevicesOffline } from './logic/deviceStatus'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { draftedProfilePath } from './logic/draftedProfile'
 import { mergeDraftPr } from './logic/drafts'
+import { moveToPingOnly } from './logic/exclusions'
 import { refuseFailoverSample } from './logic/fleetAlerts'
 import { addEveryMachine } from './logic/joining'
+import { removeCredential } from './logic/monitor'
 import { saveCustomizedProfile } from './logic/profileEditor'
 import {
   FLOW_PATH, OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, setupPath,
 } from './logic/setup'
 import type { Change } from './logic/testStates'
-import { COMPANY_REGISTRY, customizedOf, dcJoined, sampleReady, settle } from './logic/testStates'
+import {
+  COMPANY_REGISTRY, customizedOf, dcJoined, sampleReady, settle, withPingOnly,
+} from './logic/testStates'
 import { sendTraps } from './logic/traps'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { OverviewPage } from './overview/OverviewPage'
@@ -436,12 +440,25 @@ function expectNoAdvancedPart(container: HTMLElement) {
 }
 
 // The Overview is the fleet's page once monitoring has started: the heading and the machines are what
-// say the page that opened is the one asked for, and each event so far shows in an alert.
+// say the page that opened is the one asked for.
+function expectOverviewPage() {
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Machines' })).toBeInTheDocument()
+}
+
+// The Flow page has the senders of flow, each a card named for its device, and the setup's own addresses.
+function expectFlowPage() {
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
+  expect(screen.getByText(/arrives at 8 flow machines: 10\.20\.0\.31 to 10\.20\.0\.38 UDP 9995/))
+    .toBeInTheDocument()
+  expect(screen.getByRole('group', { name: 'NY-NYC-HQ01-RTR1' })).toBeInTheDocument()
+}
+
+// Each event so far shows in an alert on the Overview.
 test.each(LIVE_STEPS)(
   "a live simple setup's Overview shows no part of an advanced one: %s", (_name, count) => {
     const view = open(afterEvents(count), OVERVIEW_PATH)
-    expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: 'Machines' })).toBeInTheDocument()
+    expectOverviewPage()
     for (const { shows } of EVENTS.slice(0, count)) {
       expect(screen.getAllByText(shows)[0]).toBeInTheDocument()
     }
@@ -449,15 +466,11 @@ test.each(LIVE_STEPS)(
   },
 )
 
-// The Flow page has the senders of flow, each a card named for its device, and the setup's own addresses.
-// The events change what the Overview says about devices, and the page is read after each of them too.
+// The events change what the Overview says about devices, and the Flow page is read after each of them too.
 test.each(LIVE_STEPS)(
   "a live simple setup's Flow page shows no part of an advanced one: %s", (_name, count) => {
     const view = open(afterEvents(count), FLOW_PATH)
-    expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
-    expect(screen.getByText(/arrives at 8 flow machines: 10\.20\.0\.31 to 10\.20\.0\.38 UDP 9995/))
-      .toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'NY-NYC-HQ01-RTR1' })).toBeInTheDocument()
+    expectFlowPage()
     expectNoAdvancedPart(view.container)
   },
 )
@@ -502,3 +515,113 @@ test("an advanced setup's live Flow page shows Data center's flow addresses", ()
   expect(screen.getByText(/and Data center's 10\.30\.1\.31 to 10\.30\.1\.33 UDP 9995/)).toBeInTheDocument()
   expect(advancedIn(wordsOf(view.container))).toEqual(['a cluster address'])
 })
+
+// ---- The live setup after editing it, and the Overview's folded parts
+
+// The two edits of a live setup that 09 gives alerts of their own, each with the words it puts on the
+// Overview: cred-1 removed, so the devices only it answered have no answer left (one alert for them,
+// with "See them"), and the 58 PDUs moved to ping only, which their SNMP machines keep pinging until a
+// Ping only machine connects (a problem with the setup's own command for that machine). A removal acts
+// at once and the setup has no Ping only machine, so neither waits for Save.
+const EDITS: Array<{ label: string; apply: Change; shows: RegExp }> = [
+  {
+    label: 'Remove cred-1', apply: (s) => removeCredential(s, 'cred-1'),
+    shows: /no longer answers? to any of the setup's credentials/,
+  },
+  {
+    label: 'Move the 58 PDUs to ping only',
+    apply: (s) => moveToPingOnly(s, withPingOnly(s, 58).review.pingOnly),
+    shows: /58 devices moved to ping only are pinged by their SNMP machines until a Ping only machine connects/,
+  },
+]
+
+// `base` with the edits applied one on top of the other. An edit that changes nothing fails the test, as
+// with the events.
+function afterEdits(base: NetworkAgentState, edits: typeof EDITS): NetworkAgentState {
+  return edits.reduce((now, { label, apply }) => {
+    const next = apply(now)
+    if (next === now) throw new Error(`"${label}" changed nothing in the live simple setup`)
+    return next
+  }, base)
+}
+
+// With cred-1 gone, the device the Demo's credential change switched to cred-1 has no answer left, so
+// the removal's alert says it and the switch's own alert is no longer there.
+const SWITCHED = 'Change a credential on the devices'
+const STILL_SHOWN = EVENTS.filter(({ label }) => label !== SWITCHED)
+
+// The setup after each edit alone, and after both on top of all five events, with the words each shows.
+const EDITED: Array<[string, () => NetworkAgentState, RegExp[]]> = [
+  [EDITS[0].label, () => afterEdits(liveSimple(), [EDITS[0]]), [EDITS[0].shows]],
+  [EDITS[1].label, () => afterEdits(liveSimple(), [EDITS[1]]), [EDITS[1].shows]],
+  [
+    'every event and both edits', () => afterEdits(afterEvents(EVENTS.length), EDITS),
+    [...STILL_SHOWN, ...EDITS].map(({ shows }) => shows),
+  ],
+]
+
+test.each(EDITED)("an edited live simple setup's Overview shows no part of an advanced one: %s",
+  (_name, build, shows) => {
+    const view = open(build(), OVERVIEW_PATH)
+    expectOverviewPage()
+    for (const words of shows) expect(screen.getAllByText(words)[0]).toBeInTheDocument()
+    expectNoAdvancedPart(view.container)
+  },
+)
+
+test.each(EDITED)("an edited live simple setup's Flow page shows no part of an advanced one: %s",
+  (_name, build) => {
+    const view = open(build(), FLOW_PATH)
+    expectFlowPage()
+    expectNoAdvancedPart(view.container)
+  },
+)
+
+// The Overview folds parts away until a button opens them: a problem's devices ("See them"; "See it" for
+// one device), and the command of a capacity alert ("Add a machine"). Each is opened, all of them at
+// once, on the setup after every event and both edits, which has the most alerts.
+const EDITED_ALL = once(() => afterEdits(afterEvents(EVENTS.length), EDITS))
+const SEE_THEM = /^See (them|it)$/
+
+test("opening every See them on a live simple setup's Overview shows no part of an advanced one", async () => {
+  const user = userEvent.setup()
+  const view = open(EDITED_ALL(), OVERVIEW_PATH)
+  const buttons = within(view.container).getAllByRole('button', { name: SEE_THEM })
+  // The offline devices, the ones that stopped answering SNMP, the credential alerts, the devices that
+  // refuse the failover machine and the PDUs moved to ping only each have one.
+  expect(buttons.length).toBeGreaterThanOrEqual(5)
+  const listed = view.container.querySelectorAll('li').length
+
+  for (const button of buttons) await user.click(button)
+
+  expect(within(view.container).queryAllByRole('button', { name: SEE_THEM })).toHaveLength(0)
+  expect(within(view.container).getAllByRole('button', { name: /^Hide (them|it)$/ })).toHaveLength(buttons.length)
+  expect(view.container.querySelectorAll('li').length).toBeGreaterThan(listed)
+  expectNoAdvancedPart(view.container)
+})
+
+// The Demo's Raise flow volume is the only event that raises a capacity alert, and none of 07's five
+// reaches it, so it is pressed in the Demo's panel (which holds its own rule for when it is on) and the
+// Overview is opened on the state it leaves. The panel has an Add a machine of its own, so the Overview's
+// buttons are found within the page.
+test("opening Add a machine on a live simple setup's Overview after Raise flow volume shows no advanced part",
+  async () => {
+    const user = userEvent.setup()
+    updateState(() => EDITED_ALL())
+    const demo = render(<NetworkAgentDemoControls />)
+    await user.click(screen.getByRole('button', { name: 'Raise flow volume' }))
+    demo.unmount()
+    const view = open(getState(), OVERVIEW_PATH)
+    expect(screen.getByText('Flow is at 94% of what its 8 machines take')).toBeInTheDocument()
+    const buttons = within(view.container).getAllByRole('button', { name: /^Add a machine for / })
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toContain('Add a machine for flow')
+    const commands = view.container.querySelectorAll('pre').length
+
+    for (const button of buttons) await user.click(button)
+
+    for (const button of buttons) expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(view.container.querySelectorAll('pre').length).toBe(commands + buttons.length)
+    expect(within(view.container).getAllByText(/^Run this command on the new machine/)).toHaveLength(buttons.length)
+    expectNoAdvancedPart(view.container)
+  },
+)
