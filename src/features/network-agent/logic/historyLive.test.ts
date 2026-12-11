@@ -3,7 +3,9 @@ import { SAMPLE_CREDENTIALS } from '../data/sampleData'
 import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
 import { newClusterDraft, removeCluster, renameCluster, saveCluster } from './clusterEdits'
 import { startRoles } from './containers'
-import { applyLiveMonitor, skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
+import {
+  applyLiveMonitor, liveMonitorAction, skipDiscovery, snapshotOfStep2, startDiscovery,
+} from './discovery'
 import { liveSaveLine, setupHistory } from './history'
 import { setInstallProxy, setRegistryAddress, setRegistrySource } from './install'
 import {
@@ -870,4 +872,28 @@ test.each(SAVED_CHANGES)('the line for %s names the change', (_what, change) => 
   expect(line).not.toBeNull()
   expect(line).not.toBe('Applies at once, with no restarts.')
   expect(line).toMatch(/^Applies at once, with no restarts\. \S.*\.$/)
+})
+
+// A cluster's own Never scan counts as the setup's does (04 Task 1b): its lines are versions "in the
+// cluster", and the line under the button says it starts scanning what a line taken off brings back. A
+// range of the setup's inside a cluster's ranges is the cluster's, so a cluster's Never scan holds it back.
+test('a cluster\'s own Never scan taken off is a scan, in the line and the version', () => {
+  const stopped = recorded(startedWithClusters(addDataCenter), save(editCluster({ neverScanText: NEVER })))
+  const off = editCluster({ neverScanText: '' })
+
+  expect(liveMonitorAction(off(stopped))).toBe('discover')
+  expect(lineAfter(stopped, off)).toBe(
+    `Applies at once, with no restarts. Starts scanning ${NEVER} in the cluster Data center.`,
+  )
+  expect(after(recorded(stopped, save(off)), stopped)).toEqual([inDataCenter(`Started scanning ${NEVER}`)])
+})
+
+test('a range of the setup inside a cluster\'s ranges adds nothing to scan, whatever its Never scan holds', () => {
+  const live = startedWithClusters(addWest)
+  const held = recorded(live, save(edited({ neverScanText: '10.20.5.0/24' })))
+
+  expect(lineAfter(held, addRange('10.20.5.0/24'))).toBe(
+    "Applies at once, with no restarts. Adds 10.20.5.0/24 to what's monitored.",
+  )
+  expect(lineAfter(held, addRange('10.99.0.0/16'))).toBe('Applies at once, with no restarts. Scans 10.99.0.0/16.')
 })
