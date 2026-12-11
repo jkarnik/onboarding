@@ -147,6 +147,8 @@ test('picking Simple while a cluster is in the setup leaves Advanced picked and 
     .toBe(true)
   // It is an alert, so that a screen reader's user hears it as it appears.
   expect(screen.getByRole('alert')).toBe(refusal)
+  // Small text takes the red made for it: --red is below the contrast text needs (theme.css).
+  expect(refusal.style.color).toBe('var(--red-text)')
 })
 
 test('the reason follows the setup, and goes once Simple is allowed or Advanced is picked', async () => {
