@@ -149,8 +149,9 @@ test('the simple fill takes no cluster seq', () => {
     between them), 640 in no cluster. The plan: SNMP polling 14 machines (1 for the 640 in no
     cluster, 3 for Data center, 8 for Stores, 1 each for Stores north and Stores south); flow
     8,000 records a second on 5 machines for the setup and 4,000 on 3 for Data center; syslog
-    2,200 on 2 and 800 on 1 for Data center; 1 failover: 26 machines, and 25 once one machine has
-    joined for Stores north and Stores south together (06 counts a shared machine once). As its
+    2,200 on 2 and 800 on 1 for Data center; 1 failover: 26 machines, and still 26 once one machine has
+    joined for Stores north and Stores south together (06's ruling P12, after spec §4's "the plan
+    counts one machine for each cluster": their row reads "1, shared"). As its
     machines connect: the setup's flow on `10.20.0.31`–`.35`, syslog `10.20.0.41`–`.42`, traps
     `10.20.0.23`; Data center's flow on `10.30.1.31`–`.33`, syslog `10.30.1.41`, traps
     `10.30.1.23 UDP 162` once its first SNMP polling machine connects. Each cluster's machines at
