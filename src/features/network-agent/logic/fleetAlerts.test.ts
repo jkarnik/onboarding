@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from 'vitest'
+import { SAMPLE_SECRET } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import {
   addCluster, removeCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate,
@@ -14,10 +15,11 @@ import { problems, refuseFailoverSample } from './fleetAlerts'
 import { buildInventory } from './inventory'
 import { addEveryMachine, joinMachine } from './joining'
 import { loadsInCluster, loadsOutsideClusters, monitoredLoads } from './load'
-import { setFlow, setTargetsText, setTraps } from './monitor'
+import { replaceCredential, setFlow, setTargetsText, setTraps } from './monitor'
 import { clusterMachines, placeClusters } from './places'
 import { setOfflineAfter } from './polling'
 import { roleOf } from './roles'
+import { cutSecretAccess } from './secretAccess'
 import { advance } from './simulation'
 import { roleLoads } from './sizing'
 import {
@@ -986,4 +988,36 @@ test('devices put back to SNMP leave the count, and the last one leaves no probl
 test('nothing is said of them before monitoring has started', () => {
   const { moved } = movedAfterGoLive(58)
   expect(problems(notStarted(moved))).toEqual([])
+})
+
+// The order of the agent and machine issues (the merge of 16 into 09 and 10's lane; the spec sets none, so the
+// merged order stands): the machines upgrading, the clusters waiting for their machine, the flow or syslog the
+// setup's machines carry, the devices pinged meanwhile, the machines with no work, the machines whose clusters
+// were removed, and last the machines that can't read a secret. One state has them all: advanced, with cred-2
+// in the secret manager, West waiting for a machine, North with a spare one, Data center's flow carried, South
+// removed with its machine, 58 PDUs moved to ping only, -01 upgrading, and -01 cut off from the secret.
+const AGENT_KINDS: Array<[string, RegExp]> = [
+  ['upgrade', /is upgrading; its/], ['waiting', /is waiting for its machine$/],
+  ['carried', /flow is waiting for its machines/], ['pinged', /moved to ping only/],
+  ['no work', /has no work now/], ['removed', /which no longer exists/], ['secret', /can't read /],
+]
+const kindOfAgent = (text: string): string => AGENT_KINDS.find(([, pattern]) => pattern.test(text))?.[0] ?? text
+
+function everyAgentProblem(): NetworkAgentState {
+  const keepSecret = (s: NetworkAgentState) =>
+    replaceCredential({ ...s, mode: 'advanced' }, { id: 'cred-2', version: 'v3', secretName: SAMPLE_SECRET.name })
+  let s = withClustersLive(keepSecret)
+  s = joinMachine(joinMachine(s, { clusters: ['north'] }), { clusters: ['north'] })
+  s = applyLiveMonitor(setClusterTargets(addCluster(s, 'South'), 'south', '10.64.8.0/22'))
+  s = removeCluster(joinMachine(s, { clusters: ['south'] }), 'south')
+  s = addDcLive(s, '4000')
+  s = moveToPingOnly(s, withPingOnly(s, 58).review.pingOnly)
+  return cutSecretAccess(upgrading(settle(s), nameOf(1)))
+}
+
+test('the agent and machine issues come in the merged order, the secret problem last', () => {
+  const s = everyAgentProblem()
+  expect(s.fleet.secretUnreadable).toEqual([nameOf(1)])
+  const agents = problems(s).filter(({ kind }) => kind === 'agent').map(({ text }) => text)
+  expect(agents.map(kindOfAgent)).toEqual(AGENT_KINDS.map(([kind]) => kind))
 })
