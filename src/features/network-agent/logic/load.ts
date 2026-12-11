@@ -23,6 +23,21 @@ export const COLLECTOR_CAPACITY = 1030
 // How full a collector is filled: "Collectors are filled to about 85% of capacity."
 export const FILL = 0.85
 
+// The use, as a whole percent, from which a role or a group of clusters alerts (roleCapacity.ts). The
+// alert goes by the figure it says, so a use that reads 90% alerts and one that reads 89% does not.
+export const ALERT_AT = 90
+
+// A load as a whole percent of what is taken.
+export const usePercent = (load: number, takes: number): number => Math.round((100 * load) / takes)
+
+// The use of the SNMP polling machines of a group of clusters, as a whole percent: their load over
+// what `machines` of them take at one core each, which is all they have and not the 85% the plan
+// fills them to. The group's capacity alert (roleCapacity.ts) and the rule that gives a cluster's own
+// machine its slot ahead of a machine it shares (tooSmallToShare, clusterPlan.ts) both read it here,
+// so the two cannot disagree.
+export const groupUse = (load: number, machines: number): number =>
+  usePercent(load, machines * COLLECTOR_CAPACITY)
+
 // The most load the plan gives one collector: 85% of its capacity, to a whole unit. That is 875.
 export const COLLECTOR_LIMIT = Math.floor(COLLECTOR_CAPACITY * FILL)
 

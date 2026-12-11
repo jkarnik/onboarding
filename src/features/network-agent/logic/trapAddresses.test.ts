@@ -1,13 +1,14 @@
 import { beforeEach, expect, test } from 'vitest'
 import { startRoles } from './containers'
-import { failMachine } from './failover'
+import { failMachine, failureBanners, putInOtherNetwork } from './failover'
 import { joinMachine } from './joining'
 import { setTargetsText, setTraps } from './monitor'
 import { clusterMachines, placesOf } from './places'
 import { setDefault } from './polling'
+import { joinReplacement, startReplacement } from './recovery'
 import { addressIp } from './routing'
 import {
-  changeCluster, dcJoined, settle, withClustersLive, withDataCenter,
+  changeCluster, dcJoined, dcLive, lastMachine, settle, withClustersLive, withDataCenter,
 } from './testStates'
 import { clusterTrapAddress, trapAddress, trapAddressesHeld } from './trapAddresses'
 
@@ -104,4 +105,28 @@ test("a failover machine that takes a holder's place takes its trap address", ()
   expect(trapAddress(after)).toMatchObject({ holder: takeover.by, live: true })
   expect(trapAddressesHeld(after, takeover.by).map(({ ip }) => ip)).toEqual(['10.20.0.23'])
   expect(trapAddressesHeld(after, failed)).toEqual([])
+})
+
+// With a cluster in another network than the failover machine's (putInOtherNetwork, failover.ts), the
+// failover machine that stands in at the cluster's first SNMP polling place polls for it, but can't
+// take its trap address: the machine that failed there keeps it, not live, until the place is handed
+// back, to its replacement or to another machine set up for the cluster.
+test('its trap address stays with the failed machine while the failover machine polls for it', () => {
+  const s = putInOtherNetwork(dcLive(), 'data-center'), first = clusterMachines(s, 'data-center')[0]
+  const failed = failMachine(s, first)
+  expect(clusterTrapAddress(failed, 'data-center')).toMatchObject({ ip: '10.30.1.23', holder: first, live: false })
+  expect(failureBanners(failed)[0]).toContain("but can't take over its trap address 10.30.1.23, which is in another network. Traps sent to 10.30.1.23 aren't received until")
+})
+
+test('the trap address is live again once the place is handed back', () => {
+  const s = putInOtherNetwork(dcLive(), 'data-center'), [first] = clusterMachines(s, 'data-center')
+  const failed = failMachine(s, first)
+  const [{ by }] = failed.recovery.takeovers
+  expect(trapAddressesHeld(failed, by)).toEqual([])
+  expect(trapAddressesHeld(failed, first).map(({ ip }) => ip)).toEqual(['10.30.1.23'])
+
+  const back = joinReplacement(startReplacement(failed, first))
+  expect(clusterTrapAddress(back, 'data-center')).toMatchObject({ holder: first, live: true })
+  const other = joinMachine(failed, { clusters: ['data-center'] })
+  expect(clusterTrapAddress(other, 'data-center')).toMatchObject({ holder: lastMachine(other).name, live: true })
 })

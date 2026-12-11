@@ -7,9 +7,11 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { ClusterDiagrams } from '../golive/ClusterDiagrams'
 import { RoutingDiagram } from '../golive/RoutingDiagram'
+import { clustersInForce } from '../logic/clusters'
 import { fleetMachineRows } from '../logic/machineRows'
-import { roleCapacityAlerts } from '../logic/roleCapacity'
+import { clusterCapacityAlerts, roleCapacityAlerts } from '../logic/roleCapacity'
 import { routing } from '../logic/routing'
 import {
   canRunDiscoveryNow, discoveryLine, discoveryRunFraction, runDiscoveryNow,
@@ -20,8 +22,11 @@ import { agentIntegration } from '../logic/summary'
 import { upgradeBanner } from '../logic/upgrade'
 import { LIVE_NOTES } from '../notes/liveNotes'
 import { SetupPicker } from '../SetupPicker'
+import type { NetworkAgentState } from '../types'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { CapacityAlerts } from './CapacityAlerts'
+import { CredentialAlerts } from './CredentialAlerts'
+import { DevicesLine } from './DevicesLine'
 import { FleetMachinesTable } from './FleetMachinesTable'
 import { ImagePullAlert } from './ImagePullAlert'
 import { ProblemList } from './ProblemList'
@@ -29,10 +34,12 @@ import { RecoveryPanel } from './RecoveryPanel'
 import { SavedSetup } from './SavedSetup'
 import { ScheduledAlert } from './ScheduledAlert'
 import { SharedDevices } from './SharedDevices'
+import { TrapsLine } from './TrapsLine'
 import { UpgradeBanner } from './UpgradeBanner'
 
-// The line under the heading, in the grey of the intro on the other pages.
-const SUMMARY: CSSProperties = { margin: '0 0 20px', color: 'var(--muted)' }
+// The line under the heading, in the grey of the intro on the other pages. The devices line follows it
+// closely, and has the gap under it.
+const SUMMARY: CSSProperties = { margin: '0 0 8px', color: 'var(--muted)' }
 
 // A section's heading stands well clear of what is above it and close to what it names, as on the
 // other pages that have sections.
@@ -104,25 +111,27 @@ function Section({ title, headingRef, note, children }: {
 }
 
 // The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
-// the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
+// the one that replaces it (RecoveryPanel), the devices whose credential stopped working
+// (CredentialAlerts), the problems, the capacity alerts, the upgrade banner, the
 // machine that can't get an image (ImagePullAlert) and the scheduled-discovery alert. A kind with
 // nothing to say adds no row, so a fleet with nothing to warn about shows no alerts at all. The
 // upgrade banner hands the focus to `focusGoesTo` when it goes with the focus on it, and the image
 // alert does when "Try again" takes the focus off the page with it.
 //
-// The capacity alerts and the upgrade banner each have a note, pinned to them while they show, so a
-// fleet with neither has no pin for them. The upgrade banner is mounted anew when its note comes or
-// goes, with the offer. That loses nothing: the count of machines that can be upgraded, which it
-// keeps to move the focus when a press takes one away, starts from the count it finds, and a focus
-// on its text when it goes is moved by the row's cleanup (BannerRow).
+// The capacity alerts, the setup's and the clusters' together, and the upgrade banner each have a note,
+// pinned to them while they show, so a fleet with neither has no pin for them. The upgrade banner is
+// mounted anew when its note comes or goes, with the offer. That loses nothing: the count of machines
+// that can be upgraded, which it keeps to move the focus when a press takes one away, starts from the
+// count it finds, and a focus on its text when it goes is moved by the row's cleanup (BannerRow).
 function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
   const state = useNetworkAgent()
   const banner = <UpgradeBanner focusGoesTo={focusGoesTo} />
   return (
     <div>
       <RecoveryPanel />
+      <CredentialAlerts />
       <ProblemList />
-      {roleCapacityAlerts(state).length > 0 && (
+      {roleCapacityAlerts(state).length + clusterCapacityAlerts(state).length > 0 && (
         <Noted note={LIVE_NOTES.overviewCapacity}>
           <CapacityAlerts />
         </Noted>
@@ -144,18 +153,30 @@ function Machines() {
   return <Noted note={LIVE_NOTES.overviewFailover}>{table}</Noted>
 }
 
+// Whether the setup, or with an id a cluster, has a diagram of flow or of syslog to draw: it has machines
+// planned for the kind, which is what a kind that is on has (routing, routing.ts).
+const hasDiagram = (s: NetworkAgentState, clusterId: string | null): boolean =>
+  (['flow', 'syslog'] as const).some((kind) => routing(s, kind, clusterId) !== null)
+
 // The diagrams of flow and of syslog, as step 6 draws them, with each machine at its own address, its
-// share as it is now, and the addresses listed with Copy. The section is left out when neither kind is
-// on, as step 6's row of diagrams is, because it would have nothing to show under its heading.
+// share as it is now, and the addresses listed with Copy: the setup's two, then those of each cluster
+// that keeps flow or syslog on machines of its own, at its own addresses (ClusterDiagrams). The section is
+// left out when neither the setup nor a cluster has either kind, as step 6's row of diagrams is, because
+// it would have nothing to show under its heading. A cluster that keeps all of a kind leaves the setup no
+// machine for it, so the setup's own diagram is left out then and the cluster's stands alone.
 function FlowAndSyslog() {
   const state = useNetworkAgent()
-  if (routing(state, 'flow') === null && routing(state, 'syslog') === null) return null
+  const setupHas = hasDiagram(state, null)
+  if (!setupHas && !clustersInForce(state).some(({ id }) => hasDiagram(state, id))) return null
   return (
     <Section title="Flow and syslog">
-      <div style={DIAGRAMS}>
-        <RoutingDiagram kind="flow" />
-        <RoutingDiagram kind="syslog" />
-      </div>
+      {setupHas && (
+        <div style={DIAGRAMS}>
+          <RoutingDiagram kind="flow" />
+          <RoutingDiagram kind="syslog" />
+        </div>
+      )}
+      <ClusterDiagrams />
     </Section>
   )
 }
@@ -220,7 +241,8 @@ function DiscoveryRow() {
 // account has several setups, and the page shows the picked one), Edit setup (the link to the setup
 // summary, which the Integrations row's Edit opens too) and the Notes switch beside it, and under it
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
-// there is nothing to say), the alerts, then the sections: the machines, in one table by role; flow
+// there is nothing to say), the devices line (how many devices are online and offline), the alerts,
+// then the sections: the machines, in one table by role; flow
 // and syslog, the two diagrams from step 6; the devices more than one agent monitors (while the setup
 // has any: a line that says how many, and the list behind a button); the discovery (it runs every 24
 // hours on its own, so there is no schedule to choose: the line that says when it last ran, and Run
@@ -243,6 +265,8 @@ export function FleetOverview() {
         </div>
       </div>
       {summary !== '' && <p style={SUMMARY}>{summary}</p>}
+      <DevicesLine />
+      <TrapsLine />
       <Alerts focusGoesTo={machinesHeading} />
       <Section title="Machines" headingRef={machinesHeading} note={LIVE_NOTES.overviewMachines}>
         <Machines />

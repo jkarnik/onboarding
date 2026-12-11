@@ -25,10 +25,12 @@ export interface AgentIntegration {
   deleteMessage: string
 }
 
-// Whether the running fleet has a problem to look at: a failed machine's work waits, because no
-// failover machine is free to take it (workWaits, failover.ts); or the replacement for a failed
-// machine has been asked for and has not joined yet. Nothing needs attention while no machine has
-// failed, and a failure that the failover machine took over is no problem: data goes on.
+// Whether the running fleet has a problem to look at: something of a failed machine waits for it
+// (workWaits, failover.ts), which is its work, when no failover machine is free to take it or none can,
+// or a cluster's trap address the failover machine standing in can't take, so traps sent there aren't
+// received; or the replacement for a failed machine has been asked for and has not joined yet. Nothing
+// needs attention while no machine has failed, and a failure that the failover machine took over in
+// full is no problem: data goes on.
 export function needsAttention(s: NetworkAgentState): boolean {
   return s.recovery.replacing !== null || workWaits(s)
 }

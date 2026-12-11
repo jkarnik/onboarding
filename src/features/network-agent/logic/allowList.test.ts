@@ -153,20 +153,21 @@ test('a failover machine named for a cluster is in every entry, and entries keep
   expect(entry(named, 'Devices in no cluster')).toEqual(['10.21.0.1'])
 })
 
-// A machine that fails stays on the lists: it comes back, or its replacement takes its name and so its
-// address, and the failover machine that stands in leaves the failover list for the failed machine's
-// place (takeOver, failover.ts), so the lists name it from the takeovers as well. The failed machine
-// then waits in the failover list, so it is named in every entry as a failover machine is.
-test("the failover machine standing in, and the machine it stands in for, stay on every list", () => {
+// A machine that fails stays on the lists it was on: it comes back, or its replacement takes its name
+// and so its address, and the failover machine that stands in leaves the failover list for the failed
+// machine's place (takeOver, failover.ts), so the lists name it from the takeovers as well. A failed
+// machine of a cluster waits in no role while the failover machine stands in, so it stays on its own
+// cluster's list and is never a failover machine: it is not on the lists of other clusters.
+test("the failover machine standing in, and the machine it stands in for, stay on their lists", () => {
   const s = failMachine(withFailover(), nameOf(2))
-  // -03 took over -02's work, and -02 waits offline in the failover list.
+  // -03 took over -02's work, and -02, West's, waits offline in no role.
   expect(s.recovery.takeovers.map(({ failed, by }) => [failed, by])).toEqual([[nameOf(2), nameOf(3)]])
-  expect(s.fleet.roles.failover).toEqual([nameOf(2)])
+  expect(s.fleet.roles.failover).toEqual([])
   expect(s.machines.find(({ name }) => name === nameOf(2))?.status).toBe('offline')
   expect(allowList(s)).toEqual([
     { label: 'Devices in West', addresses: ['10.21.0.2', '10.21.0.3'] },
-    { label: 'Devices in North', addresses: ['10.21.0.2', '10.21.0.3'] },
-    { label: 'Devices in no cluster', addresses: ['10.21.0.1', '10.21.0.2', '10.21.0.3'] },
+    { label: 'Devices in North', addresses: ['10.21.0.3'] },
+    { label: 'Devices in no cluster', addresses: ['10.21.0.1', '10.21.0.3'] },
   ])
 })
 

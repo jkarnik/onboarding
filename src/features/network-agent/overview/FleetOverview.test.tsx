@@ -9,17 +9,19 @@ import { applyLiveMonitor } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
 import { problems } from '../logic/fleetAlerts'
 import { joinMachine } from '../logic/joining'
+import { monitoredLoads } from '../logic/load'
 import { setFlow, setSyslog } from '../logic/monitor'
+import { clusterMachines } from '../logic/places'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
-import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
-import { addresses } from '../logic/routing'
+import { clusterCapacityAlerts, raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
+import { addresses, clusterAddresses } from '../logic/routing'
 import { DISCOVERY_RUN_TICKS, scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import {
-  accountOf, discovered, joined, labLive, liveCompany, liveOver, nameOf, running, savedAs, settle,
-  startedFleet, upgrading, withoutRules,
+  accountOf, changeCluster, dcFlow, dcLive, dcPartlyLive, discovered, joined, labLive, live, liveCompany,
+  liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withClustersLive, withoutRules,
 } from '../logic/testStates'
 import { UPGRADE_TICKS, failImagePull, offerUpgrade, upgradeAll } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
@@ -119,14 +121,15 @@ test('there is no discovery schedule to choose', () => {
 const machinesRegion = () => screen.getByRole('region', { name: 'Machines' })
 const machinesTable = () => within(machinesRegion()).getByRole('table')
 
-// The columns of a row, left to right.
+// The columns of a machine's first line, left to right.
 const [NAME, ROLE, STATUS, VERSION] = [0, 1, 2, 3]
 
-// The rows of the Machines table's body, as the text of their cells.
+// The Machines table's machines, in the order they joined, each as the text of the cells of its first
+// line: a machine is a group of two lines, and the first group holds the header.
 function machineRowsShown() {
-  const [, body] = within(machinesTable()).getAllByRole('rowgroup')
-  return within(body).getAllByRole('row')
-    .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
+  return within(machinesTable()).getAllByRole('rowgroup').slice(1)
+    .map((group) => within(within(group).getAllByRole('row')[0]).getAllByRole('cell')
+      .map((cell) => cell.textContent))
 }
 
 // The row of one machine, by its name.
@@ -314,6 +317,39 @@ test('a role at its limit is an alert: below the problem, above the upgrade bann
   expect(follows(text, effect)).toBe(true)
   expect(follows(effect, screen.getByText(UPGRADE_ROLLING))).toBe(true)
   expect(follows(effect, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+// A cluster's own alert is a capacity alert: with the setup's roles all well within what they take, Data
+// center's flow and syslog, short of their machines, are the only rows, and they stand where the
+// setup's would, above the tables. A cluster with no machine is waiting for it, a problem with its command.
+test("a cluster's capacity alert shows with none of the setup's, above the tables", () => {
+  updateState(() => dcPartlyLive())
+  renderOverview()
+
+  expect(roleCapacityAlerts(getState())).toEqual([])
+  const flow = screen.getByText("Data center's flow is at 100% of what its 2 machines take")
+  expect(follows(flow, screen.getByText("Data center's syslog has no machines yet"))).toBe(true)
+  expect(follows(flow, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+test('a cluster with its machines has no capacity row, and a cluster without one is waiting for it', () => {
+  updateState(() => dcLive())
+  const { unmount } = renderOverview()
+  expect(screen.queryByText(/Data center's (flow|syslog) (is at|has no)/)).not.toBeInTheDocument()
+  unmount()
+
+  // West and North are in force, monitoring has started and no machine is named for either yet.
+  updateState(() => withClustersLive())
+  renderOverview()
+  const waiting = screen.getByText('North is waiting for its machine')
+  const [command] = within(waiting.closest('div') as HTMLElement).queryAllByText(/NR_CLUSTERS=north/)
+  expect(command).toBeInTheDocument()
+  expect(clusterCapacityAlerts(getState())).toEqual([])
+
+  // A machine named for North ends its wait, and West's goes on.
+  act(() => updateState((now) => settle(joinMachine(now, { clusters: ['north'] }))))
+  expect(screen.queryByText('North is waiting for its machine')).not.toBeInTheDocument()
+  expect(screen.getByText('West is waiting for its machine')).toBeInTheDocument()
 })
 
 test('the scheduled-discovery alert comes after the upgrade banner and before the tables', () => {
@@ -972,9 +1008,10 @@ test('with the Lab beside it, Production lists 6, and the Lab its 4 as also moni
   productionBesideTheLab()
   renderOverview()
 
-  expect(screen.getByRole('button', { name: 'See them' }).closest('p')?.textContent)
+  // The firewalls' problem has a See them of its own above the section, so the section is asked.
+  expect(within(sharedSection()).getByRole('button', { name: 'See them' }).closest('p')?.textContent)
     .toContain('6 devices are also monitored by another agent')
-  await user.click(screen.getByRole('button', { name: 'See them' }))
+  await user.click(within(sharedSection()).getByRole('button', { name: 'See them' }))
   expect(sharedRows()).toEqual([
     ['NY-NYC-HQ01-SW1', '10.10.24.9', 'Acme Retail – Lab'],
     ['NY-NYC-HQ01-SW2', '10.10.24.10', 'Acme Retail – Lab'],
@@ -1006,7 +1043,9 @@ test('no section when the setup shares nothing', () => {
   expect(screen.getByRole('heading', { level: 2, name: 'Machines' })).toBeInTheDocument()
   expect(sharedHeading()).not.toBeInTheDocument()
   expect(screen.queryByText(/also monitored by another agent/)).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'See them' })).not.toBeInTheDocument()
+  // The firewalls' problem above the sections has a See them of its own, and no section has one.
+  const seeThem = screen.queryAllByRole('button', { name: 'See them' })
+  expect(seeThem.filter((button) => button.closest('section') !== null)).toEqual([])
 })
 
 test('the section comes and goes as a setup starts and stops sharing', () => {
@@ -1038,4 +1077,151 @@ test("the section's heading carries its note, and with the notes off the section
   expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toEqual([])
   expect(sharedHeading()).toBeInTheDocument()
   expect(within(sharedSection()).getByRole('button', { name: 'See them' })).toBeInTheDocument()
+})
+
+// The devices line is the first thing under the heading and the line that says what the agent
+// monitors, above the alerts and the machines, and it follows the devices the Demo takes offline,
+// which are a device issue with their hostnames behind "See them". It is built on the sample's
+// 10,412 devices, as live() has them.
+test('the devices line stands above the alerts and the machines, and the offline devices are a problem', async () => {
+  const user = userEvent.setup()
+  let s = live()
+  const down = monitoredLoads(s).filter(({ mode }) => mode === 'snmp').slice(0, 32)
+  s = { ...s, devices: { ...s.devices, offline: down.map(({ device }) => device.id) } }
+  updateState(() => s)
+  renderOverview()
+  const line = screen.getByText(
+    '10,412 devices · 10,380 online · 32 offline · online or offline comes from ping, ' +
+    'offline after 3 missed pings in a row',
+  )
+  const before = (a: Element, b: Element) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  expect(before(line, screen.getByText('32 devices are offline: they missed 3 pings in a row.'))).toBe(true)
+  expect(before(line, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+  expect(before(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), line)).toBe(true)
+
+  const row = screen.getByText('32 devices are offline: they missed 3 pings in a row.').parentElement!
+  await user.click(within(row.parentElement as HTMLElement).getByRole('button', { name: 'See them' }))
+
+  expect(within(row).getAllByRole('listitem').map((item) => item.textContent))
+    .toEqual(down.map(({ device }) => device.hostname))
+
+  act(() => updateState((now) => ({ ...now, devices: { ...now.devices, offline: [] } })))
+
+  expect(screen.getByText(/^10,412 devices · 10,412 online · 0 offline/)).toBeInTheDocument()
+  expect(screen.queryByText(/devices are offline/)).not.toBeInTheDocument()
+})
+
+// Flow and syslog by cluster and by machine (Task 5b). On Data center's setup, live (dcLive), which keeps
+// 4,000 flow records and 800 syslog messages a second on machines of its own: flow at 10.30.1.31 to .33 and
+// syslog at 10.30.1.41, its SNMP traps at 10.30.1.23. Built once: no test changes a state in place.
+let dcBuilt: NetworkAgentState | undefined
+function dcState(): NetworkAgentState {
+  if (dcBuilt === undefined) dcBuilt = dcLive()
+  return dcBuilt
+}
+
+// A machine's group in the table of machines (its two lines), by the machine's name: a machine of a
+// cluster has the cluster's name under its own, in the same cell.
+function groupOfMachine(name: string): HTMLElement {
+  const group = within(machinesTable()).getAllByRole('rowgroup').slice(1).find((each) =>
+    within(each).getAllByRole('row')[0].querySelector('td')?.firstElementChild?.textContent === name)
+  if (group === undefined) throw new Error(`the table has no row for ${name}`)
+  return group
+}
+
+// The role cell of a machine's first line, and the text of its second line (the share, the host, the polls).
+const roleOfMachine = (name: string): string | null =>
+  within(groupOfMachine(name)).getAllByRole('row')[0].querySelectorAll('td')[ROLE].textContent
+const secondLineOf = (name: string): string | null =>
+  within(groupOfMachine(name)).getAllByRole('row')[1].textContent
+
+test("each cluster that keeps flow or syslog has its diagrams after the setup's, with its machines", () => {
+  updateState(() => dcState())
+  renderOverview()
+
+  const section = screen.getByRole('heading', { level: 2, name: 'Flow and syslog' }).closest('section') as HTMLElement
+  const flow = within(section).getByRole('region', { name: "How Data center's flow reaches New Relic" })
+  const syslog = within(section).getByRole('region', { name: "How Data center's syslog reaches New Relic" })
+  expect(within(flow).getByText("How Data center's flow reaches New Relic · 4,000 records a second")).toBeInTheDocument()
+  expect(within(syslog).getByText("How Data center's syslog reaches New Relic · 800 messages a second")).toBeInTheDocument()
+  // The setup's two come first, then each cluster's, flow then syslog.
+  expect(follows(diagram('flow') as HTMLElement, diagram('syslog') as HTMLElement)).toBe(true)
+  expect(follows(diagram('syslog') as HTMLElement, flow)).toBe(true)
+  expect(follows(flow, syslog)).toBe(true)
+  // Its three flow machines are at its own addresses, each taking a third of its volume.
+  const holders = dcFlow(dcState())
+  expect(within(within(flow).getByRole('list', { name: 'Flow addresses' })).getAllByRole('listitem')
+    .map((item) => item.textContent)).toEqual(holders.map((holder, i) =>
+    `10.30.1.${31 + i} UDP 9995on ${holder}Copy 10.30.1.${31 + i}`))
+  expect(within(flow).getAllByText(/ · 1 container · ~1,333 records a second$/)).toHaveLength(3)
+  const [syslogHolder] = clusterAddresses(dcState(), 'data-center').syslog.map(({ holder }) => holder)
+  expect(within(within(syslog).getByRole('list', { name: 'Syslog addresses' })).getAllByRole('listitem')
+    .map((item) => item.textContent)).toEqual([`10.30.1.41 UDP 514on ${syslogHolder}Copy 10.30.1.41`])
+  expect(within(syslog).getByText(` · 1 container · ~800 messages a second`, { exact: false })).toBeInTheDocument()
+})
+
+test("a cluster's flow machine's row reads its cluster's address and live share", () => {
+  updateState(() => dcState())
+  renderOverview()
+
+  const [first, , third] = dcFlow(dcState())
+  expect(roleOfMachine(first)).toBe('Flow · holds 10.30.1.31 UDP 9995')
+  expect(secondLineOf(first)).toContain('1,333 records a second')
+  expect(roleOfMachine(third)).toBe('Flow · holds 10.30.1.33 UDP 9995')
+  // The setup's own flow machines keep the setup's addresses and a share of the setup's volume.
+  expect(roleOfMachine(nameOf(17))).toBe('Flow · holds 10.20.0.31 UDP 9995')
+  expect(secondLineOf(nameOf(17))).toContain('1,600 records a second')
+  // A machine named for the cluster has its name under its own, and none of the setup's has.
+  expect(groupOfMachine(first)).toHaveTextContent(`${first}Data center`)
+})
+
+test("a machine that holds a trap address says so in its role, and after a failover the failover machine does", () => {
+  const [first] = clusterMachines(dcState(), 'data-center'), [standIn] = dcState().fleet.roles.failover
+  updateState(() => dcState())
+  const { unmount } = renderOverview()
+
+  expect(roleOfMachine(nameOf(1))).toBe('SNMP polling · holds 10.20.0.23 UDP 162')
+  expect(roleOfMachine(first)).toBe('SNMP polling · holds 10.30.1.23 UDP 162')
+  expect(roleOfMachine(nameOf(3))).toBe('SNMP polling')
+  unmount()
+
+  // The first of Data center's SNMP polling machines fails: the failover machine takes its place, its
+  // work and its address, and the row of the machine that failed still says what it was.
+  updateState(() => failMachine(dcState(), first))
+  renderOverview()
+  expect(roleOfMachine(standIn)).toBe('SNMP polling · holds 10.30.1.23 UDP 162')
+  expect(roleOfMachine(first)).toBe('SNMP polling')
+  expect(within(groupOfMachine(standIn)).getAllByRole('row')[0]).toHaveTextContent(`Standing in for ${first}`)
+})
+
+test("a failed Data center flow machine keeps its role, and the one in its place holds its address", () => {
+  const [flow] = dcFlow(dcState()), [standIn] = dcState().fleet.roles.failover
+  updateState(() => failMachine(dcState(), flow))
+  renderOverview()
+
+  expect(roleOfMachine(flow)).toBe('Flow')
+  expect(screen.queryByText('No role yet')).not.toBeInTheDocument()
+  expect(within(groupOfMachine(flow)).getAllByRole('row')[0]).toHaveTextContent('Offline')
+  expect(roleOfMachine(standIn)).toBe('Flow · holds 10.30.1.31 UDP 9995')
+  expect(within(groupOfMachine(standIn)).getAllByRole('row')[0]).toHaveTextContent(`Standing in for ${flow}`)
+})
+
+// "Flow and syslog" is there while the setup or a cluster has flow or syslog: a cluster that keeps all of
+// a kind leaves the setup no machine for it (volumeLeft), and its own diagrams are the section.
+test("the flow and syslog section shows while only a cluster keeps flow and syslog", () => {
+  // Data center keeps everything the setup expects, and it is saved, so it is the answer in force
+  // (applyLiveMonitor).
+  const { flowRate, syslogRate } = dcState().monitor
+  const all = applyLiveMonitor(changeCluster(dcState(), 'data-center', { flowRate, syslogRate }))
+  expect(addresses(all)).toEqual({ flow: [], syslog: [] })
+  updateState(() => all)
+  renderOverview()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Flow and syslog' })).toBeInTheDocument()
+  expect(diagram('flow')).toBeNull()
+  expect(diagram('syslog')).toBeNull()
+  expect(screen.getByRole('region', { name: "How Data center's flow reaches New Relic" })).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: "How Data center's syslog reaches New Relic" })).toBeInTheDocument()
 })

@@ -9,7 +9,9 @@ import { addExclusionRule, excludeDevices, rulePreviews } from '../logic/exclusi
 import { setFlow, setSyslog, setTargetsText } from '../logic/monitor'
 import { addresses } from '../logic/routing'
 import { startSetup } from '../logic/setup'
-import { connectInRegion, filledSample, fleetOf, liveOver, startedFleet } from '../logic/testStates'
+import {
+  changeCluster, connectInRegion, dcLive, filledSample, fleetOf, liveOver, startedFleet,
+} from '../logic/testStates'
 import { FlowTab } from './FlowTab'
 
 beforeEach(() => localStorage.clear())
@@ -365,6 +367,30 @@ test('says which machines flow arrives at', () => {
     ),
   ).toBeInTheDocument()
   expect(screen.queryByText(/10\.20\.0\.15/)).not.toBeInTheDocument()
+})
+
+// A cluster that keeps flow on machines of its own has addresses of its own (Q18): the line counts the
+// setup's flow machines and then each such cluster's, and names the setup's addresses and then the
+// cluster's, in step 2's order. Data center, live (dcLive), keeps 4,000 flow records a second on 3 of them.
+test("counts and names a cluster's flow machines after the setup's", () => {
+  updateState(() => dcLive())
+  render(<FlowTab />)
+
+  expect(screen.getByText(
+    'Flow from 37 devices arrives at 5 + 3 flow machines: 10.20.0.31 to 10.20.0.35 UDP 9995, '
+      + "and Data center's 10.30.1.31 to 10.30.1.33 UDP 9995",
+  )).toBeInTheDocument()
+})
+
+test("names a cluster's flow machines alone when it keeps all of the setup's flow", () => {
+  const { flowRate } = dcLive().monitor
+  updateState(() => applyLiveMonitor(changeCluster(dcLive(), 'data-center', { flowRate })))
+  render(<FlowTab />)
+
+  expect(addresses(getState()).flow).toEqual([])
+  expect(screen.getByText(
+    "Flow from 37 devices arrives at 3 flow machines: Data center's 10.30.1.31 to 10.30.1.33 UDP 9995",
+  )).toBeInTheDocument()
 })
 
 test('with one flow machine in, it names that one', () => {

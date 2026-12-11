@@ -1,12 +1,13 @@
 import type { Note } from '../../../components/notes/types'
 
-// The text of the notes on the Network Agent's running screens: seven on the Overview, one on the
-// setup picker in the header and one on the setup summary. It lives here, apart from the screens,
-// so a note is quick to add or reword. A screen hands one of these notes to `Noted`, which pins it
-// to its element. Each note explains one element in a What happens part and a Backend part.
-// `overviewFailover` is an engineering note: it covers a larger backend piece, so it also says what
-// is true today, what is new and what is still open. Notes may name kTranslate where they describe
-// today's setup. The text of the screens themselves never does.
+// The text of the notes on the Network Agent's running screens: thirteen on the Overview, one on
+// the setup picker in the header and one on the setup summary. It lives here, apart from the
+// screens, so a note is quick to add or reword. A screen hands one of these notes to `Noted`, which
+// pins it to its element. Each behaviour note explains one element in a What happens part and a
+// Backend part. `overviewFailover` and `liveDeviceStatus` are engineering notes: each covers a
+// larger backend piece, so it also says what is true today, what is new and what is still open.
+// Notes may name kTranslate in a Today part, where they describe today's setup. The text of the
+// screens themselves never does.
 
 // One key for each note, named for the screen and the element the note is pinned to.
 export type LiveNoteKey =
@@ -19,6 +20,12 @@ export type LiveNoteKey =
   | 'overviewShared'
   | 'headerPicker'
   | 'summaryEdit'
+  | 'liveDeviceStatus'
+  | 'liveDevicesLine'
+  | 'liveCredentialAlerts'
+  | 'liveClusters'
+  | 'liveTraps'
+  | 'liveAccessLists'
 
 // Each note's `id` is its key.
 export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
@@ -43,8 +50,9 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
     ],
   },
 
-  // The one engineering note here. Failover is a larger backend piece than the elements around
-  // it, so it says what is true today before what is new, and what is still open at the end.
+  // An engineering note (liveDeviceStatus is the other). Failover is a larger backend piece than
+  // the elements around it, so it says what is true today before what is new, and what is still
+  // open at the end.
   overviewFailover: {
     id: 'overviewFailover',
     title: 'Failover and replacement',
@@ -62,6 +70,8 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
           "The failover machine takes over the failed machine's container, its config and any " +
           'address it held, so no device is re-pointed. ' +
           'The replacement joins as the new failover machine. ' +
+          "A cluster machine's replacement instead takes its work, and any address it held, " +
+          'back from the failover machine. ' +
           'Without a failover machine, the work waits for the replacement.',
       },
       {
@@ -237,6 +247,160 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
           'Changes reach the machines with no restarts. ' +
           'The control plane re-sizes the plan after any change and raises a capacity alert ' +
           'if a role runs short.',
+      },
+    ],
+  },
+
+  // Pinned round the Overview's devices line. The other engineering note: where a device's online
+  // or offline comes from changes, so it says what is true today, why and what must hold.
+  liveDeviceStatus: {
+    id: 'liveDeviceStatus',
+    title: 'Online or offline comes from ping, not the metrics stream',
+    kind: 'engineering',
+    parts: [
+      {
+        label: 'Today',
+        text:
+          'Online or offline is judged from the metrics stream, so a changed credential, an ' +
+          'SNMP timeout or an agent outage looks like the device went down. A ping-only device ' +
+          "is a container type of its own and creates an entity of its own, and it's pinged " +
+          'once a second.',
+      },
+      {
+        label: 'New',
+        text:
+          "A device is online while it answers ping, and offline after the customer's number of " +
+          'missed pings in a row, 3 unless they change it. Ping goes out once a minute by ' +
+          'default. SNMP data stopping while ping answers is a polling problem, not an outage. ' +
+          "A ping-only device is the device's one entity, as when SNMP polls it.",
+      },
+      {
+        label: 'Why',
+        text:
+          "Parity with the API-based integrations, such as Meraki's, which take each device's " +
+          "status from the vendor's API. The count is the customer's because ping isn't fully " +
+          "reliable: devices and firewalls drop or rate-limit pings, so one lost ping mustn't " +
+          'mark a device offline.',
+      },
+      {
+        label: 'Must get right',
+        text:
+          'No ping-only device ever creates an entity of its own. Moving a device to ping only, ' +
+          "or back, keeps its entity and its history. An outage of the agent's own machines " +
+          'never marks devices offline. A device that blocks ping is flagged, never shown ' +
+          'offline. Only misses in a row count, the first answered ping brings a device back ' +
+          'online, and a changed count applies from the next ping.',
+      },
+      {
+        label: 'Open questions',
+        text:
+          'Can the ping-only work be merged into the SNMP poller? What counts as one missed ' +
+          'ping, and how are round-trip time and packet loss measured at one ping a minute? ' +
+          'How does a device that has only ever answered ping get its one entity?',
+      },
+    ],
+  },
+
+  liveDevicesLine: {
+    id: 'liveDevicesLine',
+    title: 'Devices',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "The counts come from ping: a device is offline after the setup's number of missed " +
+          'pings in a row. Devices of a machine that has failed show as unknown until another ' +
+          'machine takes over.',
+      },
+      { label: 'Backend', text: "Each device's status is reported with its entity." },
+    ],
+  },
+
+  liveCredentialAlerts: {
+    id: 'liveCredentialAlerts',
+    title: 'Credential alerts',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'When a device stops answering to its credential, polling carries on with another of ' +
+          'its allowed credentials if one works, and an alert says so. If none works, polling ' +
+          "stops and ping still says whether it's online.",
+      },
+      {
+        label: 'Backend',
+        text: "Only the device's allowed list is tried, never another cluster's.",
+      },
+    ],
+  },
+
+  liveClusters: {
+    id: 'liveClusters',
+    title: 'Clusters',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Capacity is per cluster, for its SNMP polling and for the flow and syslog it keeps, ' +
+          "and a cluster without a machine waits. A failed cluster machine's work goes to the " +
+          'failover machine with an alert, its flow, syslog or trap address with it, until the ' +
+          "cluster has a machine again. When the failover machine can't take an address, as " +
+          "from another network, the alert says that machine's data isn't received until it's " +
+          'back or replaced.',
+      },
+      {
+        label: 'Backend',
+        text: "Bringing a machine back or setting up another is the customer's job.",
+      },
+      {
+        label: 'Open question',
+        text:
+          "How does the failover machine take over a cluster's address when the cluster is in " +
+          'another region or network?',
+      },
+    ],
+  },
+
+  liveTraps: {
+    id: 'liveTraps',
+    title: 'Traps',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "Every trap is counted with its device. Traps from devices that aren't monitored are " +
+          'listed in New devices.',
+      },
+      { label: 'Backend', text: 'The SNMP polling machines receive traps.' },
+      { label: 'Open question', text: "How is each trap tied to its device's entity?" },
+    ],
+  },
+
+  liveAccessLists: {
+    id: 'liveAccessLists',
+    title: 'Access lists',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "Devices that won't answer a machine that may poll them are shown before it matters.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'A device answers SNMP only from the addresses its access list allows, so every ' +
+          'machine that may poll it, the failover machine included, must be on it.',
+      },
+      {
+        label: 'Open question',
+        text:
+          "How does the setup learn which devices won't answer a machine before that machine " +
+          'has to poll them?',
       },
     ],
   },

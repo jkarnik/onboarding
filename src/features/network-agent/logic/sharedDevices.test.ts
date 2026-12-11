@@ -9,7 +9,9 @@ import { setTargetsText } from './monitor'
 import { PING_RESPONDERS } from './pingResponders'
 import { setDefault } from './polling'
 import { completeStep, SETUP_STEPS, startSetup, stepIndex } from './setup'
-import { alsoMonitoredBy, alsoMonitoredLine, OUTSIDE_AGENT, sharedDeviceRows } from './sharedDevices'
+import {
+  alsoMonitoredBy, alsoMonitoredLine, OUTSIDE_AGENT, sharedDeviceRows, trapSendersToList,
+} from './sharedDevices'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 import {
   accountOf, filledSample, idsOf, labLive, liveOver, settle, withoutRules,
@@ -297,4 +299,39 @@ test('sharedDeviceRows lists the routers shared and then the device that answers
   const one = accountOf(moveToPingOnly(production(), [r.id]), lab)
   expect(sharedDeviceRows(one.setups[0], alsoMonitoredBy(one, 'setup-1')).map(({ id }) => id))
     .toEqual([...POLLED_OUTSIDE_IDS])
+})
+
+// The setup with these addresses as the senders that sent traps and no device of its own.
+const sentFrom = (s: NetworkAgentState, ...senders: string[]): NetworkAgentState => ({
+  ...s, devices: { ...s.devices, traps: { today: 1204, unknownSenders: senders } },
+})
+
+test('the senders listed leave out an address another setup monitors', () => {
+  const lab = foundDevices(labLive()).find(({ ip }) => ip.startsWith('10.10.30.'))!
+  const hq = foundDevices(labLive()).find(({ id }) => id === 'dev-9')!
+  const prod = sentFrom(production(), '10.66.1.10', lab.ip, '10.66.1.11', hq.ip)
+
+  // The Lab monitors a lab device and HQ01's switch: both are left out, the others stay in order.
+  expect(trapSendersToList(accountOf(prod, labLive()), prod)).toEqual(['10.66.1.10', '10.66.1.11'])
+  // Alone in its account, nothing else monitors them, so all four are listed.
+  expect(trapSendersToList(accountOf(prod), prod)).toEqual(['10.66.1.10', lab.ip, '10.66.1.11', hq.ip])
+  // The Lab's own sender list reads the Lab's, and asks Production, which excludes the lab range.
+  const lab2 = sentFrom(labLive(), lab.ip, hq.ip)
+  expect(trapSendersToList(accountOf(prod, lab2), lab2)).toEqual([lab.ip])
+})
+
+test('an address another setup excludes, or does not scan, is not one it monitors', () => {
+  const lab = foundDevices(labLive()).find(({ ip }) => ip.startsWith('10.10.30.'))!
+  const prod = sentFrom(production(), lab.ip)
+  const excluded = excludeDevices(labLive(), [lab.id])
+  expect(trapSendersToList(accountOf(prod, excluded), prod)).toEqual([lab.ip])
+  // A setup that has typed its ranges and found nothing monitors nothing.
+  const notFound = typed('setup-2', LAB, LAB_TARGETS_TEXT)
+  expect(trapSendersToList(accountOf(prod, notFound), prod)).toEqual([lab.ip])
+})
+
+test('a device that answers only ping and another setup monitors with ping only is not listed', () => {
+  const r = inDc()
+  const prod = sentFrom(production(), r.ip, '10.66.1.10')
+  expect(trapSendersToList(accountOf(prod, labOnly(r)), prod)).toEqual(['10.66.1.10'])
 })
