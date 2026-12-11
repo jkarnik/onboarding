@@ -1,18 +1,27 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
+import { credentialsInForce } from './clusters'
 import { keepCredential } from './credentials'
+import { answeredTo } from './deviceCredentials'
+import { devicesPolledBy } from './deviceStatus'
+import { monitoredPingResponders } from './exclusions'
+import { failMachine } from './failover'
 import { joinMachine } from './joining'
+import { monitoredLoads } from './load'
 import { fillSampleMonitor, replaceCredential } from './monitor'
+import { clusterMachines } from './places'
 import { REPLACEMENT_TOKEN, joinReplacement } from './recovery'
+import { roleOf } from './roles'
 import {
-  rerunCommands, rerunGroups, rerunLine, rerunMachines, secretSettingsKey, settleSecretAccess,
+  answeredToNow, cutSecretAccess, pollingMachine, rerunCommands, rerunGroups, rerunLine, rerunMachines,
+  secretSettingsKey, settleSecretAccess,
 } from './secretAccess'
 import {
   setSecretManagerKind, setSecretProjectId, setSecretVaultName,
 } from './secretManagers'
 import { startSetup } from './setup'
-import { connectInRegion } from './testStates'
+import { connectInRegion, dcLive, live, nameOf, secretLive, startedPingingFleet } from './testStates'
 
 // Machines installed before the commands carried a secret manager's access settings (or carried other
 // ones) must run their command again. The store settles the list after every change
@@ -244,4 +253,127 @@ test('running the commands again empties the list, and is the same state when it
   expect(rerunCommands(ghost).fleet.commandRerun).toEqual({ ghost: 'none' })
   const noMachine = joinedFirst()
   expect(rerunCommands(noMachine)).toBe(noMachine)
+})
+
+// A machine that can't read the secret: which devices it polls, what they answer to, and the Demo's cut.
+// The Acme fleet is live, advanced, with cred-2 kept in AWS Secrets Manager (secretLive); -01 polls
+// the first devices of the data centers, which answer to cred-2.
+
+// The devices of the state a machine polls now, in the order the setup found them.
+const polledBy = (s: NetworkAgentState, name: string) =>
+  monitoredLoads(s).map(({ device }) => device).filter((device) => pollingMachine(device, s) === name)
+
+// What each of those devices answers to, as the credential's id, or null.
+const answers = (s: NetworkAgentState, name: string): Array<string | null> =>
+  polledBy(s, name).map((device) => answeredToNow(device, s)?.credentialId ?? null)
+
+test('pollingMachine is the inverse of the devices each SNMP polling machine polls', () => {
+  const s = startedPingingFleet()
+  const loads = monitoredLoads(s)
+  const [snmp, ping] = [loads.filter(({ mode }) => mode === 'snmp'), loads.filter(({ mode }) => mode === 'ping')]
+  expect(snmp.length).toBeGreaterThan(0)
+  expect(ping.length).toBeGreaterThan(0)
+  for (const { device } of snmp) expect(s.fleet.roles.snmp).toContain(pollingMachine(device, s))
+  // A device that is only pinged is on a Ping only machine, whose work is not SNMP's.
+  for (const { device } of ping) expect(pollingMachine(device, s)).toBeNull()
+  // So is a device that answers only ping, which the customer chose to monitor.
+  for (const { id } of monitoredPingResponders(s)) expect(pollingMachine({ id }, s)).toBeNull()
+  expect(devicesPolledBy(s, nameOf(1)).length).toBeGreaterThan(0)
+  expect(polledBy(s, nameOf(1)).map(({ id }) => id)).toEqual(devicesPolledBy(s, nameOf(1)))
+  expect(polledBy(s, nameOf(13))).toEqual([])
+  expect(pollingMachine({ id: 'no-such-device' }, s)).toBeNull()
+})
+
+test('the failover machine that takes over polls the devices of the machine that failed', () => {
+  const s = live()
+  const before = polledBy(s, nameOf(2))
+  expect(before.length).toBeGreaterThan(0)
+  const failed = failMachine(s, nameOf(2))
+  const [takeover] = failed.recovery.takeovers
+  expect(takeover).toMatchObject({ failed: nameOf(2) })
+  for (const device of before) expect(pollingMachine(device, failed)).toBe(takeover.by)
+  expect(polledBy(failed, nameOf(2))).toEqual([])
+  expect(polledBy(failed, takeover.by).map(({ id }) => id)).toEqual(before.map(({ id }) => id))
+})
+
+test('a failed cluster machine waits in no role, and the failover machine standing in polls its devices', () => {
+  const s = dcLive()
+  const [machine] = clusterMachines(s, 'data-center')
+  const before = polledBy(s, machine)
+  expect(before.length).toBeGreaterThan(0)
+  const failed = failMachine(s, machine)
+  const takeover = failed.recovery.takeovers.find(({ failed: name }) => name === machine)!
+  expect(roleOf(failed, machine)).toBeNull()
+  for (const device of before) expect(pollingMachine(device, failed)).toBe(takeover.by)
+  expect(polledBy(failed, machine)).toEqual([])
+})
+
+test('cutting the secret off the first machine moves what its devices answer to', () => {
+  const s = secretLive()
+  expect(s.fleet.secretUnreadable).toEqual([])
+  const before = answers(s, nameOf(1))
+  expect(before.length).toBeGreaterThan(0)
+  expect(new Set(before)).toEqual(new Set(['cred-2']))
+
+  const cut = cutSecretAccess(s)
+  expect(cut.fleet.secretUnreadable).toEqual([nameOf(1)])
+  // Pressing it again is the same state, since one machine is cut off at a time.
+  expect(cutSecretAccess(cut)).toBe(cut)
+  // The state it was given is not changed.
+  expect(s.fleet.secretUnreadable).toEqual([])
+  // Every device -01 polls answered cred-2 and answers nothing now, since cred-1 is another kind of
+  // credential, and answeredTo, which 07's and 09's alerts read, is what it was.
+  expect(answers(cut, nameOf(1))).toEqual(before.map(() => null))
+  for (const device of polledBy(cut, nameOf(1))) {
+    expect(answeredTo(device, cut)).toEqual(answeredTo(device, s))
+  }
+  expect(credentialsInForce(cut)).toEqual(credentialsInForce(s))
+})
+
+test('with the SNMPv3 user dc-poller kept in New Relic too, they answer to it once cut', () => {
+  const s = secretLive({ dcPoller: true })
+  const kept = credentialsInForce(s).find(({ id }) => id === 'cred-3')
+  expect(kept).toMatchObject({ version: 'v3', user: 'dc-poller' })
+  expect(new Set(answers(s, nameOf(1)))).toEqual(new Set(['cred-2']))
+  const cut = cutSecretAccess(s)
+  expect(new Set(answers(cut, nameOf(1)))).toEqual(new Set(['cred-3']))
+})
+
+test('a device another machine polls still answers cred-2', () => {
+  const s = secretLive()
+  const cut = cutSecretAccess(s)
+  const others = s.fleet.roles.snmp.filter((name) => name !== nameOf(1))
+  const kept = others.flatMap((name) => polledBy(s, name)).map((d) => answeredToNow(d, cut)?.credentialId)
+  const was = others.flatMap((name) => polledBy(s, name)).map((d) => answeredToNow(d, s)?.credentialId)
+  expect(kept).toEqual(was)
+  expect(kept).toContain('cred-2')
+})
+
+test('nothing is cut off before go live, with nothing kept there, or in a simple setup', () => {
+  const s = secretLive()
+  const planned = { ...s, status: 'setup' as const, golive: { ...s.golive, started: false } }
+  expect(cutSecretAccess(planned)).toBe(planned)
+  // A live setup that keeps no credential in a secret manager (live() is a simple one).
+  const simple = live()
+  expect(cutSecretAccess(simple)).toBe(simple)
+  const cred2 = s.monitor.credentials.find(({ id }) => id === 'cred-2')!
+  const inNewRelic = replaceCredential(s, keepCredential(cred2, 'new-relic'))
+  expect(cutSecretAccess(inNewRelic)).toBe(inNewRelic)
+  const mode = { ...s, mode: 'simple' as const }
+  expect(cutSecretAccess(mode)).toBe(mode)
+})
+
+test('it skips a machine that has failed, or is not connected, and cuts the next that polls such devices', () => {
+  const s = secretLive()
+  // -01 stops responding and the failover machine takes its slot: it is the first in the order now.
+  const taken = failMachine(s, nameOf(1))
+  const [{ by }] = taken.recovery.takeovers
+  expect(cutSecretAccess(taken).fleet.secretUnreadable).toEqual([by])
+  // With no failover machine -01 holds its slot and its work waits, so the next machine is cut off.
+  const waiting = failMachine(live({ failover: false, advanced: true }), nameOf(1))
+  expect(waiting.recovery.takeovers).toEqual([])
+  expect(cutSecretAccess(waiting).fleet.secretUnreadable).toEqual([nameOf(2)])
+  const machines = s.machines.map((m) => (m.name === nameOf(1) ? { ...m, status: 'offline' as const } : m))
+  const offline = { ...s, machines }
+  expect(cutSecretAccess(offline).fleet.secretUnreadable).toEqual([nameOf(2)])
 })

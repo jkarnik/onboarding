@@ -6,7 +6,8 @@ import type { SnmpCredential } from './credentials'
 import { credentialsInForce } from './clusters'
 import { skipDiscovery, startDiscovery } from './discovery'
 import {
-  acceptsCredential, acceptsMatch, allowedCredentials, answeredTo, answeredToLabel, credentialMatch, matchKey,
+  acceptsCredential, acceptsMatch, allowedCredentials, answeredTo, answeredToLabel, answeredToWithout,
+  credentialMatch, matchKey,
 } from './deviceCredentials'
 import { buildInventory } from './inventory'
 import { startSetup } from './setup'
@@ -257,4 +258,38 @@ test('a secret still being named is left out of the list, and keeps its place in
   expect(allowedCredentials(router, blank).list).toEqual([SAMPLE_CREDENTIALS[0]])
   expect(answeredTo(router, blank)).toBeNull()
   expect(answeredTo(phone, blank)).toEqual({ credentialId: 'cred-1', position: 2, cluster: null })
+})
+
+// A credential skipped in answeredToWithout is left out of what the device is tried with, which is how
+// a machine that can't read a secret is told from one that can (answeredToNow, secretAccess.ts). The
+// credentials are still numbered as step 2 shows them, the skipped one too.
+const keptInManager = (c: SnmpCredential) => c.version === 'v3' && 'secretName' in c
+
+test('answeredToWithout answers the next credential the device accepts, and answeredTo skips none', () => {
+  const s = withSecret()
+  const [router, phone] = [host('NY-NYC-HQ01-RTR1'), firstIn('10.10.24.0/22', 'ip-phone')]
+  expect(answeredToWithout(router, s, () => false)).toEqual(answeredTo(router, s))
+  expect(answeredToWithout(router, s, keptInManager)).toBeNull()
+  // A device that never answered to the skipped credential is not moved.
+  expect(answeredToWithout(phone, s, keptInManager)).toEqual(answeredTo(phone, s))
+
+  // A data center device accepts nr-poller and dc-poller: with the secret skipped it answers to the
+  // user kept in New Relic, which is the third of the list as step 2 numbers it.
+  const credentials = [...s.monitor.credentials, { ...dcPoller, id: 'cred-3' }]
+  const three = { ...s, monitor: { ...s.monitor, credentials } }
+  const dc = host('TX-DAL-DC01-SW1')
+  expect(answeredTo(dc, three)?.credentialId).toBe('cred-2')
+  expect(answeredToWithout(dc, three, keptInManager)).toEqual({ credentialId: 'cred-3', position: 3, cluster: null })
+})
+
+test('answeredToWithout still reads a switched device, among the credentials it keeps', () => {
+  const s = withSecret()
+  const rtr = host('NY-NYC-HQ01-RTR1')
+  const switched = { ...s, devices: { ...s.devices, credentialChanged: { [rtr.id]: 'switched' as const } } }
+  // Nothing is skipped: the router moves to the first credential other than the secret it answered to.
+  expect(answeredToWithout(rtr, switched, () => false)).toEqual({ credentialId: 'cred-1', position: 1, cluster: null })
+  // The secret is skipped, so the router has no usual credential to leave, and answers nothing.
+  expect(answeredToWithout(rtr, switched, keptInManager)).toBeNull()
+  const none = { ...s, devices: { ...s.devices, credentialChanged: { [rtr.id]: 'none' as const } } }
+  expect(answeredToWithout(rtr, none, keptInManager)).toBeNull()
 })

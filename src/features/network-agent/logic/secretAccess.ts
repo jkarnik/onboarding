@@ -1,12 +1,23 @@
 import type { NetworkAgentState } from '../types'
+import { isConnected } from './containers'
+import { inSecretManager } from './credentials'
+import { answeredTo, answeredToWithout, listFor, type AnsweredTo } from './deviceCredentials'
+import { devicesPolledBy } from './deviceStatus'
 import { managerParts } from './discovery'
+import type { Device } from './inventory'
+import { monitoredLoads } from './load'
+import { isMachineFailed } from './machines'
+import { oncePerState } from './memo'
 import { listOf } from './planText'
 import { commandSecrets } from './secretManagers'
 
 // The machines that were installed before the install command carried the setup's secret manager's
 // access settings, or carried other ones, and so must run their command again. A machine that joined
 // after the change ran the new command, and one that joined before is told apart by the settings of
-// the command it ran, which `fleet.commandRerun` keeps for it. Every function here is pure.
+// the command it ran, which `fleet.commandRerun` keeps for it. Further down, a machine that can't read
+// the secret (`fleet.secretUnreadable`): which devices it polls (pollingMachine), what they answer to
+// then (answeredToNow) and the Demo's way to cut a machine off (cutSecretAccess). Every function here
+// is pure.
 
 // The settings key of a command that carries no secret manager's access settings.
 const NO_SETTINGS = 'none'
@@ -131,4 +142,67 @@ export function rerunCommands(s: NetworkAgentState): NetworkAgentState {
   const record = { ...s.fleet.commandRerun }
   for (const name of listed) delete record[name]
   return { ...s, fleet: { ...s.fleet, commandRerun: record } }
+}
+
+// The machine that polls each device with SNMP now, by the device's id: the inverse of what each SNMP
+// polling machine polls (devicesPolledBy), over the machines that hold a slot of the role. Whoever holds
+// the slot polls, so after a takeover it is the failover machine, standing in at a cluster's place too,
+// where the machine that failed holds no role while it waits. A machine that has failed and whose work
+// waits still holds its slot, so it is the one named. A device nobody polls with SNMP, one that is only
+// pinged or not monitored, has no entry. Worked out once for each state and shared, so it is read-only.
+const pollers = oncePerState((s): ReadonlyMap<string, string> => {
+  const byDevice = new Map<string, string>()
+  for (const name of s.fleet.roles.snmp) {
+    for (const id of devicesPolledBy(s, name)) if (!byDevice.has(id)) byDevice.set(id, name)
+  }
+  return byDevice
+})
+
+// The machine that polls the device with SNMP now, after any takeover, or null when none does. It reads
+// no credential, so answeredTo's file can use it with no cycle.
+export function pollingMachine(device: Readonly<Pick<Device, 'id'>>, s: NetworkAgentState): string | null {
+  return pollers(s).get(device.id) ?? null
+}
+
+// What the device answers to now, which is answeredTo unless the machine that polls it can't read the
+// secret, the Demo's cut (cutSecretAccess): then the credentials kept in a secret manager are not tried
+// for it, and it answers to the next credential it accepts, or to none. The per-device alerts of the
+// Overview (07's, 09's) read answeredTo, which this leaves as it was, so a device the cut alone moved
+// raises nothing of its own: the machine's alert says it once (secretAlerts, Task 10).
+export function answeredToNow(device: Device, s: NetworkAgentState): AnsweredTo | null {
+  const { secretUnreadable } = s.fleet
+  if (secretUnreadable.length === 0) return answeredTo(device, s)
+  const machine = pollingMachine(device, s)
+  if (machine === null || !secretUnreadable.includes(machine)) return answeredTo(device, s)
+  return answeredToWithout(device, s, inSecretManager)
+}
+
+// Whether the device answers to a credential kept in a secret manager, as the credentials are tried
+// for it (answeredTo), the credential found in the list the device is tried with (listFor).
+function answersToSecret(device: Device, s: NetworkAgentState): boolean {
+  const answered = answeredTo(device, s)
+  if (answered === null) return false
+  const credential = listFor(device, s).all.find(({ id }) => id === answered.credentialId)
+  return credential !== undefined && inSecretManager(credential)
+}
+
+// Whether the machine polls a device that answers to a credential kept in a secret manager.
+function pollsSecretAnswerer(s: NetworkAgentState, name: string): boolean {
+  return monitoredLoads(s).some(({ device, mode }) =>
+    mode === 'snmp' && pollingMachine(device, s) === name && answersToSecret(device, s))
+}
+
+// The Demo's "A machine can't read a secret": while the setup is live and advanced, keeps a credential
+// in a secret manager (commandSecrets) and no machine is cut off yet, the first machine of SNMP polling
+// in the order of the list, whichever group it serves, that is connected, has not failed and polls a
+// device answering to such a credential, can't read the secret any more (`fleet.secretUnreadable`).
+// One machine is cut off at a time, so pressing it again, or with no machine that polls such a
+// device, gives the same state and the store skips the save.
+export function cutSecretAccess(s: NetworkAgentState): NetworkAgentState {
+  if (s.status !== 'live' || s.mode !== 'advanced' || commandSecrets(s) === null) return s
+  if (s.fleet.secretUnreadable.length > 0) return s
+  const name = s.fleet.roles.snmp.find((machine) =>
+    isConnected(s, machine) && !isMachineFailed(s, machine) && pollsSecretAnswerer(s, machine))
+  if (name === undefined) return s
+  return { ...s, fleet: { ...s.fleet, secretUnreadable: [name] } }
 }

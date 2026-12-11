@@ -139,8 +139,18 @@ export interface AnsweredTo {
 // answers the first allowed credential other than the one it answered before (none, when it had none
 // to leave or there is no other), and one that is 'none' answers nothing.
 export function answeredTo(device: Device, s: NetworkAgentState): AnsweredTo | null {
+  return answeredToWithout(device, s, () => false)
+}
+
+// answeredTo with the credentials `skip` names left out of what the device is tried with, as when the
+// machine that polls it can't read the secret a credential is kept in (answeredToNow, secretAccess.ts).
+// A credential skipped is still counted in `position`, which is its place as step 2 shows the list, and
+// a device whose only accepted credential is skipped has no usual one to leave, so it answers nothing.
+export function answeredToWithout(
+  device: Device, s: NetworkAgentState, skip: (c: SnmpCredential) => boolean,
+): AnsweredTo | null {
   const { all, shown, cluster } = listFor(device, s)
-  const allowed = all.filter((c) => credentialProblem(c) === null)
+  const allowed = all.filter((c) => credentialProblem(c) === null && !skip(c))
   const usual = allowed.find((c) => acceptsInForce(device, c, cluster, s))
   const change: 'switched' | 'none' | undefined = s.devices.credentialChanged[device.id]
   if (change === 'none' || usual === undefined) return null

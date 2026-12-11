@@ -18,7 +18,7 @@ import { seqPastIds } from './ids'
 import { connectAgentNow, setInstallRegion } from './install'
 import { addEveryMachine, joinMachine } from './joining'
 import { monitoredLoads } from './load'
-import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
+import { addCredential, fillSampleMonitor, replaceCredential, setNeverScanText, setTargetsText } from './monitor'
 import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { clusterAddresses } from './routing'
@@ -355,12 +355,15 @@ export const startedFleet = (): NetworkAgentState =>
 // it stays in force once the saved answer is what says (trapsInForce). `failover: false` joins the 23
 // machines that do work and no spare, as startedWithoutFailover does, so nobody takes over a machine
 // that fails. `advanced` makes the setup advanced before the fill, so the fill keeps cred-2 in the
-// secret manager (secretLive). Built on each call, as a test goes on to change the state it gets.
+// secret manager (secretLive). `dcPoller` adds a third credential, cred-3, the SNMPv3 user dc-poller
+// kept in New Relic, before discovery, so the data centers' devices find it accept it too. Built on
+// each call, as a test goes on to change the state it gets.
 export function live(
-  options: { failover?: boolean; traps?: boolean; advanced?: boolean } = {},
+  options: { failover?: boolean; traps?: boolean; advanced?: boolean; dcPoller?: boolean } = {},
 ): NetworkAgentState {
-  const { failover = true, traps = false, advanced = false } = options
-  const ready = sampleReadyIn(advanced ? 'advanced' : 'simple')
+  const { failover = true, traps = false, advanced = false, dcPoller = false } = options
+  const filled = sampleReadyIn(advanced ? 'advanced' : 'simple')
+  const ready = dcPoller ? withDcPoller(filled) : filled
   const step2 = traps ? { ...ready, monitor: { ...ready.monitor, traps: true } } : ready
   const found = settle(skipDiscovery(startDiscovery(step2)))
   const chosen = moveToPingOnly(found, pingRespondersFound(found).map(({ id }) => id))
@@ -371,10 +374,23 @@ export function live(
   return settle(startRoles(settle(joined)))
 }
 
+// The state with the SNMPv3 user dc-poller added to step 2's list, as a customer adds one: the next
+// credential's id, cred-3 after the sample's two, and the user typed in, kept in New Relic. The data
+// centers' devices accept it as they accept nr-poller.
+function withDcPoller(s: NetworkAgentState): NetworkAgentState {
+  const id = `cred-${s.monitor.nextCredentialSeq}`
+  return replaceCredential(addCredential(s, 'v3'), {
+    id, version: 'v3', user: 'dc-poller', authProtocol: 'SHA-256', authPassphrase: 'Dc-auth-2026',
+    privProtocol: 'AES-256', privPassphrase: 'Dc-priv-2026',
+  })
+}
+
 // live() in an advanced setup, whose fill keeps cred-2 in AWS Secrets Manager under snmp/acme-retail-v3.
 // The secret holds the sample's user, so each device answers to the credential it answers to in live().
-// No machine is on either machine list (fleet.commandRerun, fleet.secretUnreadable).
-export const secretLive = (): NetworkAgentState => live({ advanced: true })
+// No machine is on either machine list (fleet.commandRerun, fleet.secretUnreadable). `dcPoller` adds the
+// SNMPv3 user dc-poller as cred-3 before discovery, which the data centers' devices accept as well.
+export const secretLive = (options: { dcPoller?: boolean } = {}): NetworkAgentState =>
+  live({ advanced: true, ...options })
 
 // Data center's setup, live: dcJoined (Data center keeping flow 4,000 and syslog 800, its machines
 // in) with every machine the setup's plan then needs joined, the failover machine included (the Demo's
