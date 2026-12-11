@@ -12,15 +12,15 @@ import { joinMachine } from '../logic/joining'
 import { monitoredLoads } from '../logic/load'
 import { setFlow, setSyslog } from '../logic/monitor'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
-import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
+import { clusterCapacityAlerts, raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
 import { addresses } from '../logic/routing'
 import { DISCOVERY_RUN_TICKS, scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import {
-  accountOf, discovered, joined, labLive, live, liveCompany, liveOver, nameOf, running, savedAs, settle,
-  startedFleet, upgrading, withoutRules,
+  accountOf, dcLive, dcPartlyLive, discovered, joined, labLive, live, liveCompany, liveOver, nameOf,
+  running, savedAs, settle, startedFleet, upgrading, withClustersLive, withoutRules,
 } from '../logic/testStates'
 import { UPGRADE_TICKS, failImagePull, offerUpgrade, upgradeAll } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
@@ -120,14 +120,15 @@ test('there is no discovery schedule to choose', () => {
 const machinesRegion = () => screen.getByRole('region', { name: 'Machines' })
 const machinesTable = () => within(machinesRegion()).getByRole('table')
 
-// The columns of a row, left to right.
+// The columns of a machine's first line, left to right.
 const [NAME, ROLE, STATUS, VERSION] = [0, 1, 2, 3]
 
-// The rows of the Machines table's body, as the text of their cells.
+// The Machines table's machines, in the order they joined, each as the text of the cells of its first
+// line: a machine is a group of two lines, and the first group holds the header.
 function machineRowsShown() {
-  const [, body] = within(machinesTable()).getAllByRole('rowgroup')
-  return within(body).getAllByRole('row')
-    .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
+  return within(machinesTable()).getAllByRole('rowgroup').slice(1)
+    .map((group) => within(within(group).getAllByRole('row')[0]).getAllByRole('cell')
+      .map((cell) => cell.textContent))
 }
 
 // The row of one machine, by its name.
@@ -315,6 +316,39 @@ test('a role at its limit is an alert: below the problem, above the upgrade bann
   expect(follows(text, effect)).toBe(true)
   expect(follows(effect, screen.getByText(UPGRADE_ROLLING))).toBe(true)
   expect(follows(effect, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+// A cluster's own alert is a capacity alert: with the setup's roles all well within what they take, Data
+// center's flow and syslog, short of their machines, are the only rows, and they stand where the
+// setup's would, above the tables. A cluster with no machine is waiting for it, a problem with its command.
+test("a cluster's capacity alert shows with none of the setup's, above the tables", () => {
+  updateState(() => dcPartlyLive())
+  renderOverview()
+
+  expect(roleCapacityAlerts(getState())).toEqual([])
+  const flow = screen.getByText("Data center's flow is at 100% of what its 2 machines take")
+  expect(follows(flow, screen.getByText("Data center's syslog has no machines yet"))).toBe(true)
+  expect(follows(flow, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+test('a cluster with its machines has no capacity row, and a cluster without one is waiting for it', () => {
+  updateState(() => dcLive())
+  const { unmount } = renderOverview()
+  expect(screen.queryByText(/Data center's (flow|syslog)/)).not.toBeInTheDocument()
+  unmount()
+
+  // West and North are in force, monitoring has started and no machine is named for either yet.
+  updateState(() => withClustersLive())
+  renderOverview()
+  const waiting = screen.getByText('North is waiting for its machine')
+  const [command] = within(waiting.closest('div') as HTMLElement).queryAllByText(/NR_CLUSTERS=north/)
+  expect(command).toBeInTheDocument()
+  expect(clusterCapacityAlerts(getState())).toEqual([])
+
+  // A machine named for North ends its wait, and West's goes on.
+  act(() => updateState((now) => settle(joinMachine(now, { clusters: ['north'] }))))
+  expect(screen.queryByText('North is waiting for its machine')).not.toBeInTheDocument()
+  expect(screen.getByText('West is waiting for its machine')).toBeInTheDocument()
 })
 
 test('the scheduled-discovery alert comes after the upgrade banner and before the tables', () => {

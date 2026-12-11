@@ -12,7 +12,7 @@ import { REGION_FIRST, connectAgentNow, waitingForRegion } from './logic/install
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { isMachineFailed } from './logic/machines'
 import { fillSampleMonitor } from './logic/monitor'
-import { raiseFlowVolume } from './logic/roleCapacity'
+import { growSmallClusters, raiseFlowVolume } from './logic/roleCapacity'
 import { clusterRoleFill } from './logic/roles'
 import { triggerScheduledDiscovery } from './logic/scheduled'
 import { failImagePull, offerUpgrade, releaseMissingVersion } from './logic/upgrade'
@@ -32,6 +32,14 @@ function mergeNextDraftPr(s: NetworkAgentState): NetworkAgentState {
 // Once raised, the reducer does the same.
 function raiseFlow(s: NetworkAgentState): NetworkAgentState {
   return s.golive.started && listenersInForce(s).flow ? raiseFlowVolume(s) : s
+}
+
+// Grows the clusters small enough to share a machine once monitoring has started, as a live fleet's
+// stores grow: their devices then load four times as much. Before the start there is no live fleet to
+// grow, and with no small cluster, or all grown, it hands back the state it was given, which is what
+// turns the button off.
+function growStores(s: NetworkAgentState): NetworkAgentState {
+  return s.golive.started ? growSmallClusters(s) : s
 }
 
 // The machines the Demo can pick to fail: the ones that are connected and have not failed already,
@@ -237,6 +245,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(raiseFlow)}
       >
         Raise flow volume
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={growStores(state) === state}
+        onClick={() => updateState(growStores)}
+      >
+        Grow the small store clusters
       </Button>
       <Button
         variant="ghost"

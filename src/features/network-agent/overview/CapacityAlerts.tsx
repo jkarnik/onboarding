@@ -2,7 +2,11 @@ import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
-import { fillOrderLine, roleCapacityAlerts, takesNextMachine } from '../logic/roleCapacity'
+import { clustersInForce } from '../logic/clusters'
+import { listOf } from '../logic/planText'
+import {
+  clusterCapacityAlerts, fillOrderLine, roleCapacityAlerts, takesNextMachine,
+} from '../logic/roleCapacity'
 import type { RoleCapacityAlert } from '../logic/roleCapacity'
 import { WORK_WORDS } from '../logic/roles'
 import type { WorkRole } from '../logic/roles'
@@ -24,15 +28,29 @@ import { namesKept } from './namesKept'
 // with more than one role alerting, a row of its own under them says the order. The rows are in the
 // order the roles are given out, and with no role near its limit there is no row, so no room is
 // taken. The alerts work nothing out: every sentence comes from the logic (roleCapacityAlerts,
-// takesNextMachine and fillOrderLine in roleCapacity.ts), so they follow a machine that joins.
+// clusterCapacityAlerts, takesNextMachine and fillOrderLine in roleCapacity.ts), so they follow a
+// machine that joins.
+//
+// A cluster that keeps its own machines has alerts of its own, after the setup's: its SNMP polling, as
+// a group when clusters share a machine, and the flow and syslog it keeps. A row of one is the same
+// row, but its "Add a machine" gives the command of the cluster (its id in NR_CLUSTERS), as the
+// machine that joins is named for it and takes its roles in its own order, so the lead-in makes no claim
+// about which one. Clusters that share a machine are told to set up another for one of them, so each
+// has its command, under its name, to pick from. The line about the order the setup's roles fill in
+// is about the setup's roles and doesn't count the clusters' rows.
 
 // The words of the two ways out. The button that adds a machine says its role to a screen reader, as
 // more than one role can be alerting and the buttons would otherwise all have the same name.
 const ADD_LABEL = 'Add a machine'
-const ADD_FOR: Record<WorkRole, string> = {
-  snmp: `${ADD_LABEL} for SNMP polling`, ping: `${ADD_LABEL} for ping only`,
-  flow: `${ADD_LABEL} for flow`, syslog: `${ADD_LABEL} for syslog`,
+const ROLE_FOR: Record<WorkRole, string> = {
+  snmp: 'SNMP polling', ping: 'ping only', flow: 'flow', syslog: 'syslog',
 }
+
+// What the button says to a screen reader: the role, and for a cluster's alert its name too, since the
+// setup's flow and a cluster's flow can both alert ("Add a machine for Data center flow").
+const addFor = (role: WorkRole, clusterNames: readonly string[]): string =>
+  `${ADD_LABEL} for ${clusterNames.length > 0 ? `${listOf(clusterNames)} ` : ''}${ROLE_FOR[role]}`
+
 const POLL_LABEL = 'Poll every 2 min'
 
 // The Profiles page, where the customer sets how often devices are polled.
@@ -41,8 +59,9 @@ const PROFILES_PATH = '/network-agent/profiles'
 // The lead-in over the command: the machine that joins takes on part of the role's work when this role
 // is the one it fills (`takesNext`), all of it when the role has no machine at all (`first`), and the
 // lead-in says no more than to run the command when another role comes first.
+const RUN_IT = 'Run this command on the new machine.'
 const leadInOf = (role: WorkRole, takesNext: boolean, first: boolean): string => {
-  if (!takesNext) return 'Run this command on the new machine.'
+  if (!takesNext) return RUN_IT
   const share = first ? 'the' : 'part of the'
   return `Run this command on the new machine: it joins and takes on ${share} ${WORK_WORDS[role]}.`
 }
@@ -63,6 +82,12 @@ const EFFECT: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSi
 const COMMAND: CSSProperties = { margin: '12px 0 0' }
 const LEAD: CSSProperties = { margin: '0 0 10px' }
 
+// The name of a cluster over its own command, when the alert is of clusters that share a machine and
+// has one command for each: in the text's own colour and bold, with a little room under it, and the
+// commands after the first have room above them.
+const CLUSTER_NAME: CSSProperties = { margin: '0 0 6px', fontWeight: 600 }
+const NEXT_CLUSTER: CSSProperties = { marginTop: 16 }
+
 // The Profiles link is a ghost button, the look of the one beside it: the two ways out are equal
 // choices, and neither is the one to press.
 const POLL_LINK: CSSProperties = buttonLinkStyle('ghost')
@@ -78,17 +103,44 @@ const POLLING = 'Polling every 2 min'
 const effectOf = (pollLessText: string): string =>
   pollLessText.startsWith(POLLING) ? pollLessText : `${POLLING} ${pollLessText}`
 
-// One role that is nearly full: its lines, the ways out beside them, and under them the command once
-// "Add a machine" has opened it. Whether the command is open is the row's own, and goes with the row
-// when the machine joins and the alert with it.
-function CapacityAlertRow({ alert, takesNext, machines }: {
+// The command under a cluster's alert: its own (its id in NR_CLUSTERS) when the alert is of one cluster,
+// and for clusters that share a machine one for each, under its name, since the way out is a machine
+// for one of them and a command naming both would share again.
+function CommandsOfClusters({ clusters }: { clusters: ReadonlyArray<{ id: string; name: string }> }) {
+  if (clusters.length === 1) {
+    return (
+      <>
+        <p style={LEAD}>{RUN_IT}</p>
+        <InstallCommand clusters={[clusters[0].id]} />
+      </>
+    )
+  }
+  return (
+    <>
+      <p style={LEAD}>Run one of these commands on the new machine.</p>
+      {clusters.map(({ id, name }, i) => (
+        <div key={id} style={i === 0 ? undefined : NEXT_CLUSTER}>
+          <p style={CLUSTER_NAME}>{name}</p>
+          <InstallCommand clusters={[id]} />
+        </div>
+      ))}
+    </>
+  )
+}
+
+// One alert: its lines, the ways out beside them, and under them the command once "Add a machine" has
+// opened it. Whether the command is open is the row's own, and goes with the row when the machine
+// joins and the alert with it. `clusters` are the clusters of a cluster's alert, with their names.
+function CapacityAlertRow({ alert, takesNext, machines, clusters }: {
   alert: RoleCapacityAlert; takesNext: boolean; machines: string[]
+  clusters: ReadonlyArray<{ id: string; name: string }>
 }) {
   const [open, setOpen] = useState(false)
   const options = (
     <>
       <Button
-        variant="ghost" aria-label={ADD_FOR[alert.role]} aria-expanded={open} onClick={() => setOpen(!open)}
+        variant="ghost" aria-label={addFor(alert.role, clusters.map(({ name }) => name))}
+        aria-expanded={open} onClick={() => setOpen(!open)}
       >
         {ADD_LABEL}
       </Button>
@@ -104,26 +156,36 @@ function CapacityAlertRow({ alert, takesNext, machines }: {
       {alert.pollLessText !== undefined && <p style={EFFECT}>{effectOf(alert.pollLessText)}</p>}
       {open && (
         <div style={COMMAND}>
-          <p style={LEAD}>{leadInOf(alert.role, takesNext, machines.length === 0)}</p>
-          <InstallCommand />
+          {clusters.length > 0
+            ? <CommandsOfClusters clusters={clusters} />
+            : (
+              <>
+                <p style={LEAD}>{leadInOf(alert.role, takesNext, machines.length === 0)}</p>
+                <InstallCommand />
+              </>
+            )}
         </div>
       )}
     </AlertRow>
   )
 }
 
-// The rows of the roles that are nearly full, one after the other, to stand among the other alerts, and
-// after them, when more than one role alerts, the row that says the order the roles fill in. A
-// fragment, not a box of its own, so that its rows keep the same gap between them as the others do.
+// The rows of the alerts, one after the other, to stand among the other alerts: first those of the
+// roles of the setup that are nearly full, then those of the clusters, and after them, when more than
+// one of the setup's roles alerts, the row that says the order those roles fill in. A fragment, not a
+// box of its own, so that its rows keep the same gap between them as the others do. A cluster's alert
+// can have a role the setup's has too, so a row is keyed by its role and its clusters together.
 export function CapacityAlerts() {
   const state = useNetworkAgent()
   const order = fillOrderLine(state)
+  const inForce = clustersInForce(state)
   return (
     <>
-      {roleCapacityAlerts(state).map((alert) => (
+      {[...roleCapacityAlerts(state), ...clusterCapacityAlerts(state)].map((alert) => (
         <CapacityAlertRow
-          key={alert.role} alert={alert} takesNext={takesNextMachine(state, alert.role)}
-          machines={state.fleet.roles[alert.role]}
+          key={`${alert.role} ${(alert.clusters ?? []).join(',')}`} alert={alert}
+          takesNext={takesNextMachine(state, alert.role)} machines={state.fleet.roles[alert.role]}
+          clusters={(alert.clusters ?? []).flatMap((id) => inForce.filter((c) => c.id === id))}
         />
       ))}
       {order !== null && (

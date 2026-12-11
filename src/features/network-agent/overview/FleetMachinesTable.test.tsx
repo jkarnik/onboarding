@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import { failMachine } from '../logic/failover'
-import { named, nameOf, startedFleet, startedWithoutFailover } from '../logic/testStates'
+import { joinMachine } from '../logic/joining'
+import {
+  dcFlow, dcLive, named, nameOf, settle, startedFleet, startedWithoutFailover, withClustersLive,
+} from '../logic/testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
 import { FleetMachinesTable } from './FleetMachinesTable'
@@ -40,39 +43,59 @@ function tickUpgrade(s: NetworkAgentState, count: number): NetworkAgentState {
 const region = () => screen.getByRole('region', { name: 'Machines' })
 const machinesTable = () => within(region()).getByRole('table')
 
-// The rows of the table's body: its first row group holds the header.
-function bodyRows() {
-  const [, body] = within(machinesTable()).getAllByRole('rowgroup')
-  return within(body).getAllByRole('row')
-}
+// The groups of the table's body, one for each machine, in the order they joined: its first row group
+// holds the header. A machine is two lines, the second under the first.
+const machineGroups = () => within(machinesTable()).getAllByRole('rowgroup').slice(1)
 
-// The columns, left to right.
-const COLUMNS = ['Machine', 'Role', 'Status', 'Version', 'Share', 'Load', 'Host', 'Polls']
+// The columns of a machine's first line, left to right, and the fields of its second.
+const COLUMNS = ['Machine', 'Role', 'Status', 'Version', 'Load']
 
-// What a cell says, a line at a time: the host and the polls are two lines, each in a box of its
-// own, and every other cell is one line.
+// What a cell shows, a line at a time: a machine's name and its clusters, the host and the polls are
+// each in a box of their own, and every other cell is one line.
 function linesOf(cell: HTMLElement): string[] {
   const lines = Array.from(cell.querySelectorAll('div'), (line) => line.textContent ?? '')
   return lines.length > 0 ? lines : [cell.textContent ?? '']
 }
 
-// The row of the machine with this name, cell by cell under the name of its column.
-function rowOf(name: string): Record<string, string[]> {
-  for (const row of bodyRows()) {
-    const cells = within(row).getAllByRole('cell')
-    if (cells[0].textContent === name) {
-      return Object.fromEntries(cells.map((cell, i) => [COLUMNS[i], linesOf(cell)]))
-    }
-  }
-  throw new Error(`the table has no row for ${name}`)
+// The name of the machine of a group: the first line of its first cell.
+const nameOfGroup = (group: HTMLElement): string =>
+  linesOf(within(within(group).getAllByRole('row')[0]).getAllByRole('cell')[0])[0]
+
+// The group of the machine with this name.
+function groupOf(name: string): HTMLElement {
+  const group = machineGroups().find((each) => nameOfGroup(each) === name)
+  if (group === undefined) throw new Error(`the table has no row for ${name}`)
+  return group
 }
 
-test('the columns are machine, role, status, version, share, load, host and polls', () => {
+// What the first line says under the name of its column, and the second under the name of each field
+// (Share, Host and Polls), a line at a time.
+function rowOf(name: string): Record<string, string[]> {
+  const [first, second] = within(groupOf(name)).getAllByRole('row')
+  const cells = within(first).getAllByRole('cell')
+  const fields = [...second.querySelectorAll('dt')].map(
+    (term): [string, string[]] => [term.textContent ?? '', linesOf(term.nextElementSibling as HTMLElement)],
+  )
+  return Object.fromEntries([...cells.map((cell, i): [string, string[]] => [COLUMNS[i], linesOf(cell)]), ...fields])
+}
+
+test('the columns are machine, role, status, version and load, and share, host and polls are a second line', () => {
   updateState(() => up())
   render(<FleetMachinesTable />)
 
+  // The header names the five columns of a machine's first line. Under each, a second line, spanning
+  // them, says its share, its host and its polls, each under its name.
   const headers = within(machinesTable()).getAllByRole('columnheader')
   expect(headers.map((header) => header.textContent)).toEqual(COLUMNS)
+  for (const group of machineGroups()) {
+    const [first, second] = within(group).getAllByRole('row')
+    expect(within(first).getAllByRole('cell')).toHaveLength(COLUMNS.length)
+    expect(within(second).getAllByRole('cell')).toHaveLength(1)
+    expect(within(second).getByRole('cell')).toHaveAttribute('colspan', String(COLUMNS.length))
+    expect([...second.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(
+      ['Share', 'Host', 'Polls'],
+    )
+  }
 })
 
 test('one row per machine with its role and share', () => {
@@ -81,9 +104,10 @@ test('one row per machine with its role and share', () => {
 
   // A row for each of the 23 machines, in the order they joined, with the role each holds and, for
   // each flow and syslog machine, the address its slot holds.
-  const rows = bodyRows().map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
-  expect(rows.map(([name]) => name)).toEqual(named(1, 23))
-  expect(rows.map(([, role]) => role)).toEqual([
+  const names = machineGroups().map(nameOfGroup)
+  const rows = names.map((name) => rowOf(name))
+  expect(names).toEqual(named(1, 23))
+  expect(rows.map(({ Role }) => Role[0])).toEqual([
     ...Array(12).fill('SNMP polling'),
     ...Array.from({ length: 8 }, (_, i) => `Flow · holds 10.20.0.${31 + i} UDP 9995`),
     'Syslog · holds 10.20.0.41 UDP 514', 'Syslog · holds 10.20.0.42 UDP 514',
@@ -91,8 +115,8 @@ test('one row per machine with its role and share', () => {
   ])
   // The share is what its container takes: an SNMP machine's devices and the ranges they sit in, a
   // flow or syslog machine's records or messages a second, and none for the failover machine.
-  const shares = rows.map(([, , , , share]) => share)
-  expect(shares.slice(0, 12).every((share) => /^\d+ devices · 10\./.test(share ?? ''))).toBe(true)
+  const shares = rows.map(({ Share }) => Share[0])
+  expect(shares.slice(0, 12).every((share) => /^\d+ devices · 10\./.test(share))).toBe(true)
   expect(shares.slice(12)).toEqual([
     ...Array(8).fill('1,500 records a second'), ...Array(2).fill('1,500 messages a second'),
     'none; stands in for any machine',
@@ -190,17 +214,14 @@ test('a machine named in a share stays whole, so it is never broken at its hyphe
   updateState(() => tickUpgrade(all, UPGRADE_TICKS))
   render(<FleetMachinesTable />)
 
-  const shareOf = (name: string) => {
-    const row = bodyRows().find((r) => within(r).getAllByRole('cell')[0].textContent === name)
-    return within(row as HTMLElement).getAllByRole('cell')[4]
-  }
+  const shareOf = (name: string) => within(groupOf(name)).getByText('Share').nextElementSibling as HTMLElement
   const names = (cell: HTMLElement) => [...cell.querySelectorAll('span')].map((span) => span.textContent)
   expect(names(shareOf(ONE))).toEqual([FAILOVER])
   expect(names(shareOf(FAILOVER))).toEqual([ONE])
   shareOf(ONE).querySelectorAll('span').forEach((span) => expect(span).toHaveStyle({ whiteSpace: 'nowrap' }))
 
   // The pill of the machine that stands in names the machine too, and keeps it whole as well.
-  const pill = within(shareOf(FAILOVER).parentElement as HTMLElement).getByText(/^Standing in for/)
+  const pill = within(groupOf(FAILOVER)).getByText(/^Standing in for/)
   const inPill = [...pill.querySelectorAll('span')].filter((span) => span.textContent === ONE)
   expect(inPill).toHaveLength(1)
   expect(inPill[0]).toHaveStyle({ whiteSpace: 'nowrap' })
@@ -280,9 +301,9 @@ test('the table sits in a region that scrolls sideways and that the keyboard can
   expect(within(region()).queryAllByRole('link')).toEqual([])
 })
 
-// The table is 985 px wide at the least. jsdom does no layout, so a test gives the box the width it has
-// when the page leaves the table `box` px: 990 with the notes off at 1,280 px, 581 with them on.
-const TABLE_WIDTH = 985
+// The table is 525 px wide at the least. jsdom does no layout, so a test gives the box the width it has
+// when the page leaves the table `box` px: 581 with the notes on at 1,280 px and 633 at 1,366.
+const TABLE_WIDTH = 525
 function boxOf(box: number) {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(box)
   vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(Math.max(box, TABLE_WIDTH))
@@ -299,48 +320,100 @@ function scrollTo(left: number) {
   fireEvent.scroll(region())
 }
 
-test('the table is 985 px wide at the least, and its columns add up to the whole of it', () => {
+test('the table is 525 px wide at the least, and its columns add up to the whole of it', () => {
   updateState(() => up())
   render(<FleetMachinesTable />)
 
-  expect(machinesTable().style.minWidth).toBe('985px')
+  expect(machinesTable().style.minWidth).toBe('525px')
   const widths = [...machinesTable().querySelectorAll('th')].map((th) => Number.parseFloat(th.style.width))
-  expect(widths).toHaveLength(8)
+  expect(widths).toHaveLength(5)
   expect(widths.reduce((total, width) => total + width, 0)).toBeCloseTo(100, 5)
 })
 
 test('a table that is wider than its box shows a fade at the edge where it is cut', () => {
-  // The notes on at 1,280 px leave the table 581 px of its 985: the right edge is cut. Scrolling to the middle
-  // cuts both edges, and the end of the table cuts the left one only.
-  boxOf(581)
+  // A window too narrow for the notes' column leaves the table 400 px of its 525: the right edge is cut.
+  // Scrolling to the middle cuts both edges, and the end of the table cuts the left one only.
+  boxOf(400)
   updateState(() => up())
   render(<FleetMachinesTable />)
 
   expect(fades()).toEqual(['right'])
-  scrollTo(200)
+  scrollTo(60)
   expect(fades()).toEqual(['left', 'right'])
-  scrollTo(404)
+  scrollTo(125)
   expect(fades()).toEqual(['left'])
   scrollTo(0)
   expect(fades()).toEqual(['right'])
 })
 
-test('a table that fits its box has no fade, as with the notes off at 1,280 px', () => {
-  boxOf(990)
-  updateState(() => up())
-  render(<FleetMachinesTable />)
+test.each([[581, 'on at 1,280 px'], [633, 'on at 1,366 px'], [990, 'off at 1,280 px']])(
+  'a table that fits its box, %i px, has no fade, as with the notes %s',
+  (box) => {
+    boxOf(box)
+    updateState(() => up())
+    render(<FleetMachinesTable />)
 
-  expect(fades()).toEqual([])
-})
+    expect(fades()).toEqual([])
+  },
+)
 
 test('the fades are not read out and take no clicks', () => {
-  boxOf(581)
+  boxOf(400)
   updateState(() => up())
   render(<FleetMachinesTable />)
 
   const [fade] = (region().parentElement as HTMLElement).querySelectorAll('[data-cut]')
   expect(fade).toHaveAttribute('aria-hidden', 'true')
   expect(fade).toHaveStyle({ pointerEvents: 'none' })
+})
+
+// A machine named for clusters says which in its first cell, under its name (Q17): there is no column
+// for them, as the table has no room for one.
+test("a cluster's machine names its cluster under its name, and the setup's machines name none", () => {
+  // West's machine and then one named for West and North together, the first machine being the setup's.
+  const west = settle(joinMachine(withClustersLive(), { clusters: ['west'] }))
+  updateState(() => settle(joinMachine(west, { clusters: ['west', 'north'] })))
+  render(<FleetMachinesTable />)
+
+  expect(rowOf(nameOf(1)).Machine).toEqual([nameOf(1)])
+  expect(rowOf(nameOf(2)).Machine).toEqual([nameOf(2), 'West'])
+  expect(rowOf(nameOf(3)).Machine).toEqual([nameOf(3), 'West and North'])
+})
+
+test("the machines of a cluster's flow and syslog name it, and a failover machine standing in names it too", () => {
+  const live = dcLive()
+  const [first] = dcFlow(live)
+  const failover = live.fleet.roles.failover[0]
+  updateState(() => live)
+  const { unmount } = render(<FleetMachinesTable />)
+  expect(rowOf(first)).toMatchObject({ Machine: [first, 'Data center'] })
+  expect(rowOf(first).Role[0]).toMatch(/^Flow/)
+  expect(rowOf(failover).Machine).toEqual([failover])
+  unmount()
+
+  // The flow machine fails and the failover machine takes its place: it holds the cluster's flow slot
+  // and works for the cluster, and so says so, while the machine that failed keeps its own.
+  updateState(() => failMachine(live, first))
+  render(<FleetMachinesTable />)
+  expect(rowOf(failover)).toMatchObject({ Machine: [failover, 'Data center'], Status: ['Online'] })
+  expect(rowOf(failover).Role[0]).toMatch(/^Flow/)
+  expect(rowOf(first)).toMatchObject({ Machine: [first, 'Data center'], Status: ['Offline'] })
+})
+
+test("a failover machine standing in while a cluster's machine upgrades names that cluster", () => {
+  // The roll upgrades the failover machine, -01 (the setup's) and then -02, one of Data center's SNMP
+  // polling machines, while -24 stands in for it: -24 runs Data center's devices and says so, though
+  // it holds no place of the cluster's.
+  const live = dcLive()
+  const failover = live.fleet.roles.failover[0]
+  updateState(() => tickUpgrade(upgradeAll(offerUpgrade(live)), 2 * UPGRADE_TICKS))
+  render(<FleetMachinesTable />)
+
+  expect(rowOf(failover)).toMatchObject({
+    Machine: [failover, 'Data center'], Status: [`Standing in for ${nameOf(2)}`],
+  })
+  expect(rowOf(nameOf(2)).Machine).toEqual([nameOf(2), 'Data center'])
+  expect(rowOf(nameOf(1)).Machine).toEqual([nameOf(1)])
 })
 
 test('before monitoring has started a line says there are no machines to show', () => {

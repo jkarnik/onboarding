@@ -9,7 +9,7 @@ import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { RoutingDiagram } from '../golive/RoutingDiagram'
 import { fleetMachineRows } from '../logic/machineRows'
-import { roleCapacityAlerts } from '../logic/roleCapacity'
+import { clusterCapacityAlerts, roleCapacityAlerts } from '../logic/roleCapacity'
 import { routing } from '../logic/routing'
 import {
   canRunDiscoveryNow, discoveryLine, discoveryRunFraction, runDiscoveryNow,
@@ -114,11 +114,11 @@ function Section({ title, headingRef, note, children }: {
 // upgrade banner hands the focus to `focusGoesTo` when it goes with the focus on it, and the image
 // alert does when "Try again" takes the focus off the page with it.
 //
-// The capacity alerts and the upgrade banner each have a note, pinned to them while they show, so a
-// fleet with neither has no pin for them. The upgrade banner is mounted anew when its note comes or
-// goes, with the offer. That loses nothing: the count of machines that can be upgraded, which it
-// keeps to move the focus when a press takes one away, starts from the count it finds, and a focus
-// on its text when it goes is moved by the row's cleanup (BannerRow).
+// The capacity alerts, the setup's and the clusters' together, and the upgrade banner each have a note,
+// pinned to them while they show, so a fleet with neither has no pin for them. The upgrade banner is
+// mounted anew when its note comes or goes, with the offer. That loses nothing: the count of machines
+// that can be upgraded, which it keeps to move the focus when a press takes one away, starts from the
+// count it finds, and a focus on its text when it goes is moved by the row's cleanup (BannerRow).
 function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
   const state = useNetworkAgent()
   const banner = <UpgradeBanner focusGoesTo={focusGoesTo} />
@@ -127,7 +127,7 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
       <RecoveryPanel />
       <CredentialAlerts />
       <ProblemList />
-      {roleCapacityAlerts(state).length > 0 && (
+      {roleCapacityAlerts(state).length + clusterCapacityAlerts(state).length > 0 && (
         <Noted note={LIVE_NOTES.overviewCapacity}>
           <CapacityAlerts />
         </Noted>

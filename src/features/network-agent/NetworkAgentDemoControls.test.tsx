@@ -23,7 +23,9 @@ import { addEveryMachine, joinMachine } from './logic/joining'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { placesOf } from './logic/places'
 import { startReplacement } from './logic/recovery'
-import { raiseFlowVolume, roleCapacityAlerts } from './logic/roleCapacity'
+import {
+  clusterCapacityAlerts, growSmallClusters, raiseFlowVolume, roleCapacityAlerts,
+} from './logic/roleCapacity'
 import { roleOf } from './logic/roles'
 import { addressOfMachine } from './logic/routing'
 import { addScheduled, runDiscoveryNow, triggerScheduledDiscovery } from './logic/scheduled'
@@ -32,8 +34,8 @@ import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
   DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, dcJoined, discovered,
-  filledSample, lastMachine, liveCompany, nameOf, running, sampleReady, savedAs, settle, startedFleet,
-  withClustersLive, withDataCenter, withMachines, withStatus,
+  filledSample, lastMachine, liveCompany, nameOf, running, sampleReady, savedAs, settle, smallClusters,
+  startedFleet, withClustersLive, withDataCenter, withMachines, withStatus,
 } from './logic/testStates'
 import {
   IMAGE_ARRIVES_TICKS, failImagePull, offerUpgrade, releaseMissingVersion, upgradeAll,
@@ -1226,13 +1228,6 @@ function savedCluster(s: NetworkAgentState, name: string, targetsText: string): 
   return saved
 }
 
-// The presenter's sample with two small clusters, Stores north and Stores south (two stores' ranges
-// each), discovery run to the end.
-const smallClusters = (): NetworkAgentState => {
-  const north = savedCluster(sampleReady(), 'Stores north', '10.64.60.0/25')
-  return settle(skipDiscovery(startDiscovery(savedCluster(north, 'Stores south', '10.64.60.128/25'))))
-}
-
 test('Connect a cluster\'s machine offers West and North, and joins a machine named for the one picked', async () => {
   const user = userEvent.setup()
   updateState(() => withClustersLive())
@@ -1323,6 +1318,52 @@ test("Connect a cluster's machine is off with no cluster, and while discovery is
   render(<NetworkAgentDemoControls />)
   expect(clusterChoices()).toEqual([])
   expect(clusterButton()).toBeDisabled()
+})
+
+// "Grow the small store clusters" (step 7): the clusters small enough to share a machine send four times
+// as much, so the machine two of them share is full. The Demo's two small clusters, Stores north and
+// Stores south, on one machine named for both, monitoring started, are at 23% of it.
+const growButton = () => screen.getByRole('button', { name: 'Grow the small store clusters' })
+const STORES = ['stores-north', 'stores-south']
+const sharingStores = (): NetworkAgentState =>
+  joinMachine(settle(startRoles(smallClusters())), { clusters: STORES })
+
+test('Grow the small store clusters grows the small ones once, and the shared machine alerts', async () => {
+  const user = userEvent.setup()
+  updateState(() => sharingStores())
+  render(<NetworkAgentDemoControls />)
+  expect(growButton()).toBeEnabled()
+  expect(clusterCapacityAlerts(getState())).toEqual([])
+
+  await user.click(growButton())
+
+  // The same state the reducer gives, the button is off for as long as nothing is left to grow, and
+  // the machine the two share is at 90%.
+  expect(getState()).toEqual(growSmallClusters(sharingStores()))
+  expect(getState().fleet.grownClusters).toEqual(STORES)
+  expect(growButton()).toBeDisabled()
+  expect(clusterCapacityAlerts(getState()).map(({ text }) => text)).toEqual([
+    'Stores north and Stores south need more than this machine takes. Set up another machine for one of them.',
+  ])
+})
+
+test('Grow the small store clusters is off with no small cluster, and until monitoring has started', () => {
+  // West and North take most of a machine each, so neither is small, and the Acme sample has no cluster.
+  updateState(() => withClustersLive())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(growButton()).toBeDisabled()
+  unmount()
+
+  // The small clusters are grown by a live fleet's growth: before the start there is nothing to grow.
+  updateState(() => smallClusters())
+  const before = render(<NetworkAgentDemoControls />)
+  expect(getState().golive.started).toBe(false)
+  expect(growButton()).toBeDisabled()
+  before.unmount()
+
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(growButton()).toBeDisabled()
 })
 
 // "Change a credential on the devices" (step 7): on two head office devices the credential they answer to

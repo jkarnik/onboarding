@@ -2,28 +2,38 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { StatusPill } from '../../../components/ui/StatusPill'
 import { useNetworkAgent } from '../data/networkAgentStore'
+import { clustersInForce } from '../logic/clusters'
 import { fleetMachineRows } from '../logic/machineRows'
 import type { FleetMachineRow, FleetMachineStatus } from '../logic/machineRows'
+import { placeClusters } from '../logic/places'
+import { listOf } from '../logic/planText'
+import { isWorkRole, roleOf } from '../logic/roles'
 import { countOf } from '../logic/targets'
+import { standsInFor } from '../logic/upgrade'
+import type { NetworkAgentState } from '../types'
 import { HeaderRow } from './HeaderRow'
 import { namesKept } from './namesKept'
 import { CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 
-// The Overview's table of machines, by role (step 7): a row for each machine that has joined, in the
-// order they joined. A row says the role the machine holds, with the address it holds if any, whether
-// it is online, upgrading, standing in for another machine or not responding, the version it runs, the
-// share of the work its one container takes, how full that makes it, the figures of its host and, for
-// a machine that polls SNMP, how its polls go. It is one table in place of round 1's two, of machines
-// and of collectors, as a machine now runs one container. The table keeps nothing of its own and
-// works nothing out. Every figure and word comes from the rows (fleetMachineRows,
-// machineRows.ts), so the table follows a machine that joins, the work that moves to the failover
-// machine when another fails or upgrades, and a machine that is replaced. A machine that has stopped
-// responding reports nothing, so a dash stands where its load, host and polls would be, and a dash
-// stands for any figure a machine has none of, like the polls of a machine that doesn't poll.
+// The Overview's table of machines, by role (step 7): a group of two lines for each machine that has
+// joined, in the order they joined. The first line says who the machine is and how it is: its name with
+// the clusters it works for under it, if any (Q17), the role it holds with the address it holds if any,
+// whether it is online, upgrading, standing in for another machine or not responding, the version it
+// runs and how full that makes its one container. The second line, under it across the table, says what
+// it does: the share of the work its container takes, the figures of its host and, for a machine that
+// polls SNMP, how its polls go. Eight columns in one line would be 985 px wide, more than the room the
+// notes leave the table (581 px at 1,280 and 633 at 1,366), so the second line is what lets the table
+// fit them. It is one table in place of round 1's two, of machines and of collectors, as a machine now
+// runs one container. Beyond the names of its clusters, which the table reads from the machine and its
+// place (clusterNamesOf), it works nothing out. Every figure and word comes from the rows
+// (fleetMachineRows, machineRows.ts), so the table follows a machine that joins, the work that moves to
+// the failover machine when another fails or upgrades, and a machine that is replaced. A machine that
+// has stopped responding reports nothing, so a dash stands where its load, host and polls would be, and
+// a dash stands for any figure a machine has none of, like the polls of a machine that doesn't poll.
 //
 // No row has a button or a link, as the table has no action for a machine. With nothing in it that
 // takes the focus, the box it scrolls in takes the focus itself, as a region of its own, or a keyboard
-// user could not reach the columns that are off the page.
+// user could not reach what is off the page in a window too narrow for the table.
 
 // What stands in place of the table until monitoring has started, which is when machines get rows.
 const NOTHING = 'No machines yet: monitoring has not started.'
@@ -34,29 +44,24 @@ const NO_FIGURE = '—'
 // The widths are fixed, so the columns stay where they are when a status changes from "Online" to
 // "Standing in for nyc-netagent-04", and they add up to 100%. At TABLE_MIN_WIDTH they give each column
 // the room its longest line needs at 13 px, with the cell's 20 px of padding, measured in the browser:
-// the machine's name ("nyc-netagent-24") 124 px, the status pill ("Upgrading to 2.4.1") 138, the load
-// ("600%") 57, the polls ("6 timeouts · 41 ms") 131, the host's longer line ("Disk 20% · 0.6 MB/s /
-// 85 kB/s") 199, and the role 150, enough for "10.20.0.31 UDP 9995" to stand on a second line under
-// "Flow · holds". The share is left the 120 px that remain, so it wraps to a second line ("1,500
-// records a" over "second"), as it already does for the two subnets of a machine. A status with more
-// words than its column takes wraps to a second line. A name in a share, "running on nyc-netagent-23",
-// is wider than the share and keeps a line of its own, its last few px in the cell's padding.
+// the machine's name ("nyc-netagent-24") 124 px, the role 148, enough for "10.20.0.31 UDP 9995" to
+// stand on a second line under "Flow · holds", the status pill 130, the version 66 and the load ("600%")
+// 57. A status with more words than its column takes ("Upgrading to 2.4.1", "Standing in for
+// nyc-netagent-04") wraps to a second line.
 const COLUMNS = [
-  { name: 'Machine', width: '12.59%' },
-  { name: 'Role', width: '15.23%' },
-  { name: 'Status', width: '14.03%' },
-  { name: 'Version', width: '6.7%' },
-  { name: 'Share', width: '12.16%' },
-  { name: 'Load', width: '5.77%' },
-  { name: 'Host', width: '20.18%' },
-  { name: 'Polls', width: '13.34%' },
+  { name: 'Machine', width: '23.62%' },
+  { name: 'Role', width: '28.19%' },
+  { name: 'Status', width: '24.76%' },
+  { name: 'Version', width: '12.57%' },
+  { name: 'Load', width: '10.86%' },
 ]
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell. It is the width the
-// columns above are worked out at. The page leaves the table 990 px at 1,280 px with the notes off, so
-// it needs no scrolling there; with the notes on it has 581 px at 1,280 and 633 at 1,366, and the box
-// shows a fade at the edge where the table is cut off (ScrollBox).
-const TABLE_MIN_WIDTH = 985
+// columns above are worked out at, and under the room the notes leave the table: 581 px at 1,280 px,
+// 633 at 1,366 and 611 at 901, the narrowest window that has their rail (measured in the browser). So
+// with the notes on or off the table fits whole; a window narrower than that shows a fade at the edge
+// where it is cut off (ScrollBox).
+const TABLE_MIN_WIDTH = 525
 
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
@@ -112,22 +117,65 @@ function PollsCell({ row }: { row: Readonly<FleetMachineRow> }) {
   )
 }
 
-// One machine: a cell for each column. The status is a pill (pillOf), and the load, host and polls
-// are dashes where the row has no figure. The share of a machine that runs its work on another, and
-// the status of one that stands in for another, name that machine, and the name is kept whole
-// (namesKept): the columns are narrower than a name and a line could otherwise break it at its hyphen.
-function BodyRow({ row, machines }: { row: Readonly<FleetMachineRow>; machines: string[] }) {
+// A first line's cell has little room under it, as the second line is part of the same machine, and the
+// second line's cell has none above it and no line over it. It spans the five columns and holds the share,
+// the host and the polls side by side, the host the widest as its lines are the longest.
+const FIRST_CELL: CSSProperties = { ...CELL, paddingBottom: 2 }
+const SECOND_CELL: CSSProperties = { padding: '0 10px 8px', textAlign: 'left', verticalAlign: 'top' }
+const FIELDS: CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr)',
+  columnGap: 12, margin: 0,
+}
+
+// A field of the second line: its name in the grey of a label, over what it says.
+const FIELD_NAME: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 12 }
+const FIELD_VALUE: CSSProperties = { margin: 0 }
+
+// The clusters a machine works for, under its name, in the grey of a hint.
+const CLUSTERS: CSSProperties = { color: 'var(--muted)' }
+
+function Field({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <tr>
-      <td style={CELL}>{row.name}</td>
-      <td style={CELL}>{row.role}</td>
-      <td style={CELL}><StatusPill status={pillOf(row.status)} label={namesKept(row.status, machines)} /></td>
-      <td style={CELL}>{row.version}</td>
-      <td style={CELL}>{namesKept(row.share, machines)}</td>
-      <td style={CELL}><Figure value={percentText(row.load)} /></td>
-      <td style={CELL}><HostCell row={row} /></td>
-      <td style={CELL}><PollsCell row={row} /></td>
-    </tr>
+    <div>
+      <dt style={FIELD_NAME}>{name}</dt>
+      <dd style={FIELD_VALUE}>{children}</dd>
+    </div>
+  )
+}
+
+// One machine, as a group of its own with two lines. The first has a cell for each column: the name
+// with its clusters under it, the role, the status as a pill (pillOf), the version and the load. The
+// second has what the machine does and how: its share, its host and its polls, each under its name and
+// a dash where the row has no figure. The share of a machine that runs its work on another, and the
+// status of one that stands in for another, name that machine, and the name is kept whole (namesKept):
+// the columns are narrower than a name and a line could otherwise break it at its hyphen.
+function MachineRows({ row, machines, clusters }: {
+  row: Readonly<FleetMachineRow>; machines: string[]; clusters: string[]
+}) {
+  return (
+    <tbody>
+      <tr>
+        <td style={FIRST_CELL}>
+          <div>{row.name}</div>
+          {clusters.length > 0 && <div style={CLUSTERS}>{listOf(clusters)}</div>}
+        </td>
+        <td style={FIRST_CELL}>{row.role}</td>
+        <td style={FIRST_CELL}>
+          <StatusPill status={pillOf(row.status)} label={namesKept(row.status, machines)} />
+        </td>
+        <td style={FIRST_CELL}>{row.version}</td>
+        <td style={FIRST_CELL}><Figure value={percentText(row.load)} /></td>
+      </tr>
+      <tr>
+        <td colSpan={COLUMNS.length} style={SECOND_CELL}>
+          <dl style={FIELDS}>
+            <Field name="Share">{namesKept(row.share, machines)}</Field>
+            <Field name="Host"><HostCell row={row} /></Field>
+            <Field name="Polls"><PollsCell row={row} /></Field>
+          </dl>
+        </td>
+      </tr>
+    </tbody>
   )
 }
 
@@ -184,11 +232,28 @@ function ScrollBox({ children }: { children: ReactNode }) {
   )
 }
 
+// The names of the clusters a machine works for, in the order of step 2's list: the clusters its
+// command names (`-e NR_CLUSTERS=`), or none for a machine of no cluster. The machine that holds a
+// place of a role works for the clusters of the place (placeClusters, places.ts), which follow the place
+// after a takeover, so a failover machine that took over a cluster's machine names that cluster. One
+// that stands in for a machine while it upgrades holds no place, and names the clusters of the machine
+// it stands in for (standsInFor).
+function clusterNamesOf(
+  s: NetworkAgentState, name: string, standIn: ReturnType<typeof standsInFor>,
+): string[] {
+  const held = roleOf(s, standIn !== null && standIn.by === name ? standIn.for : name)
+  const named = s.machines.find((machine) => machine.name === name)?.clusters ?? []
+  const ids = held !== null && isWorkRole(held.role) ? placeClusters(s, held.role, held.slot) : named
+  return clustersInForce(s).filter(({ id }) => ids.includes(id)).map((cluster) => cluster.name)
+}
+
 // The table of machines, in a region that scrolls sideways where the page is too narrow for it and
 // that the keyboard can reach. With no machine to show, a line says so in place of the table.
 export function FleetMachinesTable() {
-  const rows = fleetMachineRows(useNetworkAgent())
+  const state = useNetworkAgent()
+  const rows = fleetMachineRows(state)
   const machines = rows.map(({ name }) => name)
+  const standIn = standsInFor(state)
 
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
 
@@ -198,11 +263,11 @@ export function FleetMachinesTable() {
         <thead>
           <HeaderRow columns={COLUMNS} />
         </thead>
-        <tbody>
-          {rows.map((row) => (
-            <BodyRow key={row.name} row={row} machines={machines} />
-          ))}
-        </tbody>
+        {rows.map((row) => (
+          <MachineRows
+            key={row.name} row={row} machines={machines} clusters={clusterNamesOf(state, row.name, standIn)}
+          />
+        ))}
       </table>
     </ScrollBox>
   )
