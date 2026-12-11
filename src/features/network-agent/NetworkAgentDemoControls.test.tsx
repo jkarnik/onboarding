@@ -16,7 +16,7 @@ import { newClusterDraft, saveCluster } from './logic/clusterEdits'
 import { startRoles } from './logic/containers'
 import { credentialAlerts } from './logic/credentialAlerts'
 import { deviceStatusCounts, stopSnmpOnDevices, takeDevicesOffline } from './logic/deviceStatus'
-import { skipDiscovery, startDiscovery } from './logic/discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
 import { failMachine, failureBanners } from './logic/failover'
@@ -1452,9 +1452,12 @@ test('Change a credential on the devices is off until monitoring has started, an
 // the ones New devices lists. It waits for monitoring to start, and is on only while traps are in force.
 const sendTrapsButton = () => screen.getByRole('button', { name: 'Send traps' })
 
+// Traps turned on after discovery is done are in force once saved (trapsAnswerInForce), as Save changes does.
+const trapsOn = (s: NetworkAgentState): NetworkAgentState => applyLiveMonitor(setTraps(s, true))
+
 test('Send traps adds 1,204 to the traps of today each time, while traps are in force', async () => {
   const user = userEvent.setup()
-  updateState(() => setTraps(liveOver(), true))
+  updateState(() => trapsOn(liveOver()))
   render(<NetworkAgentDemoControls />)
   expect(trapsInForce(getState())).toBe(true)
   expect(sendTrapsButton()).toBeEnabled()
@@ -1463,7 +1466,7 @@ test('Send traps adds 1,204 to the traps of today each time, while traps are in 
   await user.click(sendTrapsButton())
 
   expect(getState().devices.traps.today).toBe(1204)
-  expect(getState()).toEqual(sendTraps(setTraps(liveOver(), true)))
+  expect(getState()).toEqual(sendTraps(trapsOn(liveOver())))
   expect(sendTrapsButton()).toBeEnabled()
 
   await user.click(sendTrapsButton())
@@ -1479,7 +1482,7 @@ test('Send traps is off with traps off, and until monitoring has started', () =>
   off.unmount()
 
   // Traps answered Yes in step 2, but monitoring has not started: no traps come in yet.
-  updateState(() => setTraps(discovered(), true))
+  updateState(() => trapsOn(discovered()))
   render(<NetworkAgentDemoControls />)
   expect(trapsInForce(getState())).toBe(true)
   expect(getState().golive.started).toBe(false)
