@@ -12,8 +12,7 @@ import { ruleKey } from './ruleKey'
 import { runsOf, scannedRuns, sizeOfRuns } from './scanRuns'
 import { setupIdNumber } from './setupNames'
 import {
-  discoveryEstimate, inTargets, ipToNumber, parseTargets, parseVolume, type TargetEntry,
-  type TargetProblem,
+  discoveryEstimate, ipToNumber, parseTargets, parseVolume, type TargetEntry, type TargetProblem,
 } from './targets'
 
 // parseVolume lives in targets.ts, where clusters.ts reads it without importing this file; it is
@@ -62,16 +61,22 @@ export function setNeverScanText(s: NetworkAgentState, text: string): NetworkAge
   return patchMonitor(s, { neverScanText: text })
 }
 
+// Whether a line of the list is this address alone: a single address, or a range of just that one.
+export function isOwnEntry(entries: readonly TargetEntry[], address: number): boolean {
+  return entries.some((entry) => entry.start === address && entry.end === address)
+}
+
 // One address on its own line at the end of step 2's main list, as an Add of the traps' New devices puts
 // it there. The list as typed is kept, less the blank space after its last line. The very state comes
-// back for something that is no single address, and for an address the list already covers, by a line of
-// its own or inside a range. Saving it is applyLiveMonitor's (discovery.ts, which imports this file, so
-// the two are put together in addSender, logic/traps.ts).
+// back for something that is no single address, and for an address that already has a line of its own;
+// one that only a range covers gets its own line all the same, as that is what says it was added. Saving
+// it is applyLiveMonitor's (discovery.ts, which imports this file, so the two are put together in
+// addSender, logic/traps.ts).
 export function addTargetAddress(s: NetworkAgentState, address: string): NetworkAgentState {
   const number = ipToNumber(address)
   if (number === null) return s
   const text = s.monitor.targetsText
-  if (inTargets(parseTargets(text).entries, number)) return s
+  if (isOwnEntry(parseTargets(text).entries, number)) return s
   const kept = text.trimEnd()
   return setTargetsText(s, kept === '' ? address : `${kept}\n${address}`)
 }
