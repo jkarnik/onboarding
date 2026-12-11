@@ -851,3 +851,42 @@ test('a machine named for one of two sharing clusters leaves their place waiting
   expect(waitingWork(both)).toEqual([])
   expect(settleRoles(both)).toBe(both)
 })
+
+// A spare named for both of two small clusters takes the waiting place of one cluster's own machine,
+// which widens the place to both. The other cluster's own machine is then more than it needs, and the
+// same settling gives it up, so the state settles to itself (Q26). On Stores north and Stores south,
+// which one machine takes together (smallClusters), with no failover machine.
+function storesOf(): { live: NetworkAgentState; one: string; other: string } {
+  const live = settle(startRoles(smallClusters()))
+  const [one, other] = clusterPlans(live).map(({ cluster }) => cluster.id)
+  return { live, one, other }
+}
+
+test("a spare named for both clusters takes one cluster's waiting place, and the other's own machine is given up at once", () => {
+  const { live, one, other } = storesOf()
+  const [first] = live.fleet.roles.snmp
+  const withOwn = joinMachine(joinMachine(live, { clusters: [one] }), { clusters: [other] })
+  const [ownOne, ownOther] = [one, other].map((id) => clusterMachines(withOwn, id)[0])
+  const spared = joinMachine(withOwn, { clusters: [one, other] })
+  const spare = lastMachine(spared).name
+  expect(roleOf(spared, spare)).toBeNull()
+  const settled = settleRoles(failMachine(spared, ownOne))
+  expect(settled.fleet.roles.snmp).toEqual([first, spare])
+  expect([ownOne, ownOther].map((name) => roleOf(settled, name))).toEqual([null, null])
+  expect(waitingWork(settled)).toEqual([])
+  expect(settleRoles(settled)).toBe(settled)
+})
+
+test("a machine named for both clusters that joins after the failure leaves the roles settled", () => {
+  const { live, one, other } = storesOf()
+  const [first] = live.fleet.roles.snmp
+  const withOwn = joinMachine(joinMachine(live, { clusters: [one] }), { clusters: [other] })
+  const [ownOne, ownOther] = [one, other].map((id) => clusterMachines(withOwn, id)[0])
+  const failed = failMachine(withOwn, ownOne)
+  expect(waitingWork(failed)).toEqual([ownOne])
+  const joined = joinMachine(failed, { clusters: [one, other] })
+  expect(joined.fleet.roles.snmp).toEqual([first, lastMachine(joined).name])
+  expect([ownOne, ownOther].map((name) => roleOf(joined, name))).toEqual([null, null])
+  expect(waitingWork(joined)).toEqual([])
+  expect(settleRoles(joined)).toBe(joined)
+})
