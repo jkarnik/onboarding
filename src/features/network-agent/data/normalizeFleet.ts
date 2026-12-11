@@ -85,7 +85,9 @@ function normalizeRemovedClusters(
 // number from 0 up, and -0 comes back as 0 (tickCountOr). `grownClusters` is a list of cluster ids,
 // repaired as a list of names (namesOr), so a save from before the Demo could grow clusters loads
 // with none. `otherNetwork` is repaired the same way, so a save from before the Demo could put a
-// cluster in another network loads with none. A field that is not part of the state is not kept.
+// cluster in another network loads with none. `removedClusters` is repaired entry by entry
+// (normalizeRemovedClusters), and a save from before it loads with none. A field that is not part of
+// the state is not kept.
 export function normalizeFleet(saved: unknown, initial: FleetState): FleetState {
   if (!isRecord(saved)) return initial
   return {
