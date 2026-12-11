@@ -268,8 +268,10 @@ export function carriedOver(s: NetworkAgentState): string[] {
     [...awaiting.carried, ...awaiting.carriedResponders].map(({ device }) => device.id))
 }
 
-// The carried devices that are polled with SNMP, each with its load: what the setup's SNMP polling
-// machines still carry for the clusters (collectorPlan, plan.ts). Shared, so read-only.
+// The carried devices that are polled with SNMP, as the cluster loads them (a grown cluster's at four
+// times, grownLoads): the entries the setup's SNMP polling machines carry for the clusters, which the
+// setup's plan takes in place of the state's own entries of the same devices (setupSnmpLoads, plan.ts).
+// Shared, so read-only.
 export const carriedSnmpLoads = oncePerState(
   (s): ReadonlyArray<Readonly<LoadedDevice>> =>
     detailsOf(s).flatMap(({ awaiting }) => awaiting.carried.filter(({ mode }) => mode === 'snmp')),

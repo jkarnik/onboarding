@@ -279,6 +279,43 @@ test('devices a new cluster takes stay where they are until its machine connects
   expect(clusterShares(joined)[lastMachine(joined).name]).toBe(868)
 })
 
+// A cluster added after go live and then grown (the Demo's "Grow the small store clusters"): its devices
+// send four times what they did, and while they are carried over the setup's machines poll them, so the
+// setup's plan keeps every one of them and loads each four times (Ruling, merge concern 3).
+const grownWest = (s: NetworkAgentState): NetworkAgentState =>
+  ({ ...s, fleet: { ...s.fleet, grownClusters: ['west'] } })
+
+test("a grown cluster's carried devices stay in the setup's plan at four times the load", () => {
+  const added = westAdded(fleet())
+  const before = collectorPlan(added)
+  expect([before.devices, before.load, before.collectors.length]).toEqual([9870, 9870, 12])
+  const grown = grownWest(added)
+  expect(carriedOver(grown)).toHaveLength(868)
+  const plan = collectorPlan(grown)
+  expect([plan.devices, plan.load]).toEqual([9870, 9870 + 3 * 868])
+  expect(plan.load).toBe(12474)
+  // The carried devices are whole units of load, which pack worse than at one times: 18 collectors
+  // for the setup, not 12, and the machines the plan asks for are those collectors.
+  expect(plan.collectors).toHaveLength(18)
+  expect(roleNeeds(grown).snmp).toBe(18)
+  // Only the carried devices load more: West's own plan holds the same devices at four times.
+  expect(clusterPlans(grown)[0]).toMatchObject({ devices: 868, load: 4 * 868 })
+})
+
+test("a grown cluster's carried devices count at four times once its first machine is in", () => {
+  const joined = withWestMachine(westAdded(fleet()))
+  const grown = grownWest(joined)
+  const carried = carriedOver(grown).length
+  expect(carriedOver(joined)).toEqual([])
+  // Grown, West's plan needs more than one machine, so the blocks past its first have none yet.
+  expect(carried).toBeGreaterThan(0)
+  const plan = collectorPlan(grown)
+  const own = clusterShares(grown)[lastMachine(grown).name]
+  expect(plan.devices).toBe(9870 - own)
+  expect(plan.load).toBe(9870 - 868 + 4 * carried)
+  expect(roleNeeds(grown).snmp).toBe(plan.collectors.length)
+})
+
 test('a device monitored for the first time in a cluster waits for its machine', () => {
   const camera = buildInventory().find((d) => d.ip.startsWith('10.64.1.') && d.category === 'camera')!
   const added = includeDevice(westAdded(fleet()), camera.id)
