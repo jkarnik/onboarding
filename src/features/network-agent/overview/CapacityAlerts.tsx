@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
+import { Noted } from '../../../components/notes/Noted'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { clustersInForce } from '../logic/clusters'
 import { listOf } from '../logic/planText'
@@ -11,6 +12,7 @@ import type { RoleCapacityAlert } from '../logic/roleCapacity'
 import { WORK_WORDS } from '../logic/roles'
 import type { WorkRole } from '../logic/roles'
 import { useNetworkAgent } from '../data/networkAgentStore'
+import { LIVE_NOTES } from '../notes/liveNotes'
 import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
 import { namesKept } from './namesKept'
@@ -37,7 +39,10 @@ import { namesKept } from './namesKept'
 // machine that joins is named for it and takes its roles in its own order, so the lead-in makes no claim
 // about which one. Clusters that share a machine are told to set up another for one of them, so each
 // has its command, under its name, to pick from. The line about the order the setup's roles fill in
-// is about the setup's roles and doesn't count the clusters' rows.
+// is about the setup's roles and doesn't count the clusters' rows. The clusters' note is pinned to the
+// clusters' rows together while there are any, inside the capacity note's box that holds every row; with
+// none of the setup's rows above them they start that box, so its pin stands under the capacity note's
+// (`stacked`) and not on it.
 
 // The words of the two ways out. The button that adds a machine says its role to a screen reader, as
 // more than one role can be alerting and the buttons would otherwise all have the same name.
@@ -179,15 +184,22 @@ export function CapacityAlerts() {
   const state = useNetworkAgent()
   const order = fillOrderLine(state)
   const inForce = clustersInForce(state)
+  const row = (alert: RoleCapacityAlert) => (
+    <CapacityAlertRow
+      key={`${alert.role} ${(alert.clusters ?? []).join(',')}`} alert={alert}
+      takesNext={takesNextMachine(state, alert.role)} machines={state.fleet.roles[alert.role]}
+      clusters={(alert.clusters ?? []).flatMap((id) => inForce.filter((c) => c.id === id))}
+    />
+  )
+  const ofSetup = roleCapacityAlerts(state), ofClusters = clusterCapacityAlerts(state)
   return (
     <>
-      {[...roleCapacityAlerts(state), ...clusterCapacityAlerts(state)].map((alert) => (
-        <CapacityAlertRow
-          key={`${alert.role} ${(alert.clusters ?? []).join(',')}`} alert={alert}
-          takesNext={takesNextMachine(state, alert.role)} machines={state.fleet.roles[alert.role]}
-          clusters={(alert.clusters ?? []).flatMap((id) => inForce.filter((c) => c.id === id))}
-        />
-      ))}
+      {ofSetup.map(row)}
+      {ofClusters.length > 0 && (
+        <Noted note={LIVE_NOTES.liveClusters} stacked={ofSetup.length === 0}>
+          {ofClusters.map(row)}
+        </Noted>
+      )}
       {order !== null && (
         <AlertRow>
           <p style={ORDER}>{order}</p>

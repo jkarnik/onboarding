@@ -24,13 +24,15 @@ import { countOf } from './targets'
 // the machines it runs on. `text` is the sentence the Overview shows beside the label. A problem about
 // devices lists their `devices`, by hostname, for the Overview to show under it, and a problem about
 // clusters lists their ids as `clusters`, so the Overview shows the command that sets up a machine for
-// them.
+// them. A problem about devices whose access lists leave the failover machine out is marked
+// `accessList`, which is how the Overview finds the one its note is pinned to.
 export interface Problem {
   readonly kind: 'device' | 'agent'
   readonly label: 'Device or network issue' | 'Agent or machine issue'
   readonly text: string
   readonly devices?: readonly string[]
   readonly clusters?: readonly string[]
+  readonly accessList?: true
 }
 
 // A problem of each kind, with the label that goes with its kind.
@@ -175,7 +177,7 @@ function refuseFailoverProblems(s: NetworkAgentState): Problem[] {
       (one
         ? 'Add the machine to its access list, or it goes unpolled while the machine stands in.'
         : 'Add it to their access lists, or they go unpolled while it stands in.')
-    return [deviceProblem(text, hostnames)]
+    return [{ ...deviceProblem(text, hostnames), accessList: true }]
   })
 }
 

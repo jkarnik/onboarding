@@ -247,6 +247,24 @@ test('a block has its pin at the top right corner of its box', () => {
   expect(corner).toHaveStyle({ position: 'absolute', top: '-8px', right: '-8px' })
 })
 
+test("a block noted inside another has its pin under the other's, on the same edge", () => {
+  render(
+    <NotesLayout>
+      <Noted note={FIRST}>
+        <Noted stacked note={SECOND}><p>Both</p></Noted>
+      </Noted>
+    </NotesLayout>,
+  )
+
+  const outer = screen.getByRole('img', { name: 'Note 1' }).parentElement
+  const inner = screen.getByRole('img', { name: 'Note 2' }).parentElement
+  // The outer's pin is 20px tall from 8px above the corner, and the inner's starts 4px under it.
+  expect(outer).toHaveStyle({ position: 'absolute', top: '-8px', right: '-8px' })
+  expect(inner).toHaveStyle({ position: 'absolute', top: '16px', right: '-8px' })
+  expect(boxOf('Both')).toContainElement(screen.getByRole('img', { name: 'Note 2' }))
+  expect(boxOf('Both')).not.toContainElement(screen.getByRole('img', { name: 'Note 1' }))
+})
+
 test('an inline element has its pin just after it, with its card under the row', () => {
   render(<Noted inline note={FIRST}><button type="button">Copy</button></Noted>)
 

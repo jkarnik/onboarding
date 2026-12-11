@@ -26,6 +26,10 @@ const OFF: CSSProperties = { display: 'contents' }
 // the pin: a click at the pin's place goes to what is under it.
 const CORNER: CSSProperties = { position: 'absolute', top: -8, right: -8, pointerEvents: 'none' }
 
+// The pin of a block whose corner another note's pin already holds: under that pin, 4px below it, on
+// the same edge. Its top is the first pin's 20px and the 4px gap, less the 8px the pins stand above.
+const CORNER_BELOW: CSSProperties = { ...CORNER, top: 16 }
+
 // Space around the card. Under a block it is 8px below the content. Under an inline element it
 // takes the whole row, and the row's gap gives the space above it.
 const CARD_BLOCK: CSSProperties = { marginTop: 8 }
@@ -40,6 +44,10 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 //
 // The pin takes no clicks, but it does cover the box's top right corner. A control that sits there
 // is better noted `inline`, so that its pin stands beside it and not over it.
+//
+// A block noted inside another noted block, at the same top right corner (two notes on one element),
+// is given `stacked`, and its pin stands under the other's instead of on it. It does nothing to an
+// `inline` element, whose pin is beside it already.
 //
 // Cautions for a screen:
 // - Wrap a whole block, a button, a heading or a line of text of its own, never a word inside a
@@ -58,9 +66,10 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 // - A Noted inside a Modal shows only its pin on a wide page, because its card goes to the page's
 //   rail, behind the dialog. It gets its card under the element if the dialog has a `NotesLayout`
 //   of its own.
-export function Noted({ note, inline = false, children }: {
+export function Noted({ note, inline = false, stacked = false, children }: {
   note: Note
   inline?: boolean
+  stacked?: boolean
   children: ReactNode
 }) {
   const on = useNotesOn()
@@ -92,7 +101,7 @@ export function Noted({ note, inline = false, children }: {
   return (
     <Box ref={keepBox} style={look}>
       {children}
-      {pin && (inline ? pin : <span style={CORNER}>{pin}</span>)}
+      {pin && (inline ? pin : <span style={stacked ? CORNER_BELOW : CORNER}>{pin}</span>)}
       {number !== undefined && cardHere && (
         <div style={inline ? CARD_INLINE : CARD_BLOCK}>
           <NoteCard note={note} number={number} />

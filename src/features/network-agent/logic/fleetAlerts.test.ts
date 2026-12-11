@@ -468,8 +468,11 @@ test("the devices of a cluster that refuse the failover machine are a device iss
   const west = loadsInCluster(s, 'west')
     .filter(({ mode }) => mode === 'snmp').slice(0, REFUSING).map(({ device }) => device.hostname)
   expect(refusing(s)).toEqual([
-    { ...device(refuseText('in West ')), devices: west },
+    { ...device(refuseText('in West ')), devices: west, accessList: true },
   ])
+  // Only these problems are marked as the access lists' (the Overview pins the note to the first), and
+  // the others the fleet has are not.
+  expect(problems(s).filter(({ accessList }) => accessList)).toEqual(refusing(s))
 })
 
 // The state with the first `count` devices in no cluster refusing the failover machine, as the Demo
@@ -482,7 +485,9 @@ function refusingOutside(s: NetworkAgentState, count: number): NetworkAgentState
 test("the devices in no cluster that refuse it say so, while clusters are in force", () => {
   const s = refusingOutside(withFailover(), REFUSING)
   const hostnames = loadsOutsideClusters(s).slice(0, REFUSING).map(({ device }) => device.hostname)
-  expect(refusing(s)).toEqual([{ ...device(refuseText('in no cluster ')), devices: hostnames }])
+  expect(refusing(s)).toEqual([
+    { ...device(refuseText('in no cluster ')), devices: hostnames, accessList: true },
+  ])
 })
 
 test("with no cluster in force the devices that refuse it are said without a place", () => {
@@ -495,6 +500,7 @@ test("with no cluster in force the devices that refuse it are said without a pla
       'Add it to their access lists, or they go unpolled while it stands in.',
     ),
     devices: hostnames,
+    accessList: true,
   }])
 })
 
