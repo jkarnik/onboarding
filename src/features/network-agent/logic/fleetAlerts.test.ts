@@ -1,10 +1,12 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
-import { setClusterTargets } from './clusterEdits'
+import {
+  addCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate, setClusterTargets,
+} from './clusterEdits'
 import { clusterPlans } from './clusterPlan'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containers'
 import { NO_PING_HOSTNAMES, devicesPolledBy } from './deviceStatus'
-import { pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
+import { applyLiveMonitor, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { problems, refuseFailoverSample } from './fleetAlerts'
 import { addEveryMachine, joinMachine } from './joining'
@@ -14,7 +16,7 @@ import { setOfflineAfter } from './polling'
 import { advance } from './simulation'
 import {
   discovered, live, named, nameOf, running, sampleReady, settle, startedFleet,
-  startedWithoutFailover, upgrading, withClusters, withClustersLive, withDataCenter,
+  startedWithoutFailover, upgrading, withClusters, withClustersLive, withDataCenter, withDataCenterLive,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
 
@@ -437,6 +439,122 @@ test("the clusters' waits come after the machines' upgrade lines", () => {
   expect(agents).toEqual([
     agent(pausesText(ONE, 'SNMP polling')), waiting('West', 'west'), waiting('North', 'north'),
   ])
+})
+
+// A cluster whose flow or syslog moves onto machines of its own after go live (spec §4, "Editing
+// later", 09 Task 1b): its devices keep sending to the setup's machines until the customer points them
+// at the cluster's machines' addresses, as those connect, and the Overview says so. Data center
+// (10.10.0.0/20 and 10.10.16.0/21, the setup's credentials, number 1) is added to the live fleet keeping
+// `flowRate` flow records a second and saved, as Save changes saves it, so it kept neither flow nor
+// syslog when monitoring started and is carried (carriedClusters). Its plan: 3 SNMP polling machines
+// and 3 for its 4,000 flow, taking the machines that join in that order.
+const addDcLive = (s: NetworkAgentState, flowRate: string): NetworkAgentState => {
+  let added = addCluster(s, 'Data center')
+  added = setClusterTargets(added, 'data-center', '10.10.0.0/20\n10.10.16.0/21')
+  added = setClusterFlow(added, 'data-center', true)
+  added = setClusterFlowRate(added, 'data-center', flowRate)
+  return applyLiveMonitor(added)
+}
+
+// The state with `count` more machines joined for Data center.
+const withDcMachines = (s: NetworkAgentState, count: number): NetworkAgentState => {
+  let joined = s
+  for (let i = 0; i < count; i++) joined = joinMachine(joined, { clusters: ['data-center'] })
+  return joined
+}
+
+// The problem that says where Data center's flow goes meanwhile, as the Overview lists it.
+const carriedFlow = (s: NetworkAgentState) =>
+  problems(s).find(({ text }) => text.startsWith("Data center's flow"))
+
+test('the Overview says where its devices send meanwhile', () => {
+  expect(problems(addDcLive(live(), '4000')).map((p) => p.text)).toContain(
+    "Data center's flow is waiting for its machines (0 of 3 in). Until they're in, its devices keep sending flow to your setup's machines: point them at Data center's machines' addresses as each connects.")
+})
+
+test("its traps keep going to the setup's trap address until they are pointed at its own", () => {
+  let s = addDcLive(live({ traps: true }), '4000')
+  for (let i = 0; i < clusterPlans(s)[0].machines; i++) s = joinMachine(s, { clusters: ['data-center'] })
+  expect(problems(s).find((p) => p.text.startsWith("Data center's flow"))?.text)
+    .toMatch(/ Its devices' SNMP traps keep going to 10\.20\.0\.23 until you point them at 10\.30\.1\.23\.$/)
+})
+
+test('the problem is an agent issue that names the cluster, so the Overview shows its command', () => {
+  expect(carriedFlow(addDcLive(live(), '4000'))).toMatchObject({
+    kind: 'agent', label: 'Agent or machine issue', clusters: ['data-center'],
+  })
+})
+
+test('the count of its machines in follows them, and the problem goes once every place is held', () => {
+  const s = addDcLive(live(), '4000')
+  const snmp = clusterPlans(s)[0].machines
+  expect(carriedFlow(withDcMachines(s, snmp + 1))?.text).toContain('flow is waiting for its machines (1 of 3 in).')
+  expect(carriedFlow(withDcMachines(s, snmp + 2))?.text).toContain('(2 of 3 in)')
+  expect(carriedFlow(withDcMachines(s, snmp + 3))).toBeUndefined()
+  expect(clusterProblems(withDcMachines(s, snmp + 3))).toEqual([])
+})
+
+test('a carried cluster has this problem and no wait for its machine, which would say the same twice', () => {
+  const s = addDcLive(live(), '4000')
+  // Data center has devices and none of its machines is in, so 07's wait would have named it.
+  expect(clusterPlans(s)[0].devices).toBeGreaterThan(0)
+  expect(problems(s).map(({ text }) => text)).not.toContain('Data center is waiting for its machine')
+  expect(clusterProblems(s).map(({ text }) => text.split(' is waiting')[0])).toEqual(["Data center's flow"])
+})
+
+test('a cluster that kept its flow when monitoring started has no such problem', () => {
+  const s = withDataCenterLive()
+  expect(carriedFlow(s)).toBeUndefined()
+  expect(clusterProblems(s)).toEqual([waiting('Data center', 'data-center')])
+})
+
+test('flow and syslog moved together are said in one line, with the machines of both counted', () => {
+  let s = setClusterSyslog(addCluster(live(), 'Data center'), 'data-center', true)
+  s = setClusterSyslogRate(setClusterFlowRate(setClusterFlow(s, 'data-center', true), 'data-center', '4000'), 'data-center', '800')
+  s = applyLiveMonitor(setClusterTargets(s, 'data-center', '10.10.0.0/20\n10.10.16.0/21'))
+  expect(carriedFlow(s)?.text).toMatch(
+    /^Data center's flow and syslog are waiting for its machines \(0 of 4 in\)\. Until they're in, its devices keep sending flow and syslog to your setup's machines: /)
+})
+
+test("a name ending in s takes an apostrophe alone, in both of the line's places", () => {
+  let s = addCluster(live(), 'West stores')
+  s = setClusterTargets(s, 'west-stores', '10.10.0.0/20\n10.10.16.0/21')
+  s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west-stores', true), 'west-stores', '4000'))
+  expect(clusterProblems(s).map(({ text }) => text)).toEqual([
+    "West stores' flow is waiting for its machines (0 of 3 in). Until they're in, its devices keep sending " +
+    "flow to your setup's machines: point them at West stores' machines' addresses as each connects.",
+  ])
+})
+
+test("the traps line waits for the cluster's own trap address to be live, and for traps to be on", () => {
+  // Traps are off: the setup has no trap address, and no sentence about one.
+  expect(carriedFlow(addDcLive(live(), '4000'))?.text).not.toContain('traps')
+  // Traps are on, and none of Data center's machines is in, so nobody holds its trap address yet.
+  const s = addDcLive(live({ traps: true }), '4000')
+  expect(carriedFlow(s)?.text).not.toContain('traps')
+  const polling = withDcMachines(s, 1)
+  expect(carriedFlow(polling)?.text).toContain("Its devices' SNMP traps keep going to 10.20.0.23")
+})
+
+test("a cluster that kept its syslog when monitoring started has its traps at its own address already", () => {
+  const s = withDcMachines(addDcLive(live({ traps: true }), '4000'), 1)
+  const { baseline } = s.golive
+  // Data center kept syslog when monitoring started, so its trap address was in use then.
+  const syslogKept = {
+    ...s,
+    golive: {
+      ...s.golive,
+      baseline: {
+        ...baseline!,
+        clusters: [{
+          id: 'data-center', seq: 1, targetsText: '', neverScanText: '', excludeText: '',
+          credentialIds: null, flow: false, flowRate: '', syslog: true, syslogRate: '800',
+        }],
+      },
+    },
+  }
+  expect(carriedFlow(syslogKept)?.text).toMatch(/\(0 of 3 in\)/)
+  expect(carriedFlow(syslogKept)?.text).not.toContain('traps')
 })
 
 // Devices that refuse the failover machine (07, Task 6): a device answers SNMP only from the addresses

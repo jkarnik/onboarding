@@ -1,7 +1,7 @@
 import type { NetworkAgentState } from '../types'
 import { machineAddress } from './allowList'
-import { clusterPlans } from './clusterPlan'
-import { clustersInForce } from './clusters'
+import { carriedClusters, clusterPlans } from './clusterPlan'
+import { clustersInForce, possessive } from './clusters'
 import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
 import { loadsInCluster, loadsOutsideClusters } from './load'
@@ -10,6 +10,7 @@ import { oncePerState } from './memo'
 import { listOf } from './planText'
 import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
 import { countOf } from './targets'
+import { clusterTrapAddress, trapAddress } from './trapAddresses'
 
 // Step 7, "Fleet view": what the Overview warns about. The problems the fleet has, each labeled as
 // a device or network issue or as an agent or machine issue. Nothing here is saved. Every line is
@@ -129,12 +130,49 @@ function upgradeProblems(s: NetworkAgentState): Problem[] {
 // up for it. A cluster takes the first machine named for it for its SNMP polling, so one machine ends
 // the wait, a machine named for several clusters ends each one's, and a machine that has stopped
 // responding still holds the slot, which the banner about it says (failureBanners, failover.ts) and
-// which is no wait for a machine. In the order of step 2's list.
+// which is no wait for a machine. A cluster whose flow or syslog is carried by the setup's machines
+// (carriedProblems) has that line instead, which says the same of its machines, so it has no line
+// here. In the order of step 2's list.
 function waitingProblems(s: NetworkAgentState): Problem[] {
   if (!s.golive.started) return []
+  const carried = new Set(carriedClusters(s).map(({ cluster }) => cluster.id))
   return clusterPlans(s).flatMap(({ cluster, devices }) => {
-    if (devices === 0 || clusterRoleFill(s, cluster.id).snmp.held > 0) return []
+    if (devices === 0 || carried.has(cluster.id) || clusterRoleFill(s, cluster.id).snmp.held > 0) return []
     return [{ ...agentProblem(`${cluster.name} is waiting for its machine`), clusters: [cluster.id] }]
+  })
+}
+
+// The sentence about a carried cluster's traps, or '' when there is none to say. Its devices' traps keep
+// going to the setup's trap address until they are pointed at the cluster's own, which is so when the
+// cluster's own is live (a machine of its own holds it) and it had none when monitoring started, as it
+// kept neither flow nor syslog then or didn't exist (`golive.baseline`). A cluster that kept one of
+// them then had its devices pointed at its own trap address already, and a save made before the
+// clusters were kept has none to say.
+function carriedTrapsText(s: NetworkAgentState, clusterId: string): string {
+  const before = s.golive.baseline?.clusters?.find(({ id }) => id === clusterId)
+  if (before !== undefined && (before.flow || before.syslog)) return ''
+  const own = clusterTrapAddress(s, clusterId)
+  const setup = trapAddress(s)
+  if (own === null || !own.live || setup === null) return ''
+  return ` Its devices' SNMP traps keep going to ${setup.ip} until you point them at ${own.ip}.`
+}
+
+// A cluster whose flow or syslog moved onto machines of its own after go live and whose machines aren't
+// all in (carriedClusters), once monitoring has started: one agent or machine issue for each, in the
+// order of step 2's list, that says where its devices send meanwhile ("Data center's flow is waiting
+// for its machines (0 of 3 in). Until they're in, its devices keep sending flow to your setup's
+// machines: point them at Data center's machines' addresses as each connects."), ending with a sentence
+// about its traps when they go there too (carriedTrapsText). It lists the cluster's id as `clusters`,
+// so the Overview shows the command that sets up its machines, and it goes once every place is held.
+function carriedProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
+  return carriedClusters(s).map(({ cluster, kinds, held, need }) => {
+    const [name, what] = [possessive(cluster.name), kinds.join(' and ')]
+    const text = `${name} ${what} ${kinds.length === 1 ? 'is' : 'are'} waiting for its machines ` +
+      `(${held} of ${need} in). Until they're in, its devices keep sending ${what} to your setup's ` +
+      `machines: point them at ${name} machines' addresses as each connects.` +
+      carriedTrapsText(s, cluster.id)
+    return { ...agentProblem(text), clusters: [cluster.id] }
   })
 }
 
@@ -200,9 +238,10 @@ export function refuseFailoverSample(s: NetworkAgentState): NetworkAgentState {
   return { ...s, devices: { ...s.devices, refuseFailover: [...s.devices.refuseFailover, ...added] } }
 }
 
-// The agent and machine issues: the machines upgrading, then the clusters waiting for their machines.
+// The agent and machine issues: the machines upgrading, then the clusters waiting for their machines,
+// then those whose flow or syslog the setup's machines carry until their own are in.
 function agentProblems(s: NetworkAgentState): Problem[] {
-  return [...upgradeProblems(s), ...waitingProblems(s)]
+  return [...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s)]
 }
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent
