@@ -1,6 +1,6 @@
 import type { Cluster, NetworkAgentState } from '../types'
 import { machineAddress } from './allowList'
-import { carriedClusters, clusterPlans, keepsKind } from './clusterPlan'
+import { carriedClusters, clusterPlans, clusterWaiting, keepsKind } from './clusterPlan'
 import { clustersInForce, possessive } from './clusters'
 import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
@@ -135,13 +135,16 @@ function upgradeProblems(s: NetworkAgentState): Problem[] {
 // the wait, a machine named for several clusters ends each one's, and a machine that has stopped
 // responding still holds the slot, which the banner about it says (failureBanners, failover.ts) and
 // which is no wait for a machine. A cluster whose flow or syslog is carried by the setup's machines
-// (carriedProblems) has that line instead, which says the same of its machines, so it has no line
-// here. In the order of step 2's list.
+// (carriedProblems) has that line instead while the setup's machines poll all its devices, which they
+// do for those monitored before it took them (carriedDevices), so it has no line here. A device
+// monitored for the first time in it is polled by nobody until its machine connects (clusterWaiting),
+// so the wait shows beside the carried line while one waits. In the order of step 2's list.
 function waitingProblems(s: NetworkAgentState): Problem[] {
   if (!s.golive.started) return []
   const carried = new Set(carriedClusters(s).map(({ cluster }) => cluster.id))
   return clusterPlans(s).flatMap(({ cluster, devices }) => {
-    if (devices === 0 || carried.has(cluster.id) || clusterRoleFill(s, cluster.id).snmp.held > 0) return []
+    const polledMeanwhile = carried.has(cluster.id) && clusterWaiting(s, cluster.id).length === 0
+    if (devices === 0 || polledMeanwhile || clusterRoleFill(s, cluster.id).snmp.held > 0) return []
     return [{ ...agentProblem(`${cluster.name} is waiting for its machine`), clusters: [cluster.id] }]
   })
 }

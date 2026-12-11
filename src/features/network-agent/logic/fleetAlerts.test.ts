@@ -3,12 +3,14 @@ import type { NetworkAgentState } from '../types'
 import {
   addCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate, setClusterTargets,
 } from './clusterEdits'
-import { clusterPlans } from './clusterPlan'
+import { clusterPlans, clusterWaiting } from './clusterPlan'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containers'
 import { NO_PING_HOSTNAMES, devicesPolledBy } from './deviceStatus'
 import { applyLiveMonitor, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
+import { includeDevice } from './exclusions'
 import { failMachine } from './failover'
 import { problems, refuseFailoverSample } from './fleetAlerts'
+import { buildInventory } from './inventory'
 import { addEveryMachine, joinMachine } from './joining'
 import { loadsInCluster, loadsOutsideClusters, monitoredLoads } from './load'
 import { setFlow, setTargetsText, setTraps } from './monitor'
@@ -501,6 +503,31 @@ test('a carried cluster has this problem and no wait for its machine, which woul
   expect(clusterPlans(s)[0].devices).toBeGreaterThan(0)
   expect(problems(s).map(({ text }) => text)).not.toContain('Data center is waiting for its machine')
   expect(clusterProblems(s).map(({ text }) => text.split(' is waiting')[0])).toEqual(["Data center's flow"])
+})
+
+// West (10.64.0.0/22, 868 devices) added after go live keeping 4,000 flow records a second, saved, and a
+// camera of its range that nobody monitored before included: the setup's machines poll the 868 devices
+// that were monitored, and nobody polls the camera until West's machine connects (clusterWaiting).
+const westWithNewCamera = (): NetworkAgentState => {
+  const camera = buildInventory().find((d) => d.ip.startsWith('10.64.1.') && d.category === 'camera')!
+  let s = addCluster(up(), 'West')
+  s = setClusterTargets(s, 'west', '10.64.0.0/22')
+  s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', '4000'))
+  return includeDevice(s, camera.id)
+}
+
+test("a carried cluster's newly included device that nobody polls still shows the wait for its machine", () => {
+  const s = westWithNewCamera()
+  expect(clusterWaiting(s, 'west')).toHaveLength(1)
+  expect(clusterProblems(s).map(({ text }) => text)).toEqual([
+    'West is waiting for its machine',
+    expect.stringMatching(/^West's flow is waiting for its machines \(0 of 3 in\)\./),
+  ])
+  expect(clusterProblems(s).map(({ clusters }) => clusters)).toEqual([['west'], ['west']])
+  // Its machine connects and polls the camera: the wait ends, and the flow line stays.
+  const polled = joinMachine(s, { clusters: ['west'] })
+  expect(clusterWaiting(polled, 'west')).toEqual([])
+  expect(clusterProblems(polled).map(({ text }) => text.split(' is waiting')[0])).toEqual(["West's flow"])
 })
 
 test('a cluster that kept its flow when monitoring started has no such problem', () => {
