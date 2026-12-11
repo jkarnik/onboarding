@@ -19,6 +19,7 @@ beforeEach(() => localStorage.clear())
 
 const EMPTY_MESSAGE = 'Profiles appear here after discovery matches your devices.'
 const DEFAULTS = 'How every device is monitored, unless its profile says otherwise'
+const DEFAULTS_SIMPLE = 'How every device is monitored'
 const PROFILES = '/network-agent/profiles'
 
 // What the editor sends the customer back with after a save.
@@ -141,7 +142,7 @@ test('before discovery the Profiles page shows its empty state', () => {
   expect(screen.getByRole('button', { name: 'Resume setup' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Back to setup' })).not.toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
-  expect(screen.queryByRole('heading', { name: DEFAULTS })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: /^How every device is monitored/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^Notes: / })).not.toBeInTheDocument()
 })
 
@@ -193,7 +194,7 @@ test('in a simple setup it has the defaults and a table with no lists or customi
   expect(getState().mode).toBe('simple')
   renderAt()
 
-  const defaults = screen.getByRole('heading', { level: 2, name: DEFAULTS })
+  const defaults = screen.getByRole('heading', { level: 2, name: DEFAULTS_SIMPLE })
   expect(screen.getByRole('checkbox', { name: 'SNMP' })).toBeChecked()
   expect(screen.getByRole('combobox', { name: 'Ping interval' })).toHaveDisplayValue('1 min')
   expect(screen.getByRole('combobox', { name: 'SNMP interval' })).toHaveDisplayValue('1 min')

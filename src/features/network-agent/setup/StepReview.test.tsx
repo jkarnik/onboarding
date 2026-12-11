@@ -20,6 +20,7 @@ const LEAD = 'Check the profiles in use and choose how often each one polls.'
 const LEAD_SIMPLE = 'Check the profiles in use and how often devices are polled.'
 const LATER_NOTE = 'Nothing here blocks go live. You can come back from Devices and Profiles.'
 const DEFAULTS = 'How every device is monitored, unless its profile says otherwise'
+const DEFAULTS_SIMPLE = 'How every device is monitored'
 const REVIEW = setupPath('review')
 
 // A demo on step 5, Review and customize: the presenter's sample in step 2 (flow on) and discovery run
@@ -161,7 +162,7 @@ test('in a simple setup the step has the defaults and a table with no lists or c
   expect(screen.getByText(LEAD_SIMPLE)).toHaveStyle({ color: 'var(--muted)' })
   expect(screen.queryByText(LEAD)).not.toBeInTheDocument()
   const title = screen.getByRole('heading', { level: 2, name: 'Review and customize' })
-  const defaults = screen.getByRole('heading', { level: 3, name: DEFAULTS })
+  const defaults = screen.getByRole('heading', { level: 3, name: DEFAULTS_SIMPLE })
   const heading = screen.getByRole('heading', { level: 3, name: 'Profiles' })
   expectInOrder(title, defaults, heading, profilesTable(), stuckBar())
   expect(screen.getByRole('checkbox', { name: 'SNMP' })).toBeChecked()
@@ -183,11 +184,26 @@ test("in a simple setup the step's notes leave out the one on Customize and Loca
 
   expect(screen.getAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))).toEqual([
     'Note 1: Ping and SNMP: one entity',
-    'Note 2: Defaults and overrides',
+    'Note 2: Defaults',
     'Note 3: Ping always on',
     'Note 4: Offline after missed pings',
     'Note 5: Drafted profiles',
   ])
+})
+
+// A simple setup has no polling per profile, so the notes on the defaults say nothing of a profile's own
+// interval or override, or of SNMP turned off for a profile.
+test('in a simple setup the notes on the defaults say nothing of polling per profile', () => {
+  atReviewSimple()
+  renderStep()
+  act(() => setNotesOn(true))
+
+  for (const name of ['Note 1: Ping and SNMP: one entity', 'Note 2: Defaults', 'Note 3: Ping always on', 'Note 4: Offline after missed pings']) {
+    expect(screen.getByLabelText(name).textContent, name).not.toMatch(/profile|override|own interval|per profile/i)
+  }
+  expect(screen.getByLabelText('Note 3: Ping always on')).toHaveTextContent(
+    'SNMP can still be off by default, which makes devices ping only.',
+  )
 })
 
 // The defaults' controls are named SNMP, Ping interval and SNMP interval (Ping has the word and no box),
