@@ -56,14 +56,6 @@ function sendTrapsNow(s: NetworkAgentState): NetworkAgentState {
   return s.golive.started && trapsInForce(s) ? sendTraps(s) : s
 }
 
-// Runs the install command again on the machines listed for it once monitoring has started, as the live
-// controls around it wait for the start. The list itself shows on step 1 as well, but the Demo clears it
-// with the rest of the live fleet. Otherwise it hands back the state it was given, which is what turns the
-// button off. (A machine's being cut off from the secret waits for the start in cutSecretAccess itself.)
-function rerunNow(s: NetworkAgentState): NetworkAgentState {
-  return s.golive.started ? rerunCommands(s) : s
-}
-
 // The machines the Demo can pick to fail: the ones that are connected and have not failed already,
 // in the order they joined.
 function failableMachines(s: NetworkAgentState): string[] {
@@ -380,8 +372,8 @@ export function NetworkAgentDemoControls() {
       </Button>
       <Button
         variant="ghost"
-        disabled={rerunNow(state) === state}
-        onClick={() => updateState(rerunNow)}
+        disabled={rerunCommands(state) === state}
+        onClick={() => updateState(rerunCommands)}
       >
         Run the command again on the listed machines
       </Button>

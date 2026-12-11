@@ -1485,8 +1485,8 @@ test("A machine can't read a secret is off with nothing kept in a secret manager
 })
 
 // "Run the command again on the listed machines" (16): each machine that ran its install command before it
-// had the secret manager's access settings runs it again, so the list of them empties. The list is first
-// on step 1, but the Demo's controls wait for monitoring to start, as the other live controls do.
+// had the secret manager's access settings runs it again, so the list of them empties. The list shows on
+// step 1 as well, so the control needs no start: it is off only while its reducer changes nothing.
 const listedFirst = (s: NetworkAgentState): NetworkAgentState =>
   ({ ...s, fleet: { ...s.fleet, commandRerun: { 'nyc-netagent-01': '' } } })
 
@@ -1507,17 +1507,6 @@ test('Run the command again on the listed machines is off with no machine listed
   updateState(() => secretLive())
   render(<NetworkAgentDemoControls />)
   expect(rerunMachines(getState())).toEqual([])
-  expect(rerunButton()).toBeDisabled()
-})
-
-test('Run the command again on the listed machines is off until monitoring has started, with a machine listed', () => {
-  // A machine that joined before the fill is listed on step 1. The fill is a change of its own, which the
-  // store settles into the list.
-  updateState(() => connectInRegion(startSetup({ ...initialState(), mode: 'advanced' })))
-  updateState(fillSampleMonitor)
-  render(<NetworkAgentDemoControls />)
-  expect(rerunMachines(getState())).toEqual(['nyc-netagent-01'])
-  expect(getState().golive.started).toBe(false)
   expect(rerunButton()).toBeDisabled()
 })
 
