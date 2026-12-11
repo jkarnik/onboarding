@@ -4,11 +4,16 @@ import { Link } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
 import { buttonLinkStyle } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { AllowList } from '../golive/AllowList'
+import { ClusterCommands } from '../golive/ClusterCommands'
+import { ClusterDiagrams } from '../golive/ClusterDiagrams'
 import { ProvisionTable } from '../golive/ProvisionTable'
 import { RoleMachineCards } from '../golive/RoleMachineCards'
-import { RoutingDiagram } from '../golive/RoutingDiagram'
+import { RoutingDiagram, TrapAddress } from '../golive/RoutingDiagram'
+import { clustersInForce } from '../logic/clusters'
 import { canStartRoles, startRoles, startRolesLabel } from '../logic/containers'
 import { routing } from '../logic/routing'
+import { trapAddress } from '../logic/trapAddresses'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { NetworkAgentState } from '../types'
 import { InstallCommand } from './InstallCommand'
@@ -22,6 +27,9 @@ const NO_MACHINE = 'Connect a machine first.'
 const STARTED = 'Monitoring has started. Machines that join later start on their own.'
 const DASHBOARD_LABEL = 'Go to the network dashboard'
 const COMMAND_HEADING = 'Run this on each machine'
+// With clusters the command is for the machines that take no cluster's work: each cluster has its own
+// below it (ClusterCommands).
+const COMMAND_HEADING_CLUSTERS = 'Run this on each machine for devices in no cluster'
 const SAME_COMMAND = "It's the same command for all of them."
 
 // The network dashboard is the app's home page, the Summary page of the Network section.
@@ -100,12 +108,15 @@ function Started() {
 // masked and copied with the token whole (InstallCommand), and always the same one for every machine.
 // It stays once monitoring has started, for the machines still to join. It is a region named by its
 // heading, which says what its Copy copies: the button says only "Copy", as step 1's does, while the
-// diagrams' Copy buttons name the address they copy.
+// diagrams' Copy buttons name the address they copy. When the setup has clusters the heading says this
+// command is for the devices in no cluster, and the commands of the clusters come under it.
 function Command() {
+  const state = useNetworkAgent()
   const headingId = useId()
+  const heading = clustersInForce(state).length > 0 ? COMMAND_HEADING_CLUSTERS : COMMAND_HEADING
   return (
     <section aria-labelledby={headingId}>
-      <h3 id={headingId} style={SUBHEADING}>{COMMAND_HEADING}</h3>
+      <h3 id={headingId} style={SUBHEADING}>{heading}</h3>
       <p style={SAME}>{SAME_COMMAND}</p>
       <InstallCommand />
     </section>
@@ -129,20 +140,37 @@ function Diagrams() {
   )
 }
 
+// The notes of the setup's trap address: the block, and the row that gives the address inside it.
+const TRAP_NOTES = { block: SETUP_NOTES.goLiveTrapAddresses, row: SETUP_NOTES.goLiveTraps }
+
+// Where the setup's devices send their SNMP traps, under its diagrams, or in their place when flow and
+// syslog are both off. It is there once the machine that holds the address is connected, and not at all
+// while traps are off or no device is polled over SNMP (trapAddress), and its notes with it. A cluster's
+// trap address has no note of its own: the note on its rows of diagrams covers it.
+function SetupTraps() {
+  return <TrapAddress whose="your devices'" address={trapAddress(useNetworkAgent())} notes={TRAP_NOTES} />
+}
+
 // Step 6, the last one: what to provision, how the plan reaches New Relic, the command that joins a
 // machine and the machines as they join. From the top: the table by role with how it was sized, the
-// two diagrams, the command, the cards of the machines grouped by role, what is said once monitoring
-// has started, and the footer. The plan is not saved. The step works nothing out: the logic works
-// the plan out from the devices, how they are monitored and the machines that have joined, and the
-// step lays out what the logic says. So the page follows a machine that joins (its card turns
-// Connected where it stands), the start and the ticks that bring the containers up, and a new
-// polling interval or profile from step 5, which re-size the plan. The footer's Continue is the
-// start, worded by the plan: what fits now while a machine that does work is still to join, the
-// whole plan once every one is in. It is off until something fits, with the reason beside it (see
-// `whyOff`). Pressing it starts monitoring and the step stays, and what the plan still needs starts
-// as its machines join. Nothing comes after this step, so once monitoring has started the footer is
-// Back alone. Four notes are pinned, in page order: the table, the diagrams, the command and the
-// start.
+// two diagrams, the trap address, a row of diagrams for each cluster that keeps flow or syslog on
+// machines of its own with its own trap address under it, the command, each cluster's command when the
+// setup has clusters, the addresses the devices must allow, the cards of the machines grouped by role,
+// what is said once monitoring has started, and the footer. The plan is not saved. The step works
+// nothing out: the logic works the plan out from the devices, how they are monitored and the machines
+// that have joined, and the step lays out what the logic says. So the page follows a machine that joins
+// (its card turns Connected where it stands, and its address joins the lists to allow), the start and
+// the ticks that bring the containers up, and a new polling interval or profile from step 5, which
+// re-size the plan.
+// The footer's Continue is the start, worded by the plan: what fits now while a machine that does work
+// is still to join, the whole plan once every one is in. It is off until something fits, with the
+// reason beside it (see `whyOff`). Pressing it starts monitoring and the step stays, and what the plan
+// still needs starts as its machines join. Nothing comes after this step, so once monitoring has
+// started the footer is Back alone. The notes are pinned in page order: the table, the diagrams, the
+// setup's trap address and the row of its address, the clusters' diagrams, the command, the clusters'
+// commands, the lists of addresses to allow, the Ping only cards' heading and the start. A note on a
+// block that comes and goes (the trap address, the clusters' diagrams and commands, the Ping only
+// cards) is pinned inside that block's component, so it is never pinned to nothing.
 export function StepGoLive({ onBack }: StepProps) {
   const state = useNetworkAgent()
   const started = state.golive.started
@@ -154,10 +182,18 @@ export function StepGoLive({ onBack }: StepProps) {
         <ProvisionTable />
       </Noted>
       <Diagrams />
+      <SetupTraps />
+      <ClusterDiagrams withTraps note={SETUP_NOTES.goLiveClusterMachines} />
       <Noted note={SETUP_NOTES.goLiveCommand}>
         <Command />
       </Noted>
-      <RoleMachineCards />
+      <ClusterCommands
+        note={SETUP_NOTES.goLiveClusters} headingNote={SETUP_NOTES.goLiveClusterMachines}
+      />
+      <Noted note={SETUP_NOTES.goLiveAllowList}>
+        <AllowList />
+      </Noted>
+      <RoleMachineCards pingNote={SETUP_NOTES.goLivePingOnly} />
       <Started />
       <StepFooter
         onBack={onBack}

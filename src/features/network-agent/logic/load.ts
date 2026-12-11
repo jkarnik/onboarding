@@ -1,5 +1,6 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { NetworkAgentState } from '../types'
+import { deviceCluster } from './clusters'
 import { effectiveMonitoring } from './deviceRows'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
@@ -24,6 +25,22 @@ export const FILL = 0.85
 
 // The most load the plan gives one collector: 85% of its capacity, to a whole unit. That is 875.
 export const COLLECTOR_LIMIT = Math.floor(COLLECTOR_CAPACITY * FILL)
+
+// New Relic's figures for one CPU core: about 1,000 SNMP devices, 2,000 flow records a second or
+// 2,000 syslog messages a second. The SNMP figure is for the default settings; snmpPerMachine
+// (sizing.ts) is the same figure at the settings now.
+export const PER_CORE: Readonly<Record<'snmp' | 'flow' | 'syslog', number>> = {
+  snmp: 1000,
+  flow: 2000,
+  syslog: 2000,
+}
+
+// What one machine takes of flow and of syslog: a core's figure filled to about 85%, which is 1,700
+// a second of each. The SNMP figure follows the settings, so it is a function (snmpPerMachine) and
+// not a constant. They are here, beside FILL, because the plan of a cluster (clusterPlan.ts) sizes
+// its own flow and syslog machines by them and may not import sizing.ts.
+export const FLOW_PER_MACHINE = Math.floor(PER_CORE.flow * FILL)
+export const SYSLOG_PER_MACHINE = Math.floor(PER_CORE.syslog * FILL)
 
 // What a device monitored with Ping only loads, which is one whose profile has SNMP off or one the
 // customer moved to ping only. A ping is far lighter than an SNMP poll. The load is flat: it does not
@@ -108,6 +125,49 @@ export const monitoredLoads = oncePerState(buildLoads)
 // out once for each state and shared, so they are read-only.
 export const snmpLoads = oncePerState(
   (s): ReadonlyArray<Readonly<LoadedDevice>> => monitoredLoads(s).filter(({ mode }) => mode === 'snmp'),
+)
+
+// The monitored devices split by the cluster each one sits in (deviceCluster, by address): the ones in no
+// cluster, and for each cluster in force its own, by the cluster's id. Each list is in the order the
+// devices were found. A cluster's devices are sized on its own machines (clusterPlan.ts) and the
+// rest on the setup's, so everything that sizes either asks here. Worked out once for each state and
+// shared, so they are read-only.
+const splitByCluster = oncePerState(
+  (s): {
+    outside: ReadonlyArray<Readonly<LoadedDevice>>
+    inside: ReadonlyMap<string, ReadonlyArray<Readonly<LoadedDevice>>>
+  } => {
+    const outside: LoadedDevice[] = []
+    const inside = new Map<string, LoadedDevice[]>()
+    for (const entry of monitoredLoads(s)) {
+      const cluster = deviceCluster(entry.device, s)
+      if (cluster === null) {
+        outside.push(entry)
+        continue
+      }
+      const kept = inside.get(cluster.id)
+      if (kept === undefined) inside.set(cluster.id, [entry])
+      else kept.push(entry)
+    }
+    return { outside, inside }
+  },
+)
+
+// The monitored devices that sit in no cluster, of either mode: the setup's own.
+export const loadsOutsideClusters = (s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>> =>
+  splitByCluster(s).outside
+
+// The monitored devices in the cluster with this id, of either mode, none for an id with no device.
+export const loadsInCluster = (
+  s: NetworkAgentState, id: string,
+): ReadonlyArray<Readonly<LoadedDevice>> => splitByCluster(s).inside.get(id) ?? []
+
+// The loads of the devices in no cluster that are polled with SNMP: what the setup's own SNMP
+// machines carry (the collector plan packs them). The capacity of a collector is still worked out
+// from every SNMP device (snmpLoads), because the settings are the setup's and the clusters' alike.
+export const snmpLoadsOutsideClusters = oncePerState(
+  (s): ReadonlyArray<Readonly<LoadedDevice>> =>
+    loadsOutsideClusters(s).filter(({ mode }) => mode === 'snmp'),
 )
 
 // What these load together: the loads added up one after another, from the first. Anything with a

@@ -1,25 +1,36 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { StatusPill } from '../../../components/ui/StatusPill'
 import { useNetworkAgent } from '../data/networkAgentStore'
+import { clustersInForce, possessive } from '../logic/clusters'
 import { containerStatus, machineShare } from '../logic/containers'
 import type { ContainerStatus } from '../logic/containers'
+import { machineGroups } from '../logic/machineGroups'
 import { machineSizeText } from '../logic/planText'
-import { addresses } from '../logic/routing'
-import { MACHINE_SIZE, provisionRows, roleNeeds, totalNeeded } from '../logic/sizing'
-import type { ProvisionRow } from '../logic/sizing'
+import { placesOf } from '../logic/places'
+import { clusterRoleFill, roleFill } from '../logic/roles'
+import type { RoleFill } from '../logic/roles'
+import { MACHINE_SIZE, ROLE_LABELS, totalNeeded } from '../logic/sizing'
 import { countOf, formatCount } from '../logic/targets'
+import { clusterTrapAddress, trapAddress } from '../logic/trapAddresses'
 import { MUTED } from '../overview/tableStyles'
 import type { MachineRole, NetworkAgentState } from '../types'
 
-// Step 6's machine cards, grouped by role: for each role the plan asks for, a group with a card for
-// each machine the plan needs of it. A machine that has joined shows its name, that it is
-// connected, the share of the work its container takes and, for a flow or syslog machine, the
-// address it receives at. Once monitoring has started it also says how far its container has got. A
-// machine the plan still needs is a dashed card named by its role, and when the machine joins it
-// becomes that machine's card where it stands. The cards keep nothing of their own and work nothing
-// out: the roles, the shares, the statuses and the addresses come from the saved demo through the
-// logic (containers.ts, routing.ts and sizing.ts), so the cards follow every machine that joins.
+// Step 6's machine cards, grouped as the provision table is: for each row of it, a group with a card
+// for each machine the plan needs there. With no cluster that is each role the plan asks for. With
+// clusters, SNMP polling has a group for each cluster (or clusters that share machines) and one for the
+// devices in no cluster, and flow and syslog a group for each cluster that keeps them, ahead of the
+// setup's own. A machine that has joined shows its name, that it is connected, the share of the work
+// its container takes, the clusters it is named for and, for a flow or syslog machine, the address it
+// receives at and, for an SNMP polling machine that holds one, the trap address of the setup or of a
+// cluster (trapAddresses.ts). Once monitoring has started it also says how far its container has got.
+// A machine the plan still needs is a dashed card named by its role (and its cluster), and when the
+// machine joins it becomes that machine's card where it stands. The cards keep nothing of their own and
+// work nothing out: the groups, the shares, the statuses and the addresses come from the saved demo
+// through the logic (machineGroups.ts, containers.ts, roles.ts, sizing.ts and trapAddresses.ts), so the
+// cards follow every machine that joins.
 
 // What stands in place of the groups until discovery is done. The devices are not all found before
 // then, so the machines the plan needs are not known, and the logic gives no rows (provisionRows),
@@ -85,60 +96,147 @@ const QUIET: CSSProperties = { color: 'var(--muted)' }
 // The line under a group that draws fewer cards than it needs machines.
 const MORE: CSSProperties = { ...MUTED, margin: '8px 0 0' }
 
-// One card of a group: the machine that holds the slot, or null while none has joined it, and
-// whether that machine is connected.
+// The line under a cluster's flow or syslog heading, with room before its cards.
+const POINT: CSSProperties = { ...MUTED, margin: '0 0 8px' }
+
+// One card of a group: the machine that holds the slot, or null while none has joined it, whether
+// that machine is connected, the address it holds, if it holds one, the trap addresses it also holds,
+// one line each, and the clusters it is named for ("West and North"), if any.
 interface Slot {
   name: string | null
   connected: boolean
+  address: string | null
+  traps: string[]
+  named: string | null
 }
 
-// One group of cards: a role and its name in the provision table, how many machines the plan needs
-// of it and how many of those are connected, its cards in slot order, and how many machines still
-// to join have no card (MOST_WAITING).
+// One group of cards: a row of the provision table by its label, which is also the group's key. The
+// role says what its machines do. `card` is what a card still to join is named, "SNMP polling
+// machine" or, for a cluster's group, "SNMP polling machine for West". `cluster` is the name of the
+// cluster the group is for, or the clusters' joined, and null for the setup's own. Then how many
+// machines the plan needs of it and how many of those are connected, its cards in slot order, and how
+// many machines still to join have no card (MOST_WAITING).
 interface Group {
   role: MachineRole
   label: string
+  card: string
+  cluster: string | null
   need: number
   connected: number
   slots: Slot[]
   more: number
 }
 
-// The groups: one for each row of the provision table, which is each role the plan asks for, in
-// the order roles are given out. A work role has a card for each machine the plan needs of it, the
-// machines that hold its slots first and a dashed card for each still to join. For a tick after
-// the plan shrinks a role can still hold more than it needs (settleRoles), and the cards go by the
-// plan. Failover is the role that can hold more for good, because the machines nothing else needs
-// wait there, so it shows every machine it holds. A role with no card at all, say SNMP polling with
-// nothing to monitor, is left out. A machine that holds a role is "waiting" (containerStatus) only
-// when it is offline, so any other is connected.
-function groupsOf(state: NetworkAgentState, rows: ProvisionRow[]): Group[] {
-  const needs = roleNeeds(state)
-  return rows.flatMap(({ role, label }): Group[] => {
-    const need = needs[role]
-    const inRole = state.fleet.roles[role]
-    const names = role === 'failover' ? inRole : inRole.slice(0, need)
-    const waiting = Math.max(0, need - names.length)
-    const drawn = Math.min(waiting, MOST_WAITING)
-    const slots = Array.from({ length: names.length + drawn }, (_, slot): Slot => {
-      const name = names[slot] ?? null
-      return { name, connected: name !== null && containerStatus(state, name) !== 'waiting' }
-    })
-    if (slots.length === 0) return []
-    const connected = slots.filter((slot) => slot.connected).length
-    return [{ role, label, need, connected, slots, more: waiting - drawn }]
-  })
+// The ids of the clusters in force and their names, for the groups and the machines named for them.
+const clusterNamesOf = (state: NetworkAgentState): Map<string, string> =>
+  new Map(clustersInForce(state).map(({ id, name }) => [id, name]))
+
+// Names as a list in a sentence: "West", "West and North", "West, North and East".
+function listOf(names: readonly string[]): string {
+  if (names.length < 2) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-// The address each machine holds, by its name. Every flow and syslog machine holds the address of
-// its slot, and a machine holds one role, so no machine holds more than one.
-function addressesHeld(state: NetworkAgentState): Map<string, string> {
-  const holds = new Map<string, string>()
-  const { flow, syslog } = addresses(state)
-  for (const info of [...flow, ...syslog]) {
-    if (info.holder !== null) holds.set(info.holder, info.address)
+// The names of the clusters in force that a machine is named for, in the order of its command. An id
+// that is no cluster in force has no name to give.
+const namedFor = (clusterNames: ReadonlyMap<string, string>, ids: readonly string[]): string[] =>
+  ids.flatMap((id) => clusterNames.get(id) ?? [])
+
+// How full one owner's role is: the setup's own (null) or one cluster's. A cluster has groups of SNMP
+// polling, flow and syslog and no other, so any other role of a cluster has nothing to fill.
+function fillOf(
+  state: NetworkAgentState, setup: Record<MachineRole, RoleFill>, role: MachineRole, owner: string | null,
+): RoleFill {
+  if (owner === null) return setup[role]
+  const fill = clusterRoleFill(state, owner)
+  return role === 'snmp' || role === 'flow' || role === 'syslog'
+    ? fill[role]
+    : { need: 0, held: 0, connected: 0, missing: 0 }
+}
+
+// The machines a group holds, in the order of its places, and how many it needs. A work role's places
+// are those that work for the group's clusters (placesOf), or for the setup's own with none, the first
+// as many as each needs (roleFill and clusterRoleFill), so a machine named for several of the clusters
+// is one card, and a machine past what the plan needs, which settling gives up on the next tick, has
+// none. The group needs what it holds and what is missing, which for clusters that share a machine is
+// fewer than their needs added up. Failover is the role that can hold more than it needs for good,
+// because the machines nothing else needs wait there, so it holds every machine in its list.
+function heldBy(
+  state: NetworkAgentState, setup: Record<MachineRole, RoleFill>, role: MachineRole,
+  clusters: readonly string[], listed: readonly string[],
+): { names: string[]; need: number; missing: number } {
+  const owners = clusters.length === 0 ? [null] : clusters
+  const places = new Set<number>()
+  let missing = 0
+  for (const owner of owners) {
+    const fill = fillOf(state, setup, role, owner)
+    placesOf(state, role, owner).slice(0, fill.need).forEach((place) => places.add(place))
+    missing += fill.missing
   }
-  return holds
+  if (role === 'failover') return { names: [...listed], need: setup.failover.need, missing }
+  const names = [...places].sort((a, b) => a - b).map((place) => state.fleet.roles[role][place])
+  return { names, need: names.length + missing, missing }
+}
+
+// The lines saying which machines also hold a trap address, by machine name: "Also holds the trap
+// address" for the setup's and "Also holds Data center's trap address" for a cluster's, the setup's
+// first, then the clusters' in step 2's order. A machine that holds none has no entry, and neither has
+// any machine while traps are not in force.
+function trapLinesOf(state: NetworkAgentState): Map<string, string[]> {
+  const lines = new Map<string, string[]>()
+  const add = (holder: string | null | undefined, text: string) => {
+    if (holder != null) lines.set(holder, [...(lines.get(holder) ?? []), text])
+  }
+  add(trapAddress(state)?.holder, 'Also holds the trap address')
+  for (const { id, name } of clustersInForce(state)) {
+    add(clusterTrapAddress(state, id)?.holder, `Also holds ${possessive(name)} trap address`)
+  }
+  return lines
+}
+
+// The groups: one for each row of the provision table (machineGroups), in its order. A work role has
+// a card for each machine the plan needs there, the machines that hold its places first and a dashed
+// card for each still to join. A group with no card at all, say SNMP polling with nothing to
+// monitor, is left out. A machine that holds a role is "waiting" (containerStatus) only when it is
+// offline, so any other is connected. A flow or syslog machine holds the address of its slot, which
+// the group lists by holder.
+function groupsOf(state: NetworkAgentState): Group[] {
+  const setup = roleFill(state)
+  const clusterNames = clusterNamesOf(state)
+  const trapLines = trapLinesOf(state)
+  const named = new Map(state.machines.map(({ name, clusters }) =>
+    [name, namedFor(clusterNames, clusters)] as const))
+  return machineGroups(state).flatMap(({ role, label, clusters, names: listed, addresses }): Group[] => {
+    const { names, need, missing } = heldBy(state, setup, role, clusters, listed)
+    const holds = new Map(addresses.flatMap(({ holder, address }) =>
+      holder === null ? [] : [[holder, address] as const]))
+    const drawn = Math.min(missing, MOST_WAITING)
+    const slots = Array.from({ length: names.length + drawn }, (_, slot): Slot => {
+      const name = names[slot] ?? null
+      const connected = name !== null && containerStatus(state, name) !== 'waiting'
+      const clusterNamed = name === null ? [] : named.get(name) ?? []
+      return {
+        name,
+        connected,
+        address: name === null ? null : holds.get(name) ?? null,
+        traps: name === null ? [] : trapLines.get(name) ?? [],
+        named: clusterNamed.length === 0 ? null : listOf(clusterNamed),
+      }
+    })
+    if (slots.length === 0) return []
+    const cluster = clusters.length === 0
+      ? null : clusters.map((id) => clusterNames.get(id) ?? id).join(' + ')
+    return [{
+      role,
+      label,
+      card: `${ROLE_LABELS[role]} machine${cluster === null ? '' : ` for ${cluster}`}`,
+      cluster,
+      need,
+      connected: slots.filter((slot) => slot.connected).length,
+      slots,
+      more: missing - drawn,
+    }]
+  })
 }
 
 // How a group counts its connected machines: "1 of 12", up to what the plan gives the role. Past
@@ -158,20 +256,16 @@ function machinesCount(connected: number, needed: number): string {
   return `${formatCount(connected)} of ${formatCount(needed)} connected`
 }
 
-// The card of one slot. A machine still to join is a dashed line named by its role. One that has
-// joined shows its name, whether it is connected, what it takes of the work, the address it holds
-// and, once monitoring has started, the status of its container. A machine that is offline is not
-// connected and says so, and it keeps the address it held while it is down (routing.ts). The
-// failover machine takes no share, so its card says what it is for.
-function Card({ state, label, slot, address }: {
-  state: NetworkAgentState
-  label: string
-  slot: Slot
-  address: string | undefined
-}) {
-  const { name, connected } = slot
+// The card of one slot. A machine still to join is a dashed line named by its role, and by its cluster
+// when the group is a cluster's. One that has joined shows its name, whether it is connected, what it
+// takes of the work, the clusters it is named for, the address it holds and, once monitoring has
+// started, the status of its container. A machine that is offline is not connected and says so, and
+// it keeps the address it held while it is down (routing.ts). The failover machine takes no share, so
+// its card says what it is for.
+function Card({ state, card, slot }: { state: NetworkAgentState; card: string; slot: Slot }) {
+  const { name, connected, address, traps, named } = slot
   if (name === null) {
-    return <li style={{ ...CARD, ...NEEDED }}>{`${label} machine · Waiting · ${NEEDS}`}</li>
+    return <li style={{ ...CARD, ...NEEDED }}>{`${card} · Waiting · ${NEEDS}`}</li>
   }
   const share = machineShare(state, name)
   const container = CONTAINER_TEXT[containerStatus(state, name)]
@@ -182,36 +276,30 @@ function Card({ state, label, slot, address }: {
         ? <StatusPill status="connected" />
         : <StatusPill status="error" label="Offline" />}
       {share !== null && (
-        <div>{share.role === 'failover' ? `${label} machine · ${STANDS_IN}` : share.text}</div>
+        <div>{share.role === 'failover' ? `${card} · ${STANDS_IN}` : share.text}</div>
       )}
-      {address !== undefined && <div>{`holds ${address}`}</div>}
+      {named !== null && <div>{`For ${named}`}</div>}
+      {address !== null && <div>{`holds ${address}`}</div>}
+      {traps.map((line) => <div key={line}>{line}</div>)}
       {container !== undefined && <div style={QUIET}>{container}</div>}
     </li>
   )
 }
 
-// A group: its heading with the count of its machines that are connected, over its cards. The
-// cards are keyed by their slot, which is their place in the group, so the dashed card of a slot
-// turns into the card of the machine that joins it, without being mounted again.
-function RoleGroup({ state, group, holds }: {
-  state: NetworkAgentState
-  group: Group
-  holds: Map<string, string>
-}) {
+// A group: its heading with the count of its machines that are connected, over its cards. A cluster's
+// flow or syslog group says where to point the cluster's devices. The cards are keyed by their slot,
+// which is their place in the group, so the dashed card of a slot turns into the card of the machine
+// that joins it, without being mounted again. A group given a `note` has it on its heading.
+function RoleGroup({ state, group, note }: { state: NetworkAgentState; group: Group; note?: Note }) {
   const headingId = useId()
+  const pointAt = group.role === 'flow' || group.role === 'syslog' ? group.cluster : null
+  const heading = <h4 id={headingId} style={GROUP_HEADING}>{`${group.label} · ${groupCount(group)}`}</h4>
   return (
     <div style={GROUP}>
-      <h4 id={headingId} style={GROUP_HEADING}>{`${group.label} · ${groupCount(group)}`}</h4>
+      {note ? <Noted note={note}>{heading}</Noted> : heading}
+      {pointAt !== null && <p style={POINT}>{`Point ${possessive(pointAt)} devices here`}</p>}
       <ul aria-labelledby={headingId} style={CARDS}>
-        {group.slots.map((slot, i) => (
-          <Card
-            key={i}
-            state={state}
-            label={group.label}
-            slot={slot}
-            address={slot.name === null ? undefined : holds.get(slot.name)}
-          />
-        ))}
+        {group.slots.map((slot, i) => <Card key={i} state={state} card={group.card} slot={slot} />)}
       </ul>
       {group.more > 0 && (
         <p style={MORE}>{`and ${countOf(group.more, 'more machine')} waiting`}</p>
@@ -220,18 +308,41 @@ function RoleGroup({ state, group, holds }: {
   )
 }
 
+// The clauses after the count in the heading, one for each set of clusters in force that a machine that
+// has joined is named for together: "West and North share a machine", or "West and North share 2
+// machines" when several are named for the same set. The plan counts a machine for each of the clusters that share
+// it, so the machines that are in are one fewer than it asks for, and the clause says why. It follows
+// the joining and not the connection: a shared machine that is down still makes the count one short.
+// The sets come in the order their first machine joined, and clusters named in another order are the
+// same set.
+function sharedClauses(state: NetworkAgentState): string[] {
+  const clusterNames = clusterNamesOf(state)
+  const sets = new Map<string, { names: string[]; machines: number }>()
+  for (const { clusters } of state.machines) {
+    const names = namedFor(clusterNames, clusters)
+    if (names.length < 2) continue
+    const key = [...names].sort().join('\n')
+    const set = sets.get(key) ?? { names, machines: 0 }
+    set.machines += 1
+    sets.set(key, set)
+  }
+  return [...sets.values()].map(({ names, machines }) =>
+    `${listOf(names)} share ${machines === 1 ? 'a machine' : `${machines} machines`}`)
+}
+
 // The heading and the groups of cards, in one block so that the page can place or wrap them as a
 // whole. The heading counts the machines that are connected against the machines the plan needs:
-// "Machines · 1 of 23 connected", and never with the larger number first (machinesCount). The
-// groups are lists named by their headings (h4s, one level under the "Machines" h3), so a screen
-// reader says what each list is and how many it holds. Until discovery is done there are no
-// groups, and only the line that says so is shown: a count of machines worked out before the
-// devices are found would be wrong.
-export function RoleMachineCards() {
+// "Machines · 1 of 23 connected", and never with the larger number first (machinesCount), and says
+// which clusters share a machine when any do (sharedClauses). The groups are lists named by their
+// headings (h4s, one level under the "Machines" h3), so a screen reader says what each list is and
+// how many it holds. Until discovery is done there are no groups, and only the line that says so is
+// shown: a count of machines worked out before the devices are found would be wrong. With `pingNote`
+// (step 6 gives it) the heading of the Ping only group has the note, and the group is there only
+// while devices in no cluster are monitored with ping only (a cluster's are on its own machines).
+export function RoleMachineCards({ pingNote }: { pingNote?: Note }) {
   const state = useNetworkAgent()
-  const rows = provisionRows(state)
 
-  if (rows.length === 0) {
+  if (state.discovery.status !== 'done') {
     return (
       <div>
         <h3 style={HEADING}>Machines</h3>
@@ -240,14 +351,17 @@ export function RoleMachineCards() {
     )
   }
 
-  const groups = groupsOf(state, rows)
-  const holds = addressesHeld(state)
+  const groups = groupsOf(state)
   const connected = groups.reduce((sum, group) => sum + group.connected, 0)
+  const count = machinesCount(connected, totalNeeded(state))
   return (
     <div>
-      <h3 style={HEADING}>{`Machines · ${machinesCount(connected, totalNeeded(state))}`}</h3>
+      <h3 style={HEADING}>{['Machines', count, ...sharedClauses(state)].join(' · ')}</h3>
       {groups.map((group) => (
-        <RoleGroup key={group.role} state={state} group={group} holds={holds} />
+        <RoleGroup
+          key={group.label} state={state} group={group}
+          note={group.role === 'ping' ? pingNote : undefined}
+        />
       ))}
     </div>
   )

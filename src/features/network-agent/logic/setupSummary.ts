@@ -1,15 +1,15 @@
-import type { Cluster, MachineRole, NetworkAgentState, PollSetting } from '../types'
+import type { Cluster, NetworkAgentState, PollSetting } from '../types'
 import { clustersInForce, keptVolume } from './clusters'
 import { credentialProblem } from './credentials'
 import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedMonitor } from './discovery'
 import { clusterExclusions, clusterTaking, excludeCounts, ruleMatches, rulePreviewsIn } from './exclusions'
 import { flowDevices, interfaceKept, isFlowLive } from './flowSources'
 import { commandAddress, installVersion, regionLocked } from './install'
+import { machineGroups } from './machineGroups'
 import { isMachineFailed } from './machines'
 import { intervalWords, missedPingsWords, overrideOf } from './polling'
 import { profileRows } from './profiles'
-import { MACHINE_ROLES, roleOf } from './roles'
-import { addressSpan, addresses } from './routing'
+import { addressSpan } from './routing'
 import { discoveryLine } from './scheduled'
 import { FLOW_PATH, setupPath } from './setup'
 import { NO_VOLUME, ROLE_LABELS, VOLUME_NOUN, provisionHeader, volumeText } from './sizing'
@@ -73,23 +73,22 @@ function installLines(s: NetworkAgentState): string[] {
   ]
 }
 
-// The machines by role, a line to each role that has machines in it, in the order roles are given out:
-// "SNMP polling · 12 machines". A machine is in the role the control plane gave it (roleOf), and keeps it
-// while it is down, so a stopped machine is counted here too. The flow and syslog lines end with the
-// addresses devices send that kind of data to, as step 6 and the Overview draw them (addresses), said
-// together as a span: "Flow · 8 machines · 10.20.0.31 to 10.20.0.38 UDP 9995" (addressSpan).
+// The machines by group, a line to each group that has machines in it, in the order of step 6's table
+// (machineGroups): "SNMP polling · 12 machines". Without clusters the groups are the roles, in the
+// order roles are given out. With them a group is the setup's own or a cluster's, or the clusters that
+// share machines, and its label says so: "SNMP polling · West + North · 1 machine", "Flow · Data
+// center · 3 machines". A machine is in the role the control plane gave it, and keeps it while it is
+// down, so a stopped machine is counted here too; only machines that joined are counted (`names`).
+// The flow and syslog lines end with the addresses devices send that kind of data to, as step 6 and the
+// Overview draw them, said together as a span: "Flow · 8 machines · 10.20.0.31 to 10.20.0.38 UDP 9995"
+// (addressSpan).
 function roleLines(s: NetworkAgentState, names: readonly string[]): string[] {
-  const held = new Map<MachineRole, number>()
-  for (const name of names) {
-    const role = roleOf(s, name)?.role
-    if (role !== undefined) held.set(role, (held.get(role) ?? 0) + 1)
-  }
-  const where = addresses(s)
-  return MACHINE_ROLES.flatMap((role) => {
-    const count = held.get(role)
-    if (count === undefined) return []
-    const span = role === 'flow' || role === 'syslog' ? addressSpan(where[role]) : null
-    const parts = [ROLE_LABELS[role], countOf(count, 'machine')]
+  const joined = new Set(names)
+  return machineGroups(s).flatMap(({ label, names: held, addresses: where }) => {
+    const count = held.filter((name) => joined.has(name)).length
+    if (count === 0) return []
+    const span = addressSpan(where)
+    const parts = [label, countOf(count, 'machine')]
     return [(span === null ? parts : [...parts, span]).join(' · ')]
   })
 }

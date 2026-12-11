@@ -1,12 +1,19 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { FleetState, Machine, MachineRole, NetworkAgentState } from '../types'
+import { setClusterFlowRate } from './clusterEdits'
+import { clusterPlans } from './clusterPlan'
+import { startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
+import { failMachine, failureBanners } from './failover'
+import { addEveryMachine, advanceJoining, joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { setFlow } from './monitor'
-import { MACHINE_ROLES, isMachineRole, roleFill, roleOf, settleRoles } from './roles'
+import { clusterMachines, placeClusters, placesOf } from './places'
+import { MACHINE_ROLES, clusterRoleFill, isMachineRole, roleFill, roleOf, settleRoles } from './roles'
 import { roleNeeds } from './sizing'
 import {
-  ACME_ROLES, discovered, nameOf, named, pollEvery, raised, sampleReady, withStatus, withoutRoles,
+  ACME_ROLES, changeCluster, dcJoined, discovered, nameOf, named, pollEvery, raised, sampleReady,
+  lastMachine, savedAs, withClustersLive, withDataCenter, withFailoverMachine, withStatus, withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -409,4 +416,246 @@ test('roleFill counts an offline Ping only machine as held and not connected', (
   expect(roleFill(withStatus(s, 13, 'offline')).ping).toEqual({
     need: 1, held: 1, connected: 0, missing: 0,
   })
+})
+
+// A cluster's machines do only its work: its SNMP polling, then the flow and syslog it keeps on
+// machines of its own, and never ping only, failover or a place of the setup's. These run on the
+// sample with two clusters, West and North, live with the first machine in (withClustersLive), and
+// with Data center keeping 4,000 flow records and 800 syslog messages a second and its machines
+// joined after the first (dcJoined): k SNMP polling machines, then 3 for flow and 1 for syslog.
+
+test('a machine named for a cluster polls it and does nothing else', () => {
+  let s = joinMachine(withClustersLive(), { clusters: ['west'] })
+  s = settleRoles(s)
+  const name = lastMachine(s).name
+  expect(clusterMachines(s, 'west')).toEqual([name])
+  expect(roleOf(s, name)?.role).toBe('snmp')
+  expect([
+    ...s.fleet.roles.ping, ...s.fleet.roles.flow, ...s.fleet.roles.syslog, ...s.fleet.roles.failover,
+  ]).not.toContain(name)
+  // It fills West's place and none of the setup's.
+  expect(clusterRoleFill(s, 'west').snmp).toEqual({ need: 1, held: 1, connected: 1, missing: 0 })
+  expect(roleFill(s).snmp.held).toBe(1)
+})
+
+test("a cluster's machines take its SNMP polling, then its flow, then its syslog, and never failover", () => {
+  const s = dcJoined(), k = clusterPlans(s)[0].machines
+  const fill = clusterRoleFill(s, 'data-center')
+  expect([fill.snmp.connected, fill.flow.connected, fill.syslog.connected]).toEqual([k, 3, 1])
+  const dc = clusterMachines(s, 'data-center')
+  expect(dc).toHaveLength(k + 4)
+  expect(s.fleet.roles.flow).toEqual(dc.slice(k, k + 3))
+  expect(s.fleet.roles.syslog).toEqual([dc[k + 3]])
+  expect(s.fleet.roles.failover.some((name) => dc.includes(name))).toBe(false)
+})
+
+test('one machine more than the cluster needs holds no role', () => {
+  const s = joinMachine(dcJoined(), { clusters: ['data-center'] })
+  expect(roleOf(s, lastMachine(s).name)).toBeNull()
+  expect(settleRoles(s)).toBe(s)
+})
+
+test('a machine left over takes the first place its cluster is short of', () => {
+  // Data center's first flow machine is no longer a machine: its place closes up, and the machine
+  // left over takes the gap at the end, never a place of the setup's.
+  const s = joinMachine(dcJoined(), { clusters: ['data-center'] })
+  const spare = lastMachine(s).name, [gone, ...rest] = s.fleet.roles.flow
+  const short = settleRoles({ ...s, machines: s.machines.filter(({ name }) => name !== gone) })
+  expect(short.fleet.roles.flow).toEqual([...rest, spare])
+  expect(roleFill(short).flow.held).toBe(0)
+})
+
+test("clusterRoleFill counts a cluster's places against its plan, and nothing for an id not in force", () => {
+  const s = dcJoined(), k = clusterPlans(s)[0].machines
+  expect(clusterRoleFill(s, 'data-center')).toEqual({
+    snmp: { need: k, held: k, connected: k, missing: 0 },
+    flow: { need: 3, held: 3, connected: 3, missing: 0 },
+    syslog: { need: 1, held: 1, connected: 1, missing: 0 },
+  })
+  // A machine that is down keeps its place: held, and not connected. Machine 2 is Data center's first.
+  expect(clusterRoleFill(withStatus(s, 2, 'offline'), 'data-center').snmp).toEqual({
+    need: k, held: k, connected: k - 1, missing: 0,
+  })
+  expect(clusterRoleFill(withDataCenter(), 'data-center').flow).toEqual({
+    need: 3, held: 0, connected: 0, missing: 3,
+  })
+  const none = { need: 0, held: 0, connected: 0, missing: 0 }
+  expect(clusterRoleFill(s, 'mars')).toEqual({ snmp: none, flow: none, syslog: none })
+})
+
+test("a machine named for two clusters polls both and takes neither's flow", () => {
+  // West keeps 500 flow records a second on a machine of its own. The machine named for West and
+  // North is the one SNMP polling machine of each, and West's flow waits for a machine named for
+  // West alone. Put in West's flow place by hand, it goes back to polling.
+  const keepFlow = (t: NetworkAgentState) => changeCluster(t, 'west', { flow: true, flowRate: '500' })
+  const shared = joinMachine(withClustersLive(keepFlow), { clusters: ['west', 'north'] })
+  const name = lastMachine(shared).name
+  expect(roleOf(shared, name)?.role).toBe('snmp')
+  expect(clusterRoleFill(shared, 'west').snmp).toMatchObject({ need: 1, connected: 1 })
+  expect(clusterRoleFill(shared, 'north').snmp).toMatchObject({ need: 1, connected: 1 })
+  expect(clusterRoleFill(shared, 'west').flow).toMatchObject({ need: 1, connected: 0, missing: 1 })
+  const own = joinMachine(shared, { clusters: ['west'] })
+  expect(own.fleet.roles.flow).toEqual([lastMachine(own).name])
+
+  const snmp = shared.fleet.roles.snmp.filter((n) => n !== name)
+  const back = settleRoles(holding(shared, { snmp, flow: [name] }))
+  expect(roleOf(back, name)?.role).toBe('snmp')
+  expect(back.fleet.roles.flow).toEqual([])
+})
+
+test("a cluster's machine its polling has too many of fills its flow gap before one with no role", () => {
+  // By hand: the machine left over polls past what Data center needs, and the first flow machine has
+  // no role. The one given up takes the gap, though it joined last, and the other holds no role,
+  // never failover.
+  const s = joinMachine(dcJoined(), { clusters: ['data-center'] })
+  const spare = lastMachine(s).name, [first, ...rest] = s.fleet.roles.flow
+  expect(roleOf(s, spare)).toBeNull()
+  expect(clusterMachines(s, 'data-center')).toContain(first)
+  const settled = settleRoles(holding(s, { snmp: [...s.fleet.roles.snmp, spare], flow: rest }))
+  expect(settled.fleet.roles.snmp).toEqual(s.fleet.roles.snmp)
+  expect(settled.fleet.roles.flow).toEqual([...rest, spare])
+  expect(roleOf(settled, first)).toBeNull()
+  expect(settled.fleet.roles.failover).toEqual([])
+})
+
+test("a failed cluster machine's place stays its cluster's while the failover machine stands in", () => {
+  // A machine with no cluster joins as the failover machine, monitoring starts, and Data center's
+  // first flow machine fails: the failover machine takes its place, and the failed machine waits in
+  // no role, as a cluster's machine never waits as failover. The place is Data center's still.
+  const live = startRoles(withFailoverMachine(joinMachine(dcJoined())))
+  const [standIn] = live.fleet.roles.failover, [failed] = live.fleet.roles.flow
+  const settled = settleRoles(failMachine(live, failed))
+  expect(settled.fleet.roles.flow[0]).toBe(standIn)
+  expect(placeClusters(settled, 'flow', 0)).toEqual(['data-center'])
+  expect(roleOf(settled, failed)).toBeNull()
+  expect(clusterRoleFill(settled, 'data-center').flow).toMatchObject({ need: 3, held: 3, connected: 3 })
+  expect(roleFill(settled).flow.held).toBe(0)
+  expect(settleRoles(settled)).toBe(settled)
+})
+
+test("the setup's machines settle over its own places, around a cluster's", () => {
+  // Machines with no cluster join after Data center's: they fill the setup's SNMP polling, then its
+  // flow and syslog, after Data center's places, which keep theirs, and the last one left over waits
+  // as the failover machine.
+  const dc = dcJoined()
+  const setup = Object.values(roleNeeds(dc)).reduce((sum, n) => sum + n, 0)
+  let s = dc
+  for (let i = 1; i < setup; i++) s = joinMachine(s)
+  expect(placesOf(s, 'snmp', 'data-center')).toEqual(placesOf(dc, 'snmp', 'data-center'))
+  expect(s.fleet.roles.flow.slice(0, 3)).toEqual(dc.fleet.roles.flow)
+  const fill = roleFill(s)
+  expect(MACHINE_ROLES.every((role) => fill[role].connected === fill[role].need)).toBe(true)
+  expect(clusterRoleFill(s, 'data-center')).toEqual(clusterRoleFill(dc, 'data-center'))
+  expect(s.fleet.roles.failover).toEqual([lastMachine(s).name])
+  expect(settleRoles(s)).toBe(s)
+})
+
+// withDataCenter with every machine its plan needs joined by the Demo's queue, the setup's first and
+// then Data center's, and monitoring started: in each role the setup's places come ahead of Data
+// center's. Flow is the setup's five machines, then Data center's three. A start that is refused
+// fails the test, as a fixture that is quietly not live would pass for the wrong reason. The
+// machines join one at a time, which takes seconds on a busy machine, so its tests allow 20 seconds.
+function everyMachineLive(): NetworkAgentState {
+  let s = addEveryMachine(withDataCenter())
+  while (s.fleet.joining > 0) s = advanceJoining(s)
+  const live = startRoles(s)
+  if (!live.golive.started) throw new Error('the demo with Data center could not start monitoring')
+  return live
+}
+
+test("a stand-in's place stays its cluster's when a place ahead of it closes up", () => {
+  // Data center's second flow machine fails and the failover machine takes its place, the seventh.
+  // Step 2 then expects 10,000 flow records a second, of which Data center keeps 4,000, so the
+  // setup's own machines carry 6,000 and need four: its fifth place is given up, and the places behind
+  // it close up. The stand-in moves to the sixth, its takeover with it, so the place is still Data
+  // center's, on the next settling too.
+  const live = everyMachineLive()
+  expect(placesOf(live, 'flow', 'data-center')).toEqual([5, 6, 7])
+  const [standIn] = live.fleet.roles.failover, failed = live.fleet.roles.flow[6]
+  const down = failMachine(live, failed)
+  expect(down.fleet.roles.flow[6]).toBe(standIn)
+  const fewer = savedAs(down, { flowRate: '10000' })
+  expect(roleNeeds(fewer).flow).toBe(4)
+  const once = settleRoles(fewer)
+  expect(once.fleet.roles.flow[5]).toBe(standIn)
+  expect(placeClusters(once, 'flow', 5)).toEqual(['data-center'])
+  expect(once.recovery.takeovers).toMatchObject([{ failed, by: standIn, role: 'flow', slot: 5 }])
+  expect(clusterRoleFill(once, 'data-center').flow).toMatchObject({ need: 3, held: 3, connected: 3 })
+  expect(roleFill(once).flow).toMatchObject({ need: 4, held: 4 })
+  expect(settleRoles(once)).toBe(once)
+}, 20_000)
+
+test("a stand-in's takeover moves with its place when a name ahead of it is dropped", () => {
+  // By hand: a machine of no cluster stands in for Data center's third flow machine, which is down,
+  // and a name that is no machine heads the flow list. The name is dropped and the places close up:
+  // the stand-in's place, and its takeover, go from the fourth to the third, still Data center's.
+  const dc = joinMachine(dcJoined())
+  const standIn = lastMachine(dc).name, [f1, f2, f3] = dc.fleet.roles.flow
+  const snmp = dc.fleet.roles.snmp.filter((name) => name !== standIn)
+  const held = holding(dc, { snmp, flow: ['no-such-machine', f1, f2, standIn], failover: [f3] })
+  const s: NetworkAgentState = {
+    ...held,
+    machines: held.machines.map((m) => (m.name === f3 ? { ...m, status: 'offline' as const } : m)),
+    recovery: {
+      ...held.recovery, failed: [f3],
+      takeovers: [{ failed: f3, by: standIn, role: 'flow', slot: 3, version: null, when: null }],
+    },
+  }
+  expect(placeClusters(s, 'flow', 3)).toEqual(['data-center'])
+  const once = settleRoles(s)
+  expect(once.fleet.roles.flow).toEqual([f1, f2, standIn])
+  expect(placeClusters(once, 'flow', 2)).toEqual(['data-center'])
+  expect(once.recovery.takeovers).toMatchObject([{ failed: f3, by: standIn, role: 'flow', slot: 2 }])
+  expect(clusterRoleFill(once, 'data-center').flow).toMatchObject({ need: 3, held: 3, connected: 3 })
+  expect(settleRoles(once)).toBe(once)
+})
+
+test("a stand-in whose place is given up stands in no more, and the place it fills is the setup's", () => {
+  // Data center's third flow machine fails and the failover machine takes its place, the eighth.
+  // Data center then keeps 3,000 flow records a second and needs two flow machines, so that place is
+  // given up, and the setup's own machines, which now carry the other 1,000 too, need a sixth. The
+  // failover machine fills it at the end of the list, the eighth place again: its takeover is over,
+  // so the place is the setup's and the failed machine has no work that waits.
+  const live = everyMachineLive()
+  const [standIn] = live.fleet.roles.failover, failed = live.fleet.roles.flow[7]
+  const down = failMachine(live, failed)
+  expect(down.fleet.roles.flow[7]).toBe(standIn)
+  const fewer = applyLiveMonitor(setClusterFlowRate(down, 'data-center', '3000'))
+  expect(clusterPlans(fewer)[0].flowMachines).toBe(2)
+  expect(roleNeeds(fewer).flow).toBe(6)
+  const once = settleRoles(fewer)
+  expect(once.fleet.roles.flow[7]).toBe(standIn)
+  expect(placeClusters(once, 'flow', 7)).toEqual([])
+  expect(once.recovery.takeovers).toEqual([])
+  expect(roleOf(once, failed)).toBeNull()
+  expect(failureBanners(once)).toEqual([`${failed} stopped responding. It had no work to move.`])
+  expect(roleFill(once).flow).toMatchObject({ need: 6, held: 6, connected: 6 })
+  expect(clusterRoleFill(once, 'data-center').flow).toMatchObject({ need: 2, held: 2, connected: 2 })
+  expect(settleRoles(once)).toBe(once)
+}, 20_000)
+
+test("the setup's failover machine whose place the plan drops stands in no more", () => {
+  // By hand, with no cluster and monitoring started: the failover machine stands in for the flow
+  // machine, which is down. While the place stays, nothing changes. Step 2 then turns flow off, so
+  // the plan drops the place: the takeover ends, the failover machine fills the gap in SNMP polling,
+  // and the failed machine's banner says it had no work to move, as it says for a slot the plan drops.
+  const s0 = joinMachine(joinMachine(discovered()))
+  const failed = nameOf(2), standIn = nameOf(3)
+  const held = holding(s0, { snmp: [nameOf(1)], flow: [standIn], failover: [failed] })
+  const s: NetworkAgentState = {
+    ...held,
+    machines: held.machines.map((m) => (m.name === failed ? { ...m, status: 'offline' as const } : m)),
+    golive: { ...held.golive, started: true },
+    recovery: {
+      ...held.recovery, failed: [failed],
+      takeovers: [{ failed, by: standIn, role: 'flow', slot: 0, version: null, when: null }],
+    },
+  }
+  expect(settleRoles(s)).toBe(s)
+  const once = settleRoles(savedAs(s, { flow: false }))
+  expect(once.fleet.roles.flow).toEqual([])
+  expect(once.fleet.roles.snmp).toEqual([nameOf(1), standIn])
+  expect(once.recovery.takeovers).toEqual([])
+  expect(failureBanners(once)).toEqual([`${failed} stopped responding. It had no work to move.`])
+  expect(settleRoles(once)).toBe(once)
 })

@@ -2,6 +2,8 @@ import { useId, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Select } from '../../components/ui/Select'
 import { updateState, useNetworkAgent } from './data/networkAgentStore'
+import { canShare } from './golive/ClusterCommands'
+import { clusterPlans } from './logic/clusterPlan'
 import { listenersInForce, skipDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
@@ -11,6 +13,7 @@ import { addEveryMachine, joinMachine } from './logic/joining'
 import { isMachineFailed } from './logic/machines'
 import { fillSampleMonitor } from './logic/monitor'
 import { raiseFlowVolume } from './logic/roleCapacity'
+import { clusterRoleFill } from './logic/roles'
 import { triggerScheduledDiscovery } from './logic/scheduled'
 import { failImagePull, offerUpgrade, releaseMissingVersion } from './logic/upgrade'
 import type { NetworkAgentState } from './types'
@@ -92,6 +95,70 @@ function FailAMachine({ state }: { state: NetworkAgentState }) {
   )
 }
 
+// What the "Cluster" list offers: the ids of the clusters a machine would be named for (its command's
+// `-e NR_CLUSTERS=`), and the words that name them.
+interface ClusterChoice {
+  ids: string[]
+  label: string
+}
+
+// The list's value for a choice. An id is lowercase letters, digits and hyphens, so a comma tells the
+// ids of a choice apart.
+const choiceValue = ({ ids }: ClusterChoice): string => ids.join(',')
+
+// The choices of "Connect a cluster's machine": each cluster in force that is still short of a machine
+// of any role it keeps, which is its SNMP polling, its flow or its syslog (clusterRoleFill), in the
+// order of step 2's list, and, when two or more small clusters (canShare: they keep neither flow nor
+// syslog) are short, one more naming those together, "Stores north + Stores south", whose one machine
+// they share. None before discovery is done, because the clusters' plans are not known until then.
+function clusterChoices(s: NetworkAgentState): ClusterChoice[] {
+  if (s.discovery.status !== 'done') return []
+  const short = clusterPlans(s).filter(({ cluster }) => {
+    const { snmp, flow, syslog } = clusterRoleFill(s, cluster.id)
+    return snmp.missing + flow.missing + syslog.missing > 0
+  })
+  const own = short.map(({ cluster }): ClusterChoice => ({ ids: [cluster.id], label: cluster.name }))
+  const small = short.filter((plan) => canShare(s, plan)).map(({ cluster }) => cluster)
+  if (small.length < 2) return own
+  return [...own, { ids: small.map(({ id }) => id), label: small.map(({ name }) => name).join(' + ') }]
+}
+
+// "Connect a cluster's machine" (step 6): a machine joins named for the cluster picked, as the machine
+// of the cluster's command does (`joinMachine`), so it takes the cluster's next role. Like "Fail a
+// machine" it needs a choice, a list and a button. The pick is this panel's own and is not saved: the
+// list starts on its first choice, and a pick that is no longer offered, because its cluster has its
+// machine, gives way to the first again. The button follows its reducer like the others, so it is off
+// when no cluster is short of a machine, and the list is off with it.
+function ConnectAClusterMachine({ state }: { state: NetworkAgentState }) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const choices = clusterChoices(state)
+  const chosen = choices.find((choice) => choiceValue(choice) === picked) ?? choices[0]
+  const options = choices.map((choice) => ({ value: choiceValue(choice), label: choice.label }))
+  const ids = chosen?.ids ?? []
+  return (
+    <div
+      role="group"
+      aria-label="Connect a cluster's machine"
+      style={{ display: 'flex', flexDirection: 'column' }}
+    >
+      <Select
+        label="Cluster"
+        value={chosen === undefined ? '' : choiceValue(chosen)}
+        onChange={setPicked}
+        options={options}
+        disabled={chosen === undefined}
+      />
+      <Button
+        variant="ghost"
+        disabled={chosen === undefined || joinMachine(state, { clusters: ids }) === state}
+        onClick={() => updateState((s) => joinMachine(s, { clusters: ids }))}
+      >
+        Connect a cluster's machine
+      </Button>
+    </div>
+  )
+}
+
 // The Network Agent's section of the shared Demo controls panel: one ghost button per jump
 // ahead or event to simulate, stacked in a column. Later phases add their buttons below the
 // existing ones.
@@ -163,6 +230,7 @@ export function NetworkAgentDemoControls() {
       >
         Add every machine the plan needs
       </Button>
+      <ConnectAClusterMachine state={state} />
       <Button
         variant="ghost"
         disabled={raiseFlow(state) === state}

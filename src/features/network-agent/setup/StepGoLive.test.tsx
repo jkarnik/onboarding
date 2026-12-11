@@ -6,15 +6,22 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { CONTAINER_START_TICKS, startRoles, startRolesLabel } from '../logic/containers'
-import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { clusterPlans } from '../logic/clusterPlan'
+import { deviceCluster } from '../logic/clusters'
+import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { moveToPingOnly } from '../logic/exclusions'
 import { failMachine } from '../logic/failover'
-import { addEveryMachine } from '../logic/joining'
-import { setFlow, setSyslog } from '../logic/monitor'
+import { addEveryMachine, joinMachine } from '../logic/joining'
+import { setFlow, setSyslog, setTraps } from '../logic/monitor'
+import { setDefault } from '../logic/polling'
 import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
-import { connectInRegion, filledSample, pollEvery, running } from '../logic/testStates'
+import {
+  connectInRegion, dcJoined, filledSample, pollEvery, running, withClusters, withDataCenter,
+} from '../logic/testStates'
+import type { NetworkAgentState } from '../types'
 import { SetupPage } from './SetupPage'
 
 // The notes are on unless someone turns them off, and they add a pin and a card to the blocks they
@@ -286,20 +293,22 @@ const cardNames = () =>
 const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
 const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 
-const FOUR_NOTES = [
+const GO_LIVE_NOTES = [
   'Note 1: What to provision', 'Note 2: An address per flow and syslog machine',
-  'Note 3: One command for every machine', 'Note 4: Start monitoring',
+  'Note 3: One command for every machine', 'Note 4: Addresses to allow', 'Note 5: Start monitoring',
 ]
 
 // The sizing is Note 1, the two diagrams together Note 2 (the engineering note, which is blue), the
-// command Note 3 and the start Note 4: the order the page reads in, not the order of the note file.
-test('pins its four notes', async () => {
+// command Note 3, the lists of addresses to allow Note 4 and the start Note 5: the order the page reads
+// in, not the order of the note file. With no cluster, no trap address and no ping-only device, that is
+// all there is.
+test('pins its five notes', async () => {
   const user = userEvent.setup()
   setNotesOn(true)
   atGoLive()
   renderStep6()
 
-  expect(cardNames()).toEqual(FOUR_NOTES)
+  expect(cardNames()).toEqual(GO_LIVE_NOTES)
   // The table, with its line and its sentences, is one block with Note 1.
   expect(boxOfPin(1)).toContainElement(screen.getByRole('table', { name: 'What to provision' }))
   expect(boxOfPin(1)).toContainElement(screen.getByRole('list', { name: 'How this was sized' }))
@@ -310,15 +319,17 @@ test('pins its four notes', async () => {
   expect(boxOfPin(3)).toContainElement(commandBlock())
   // The start is a button, so its pin follows it.
   const start = screen.getByRole('button', { name: START })
-  expect(start.nextElementSibling).toBe(pin(4))
-  // Nothing is pinned inside a table, and nothing but those four.
+  expect(start.nextElementSibling).toBe(pin(5))
+  // The lists of addresses to allow are one block with Note 4.
+  expect(boxOfPin(4)).toContainElement(screen.getByRole('region', { name: 'Addresses your devices must allow' }))
+  // Nothing is pinned inside a table, and nothing but those five.
   expect(within(screen.getByRole('table', { name: 'What to provision' })).queryByRole('img')).toBeNull()
-  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(4)
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(5)
 
   // The start is gone once monitoring has started, and its note with it.
   await user.click(start)
-  expect(cardNames()).toEqual(FOUR_NOTES.slice(0, 3))
-  expect(pin(4)).not.toBeInTheDocument()
+  expect(cardNames()).toEqual(GO_LIVE_NOTES.slice(0, 4))
+  expect(pin(5)).not.toBeInTheDocument()
 })
 
 test('notes off take the pins and cards away and leave the page as it is', () => {
@@ -327,7 +338,7 @@ test('notes off take the pins and cards away and leave the page as it is', () =>
   renderStep6()
   const start = screen.getByRole('button', { name: START })
   const flow = diagram('flow')
-  expect(cardNames()).toEqual(FOUR_NOTES)
+  expect(cardNames()).toEqual(GO_LIVE_NOTES)
 
   act(() => setNotesOn(false))
 
@@ -552,6 +563,294 @@ test('with flow and syslog both off there is no diagram row and no note for it',
 
   expect(screen.queryByRole('region', { name: /^How .* reaches New Relic$/ })).not.toBeInTheDocument()
   expect(cardNames()).toEqual([
-    'Note 1: What to provision', 'Note 2: One command for every machine', 'Note 3: Start monitoring',
+    'Note 1: What to provision', 'Note 2: One command for every machine',
+    'Note 3: Addresses to allow', 'Note 4: Start monitoring',
   ])
+})
+
+// Step 6 for a setup with clusters: `state` is a demo in setup, discovered, taken through the five steps
+// before this one as their Continue buttons would.
+function atGoLiveWith(state: NetworkAgentState) {
+  updateState(() => state)
+  reachStep6()
+  settle()
+}
+
+const NO_CLUSTER_HEADING = 'Run this on each machine for devices in no cluster'
+
+test('with clusters the command is for devices in no cluster, and each cluster has its own under it', () => {
+  atGoLiveWith(withClusters())
+  renderStep6()
+
+  // The heading has no period, the line under it stays, and the command is the setup's, with no cluster.
+  const command = screen.getByRole('region', { name: NO_CLUSTER_HEADING })
+  expect(screen.getByRole('heading', { level: 3, name: NO_CLUSTER_HEADING })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Run this on each machine' })).not.toBeInTheDocument()
+  expect(within(command).getByText(SAME_COMMAND)).toBeInTheDocument()
+  expect((command.querySelector('pre') as HTMLElement).textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+  // Each cluster's command is under it, before the machines.
+  const clusters = screen.getByRole('region', { name: 'Machines for clusters' })
+  expect(within(clusters).getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
+    'West', 'North',
+  ])
+  expect((within(clusters).getAllByRole('listitem')[0].querySelector('pre') as HTMLElement).textContent)
+    .toBe(installCommand(MASKED_JOIN_TOKEN, { clusters: ['west'] }))
+  const machines = screen.getByRole('heading', { level: 3, name: /^Machines · / })
+  expect(command.compareDocumentPosition(clusters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(clusters.compareDocumentPosition(machines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test("Data center's row counts its flow and syslog machines and says what each machine takes", () => {
+  const s = withDataCenter()
+  atGoLiveWith(s)
+  renderStep6()
+
+  const clusters = screen.getByRole('region', { name: 'Machines for clusters' })
+  expect(within(clusters).getByText(`${clusterPlans(s)[0].machines + 4} machines`)).toBeInTheDocument()
+  expect(within(clusters).getByText(
+    "Run it on each of Data center's machines. Each takes its role as it connects: SNMP polling, then flow, then syslog.",
+  )).toBeInTheDocument()
+  expect(within(clusters).queryByText(/Small enough to share/)).not.toBeInTheDocument()
+})
+
+test('with no clusters step 6 has no commands for clusters and its heading as before', () => {
+  atGoLive()
+  renderStep6()
+
+  expect(screen.getByRole('heading', { level: 3, name: 'Run this on each machine' })).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Machines for clusters' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: NO_CLUSTER_HEADING })).not.toBeInTheDocument()
+})
+
+// The trap addresses: the setup's, under its diagrams, and Data center's, under its row (it keeps flow
+// and syslog on machines of its own). Each shows once the SNMP polling machine holding it is connected.
+const SETUP_TRAPS = "Point your devices' SNMP traps here (UDP 162)"
+const DC_TRAPS = "Point Data center's SNMP traps here (UDP 162)"
+const trapBlock = (title: string) => screen.getByRole('region', { name: title })
+
+test('step 6 shows both trap addresses once their machines connect', () => {
+  atGoLiveWith(dcJoined())
+  renderStep6()
+
+  expect(screen.getByText(SETUP_TRAPS)).toBeInTheDocument()
+  expect(screen.getByText(DC_TRAPS)).toBeInTheDocument()
+  expect(screen.getByText('10.20.0.23 UDP 162')).toBeInTheDocument()
+  expect(screen.getByText('10.30.1.23 UDP 162')).toBeInTheDocument()
+  // Each holder's card says so, one line each, and the machines that hold neither say nothing of it.
+  expect(screen.getByText('Also holds the trap address')).toBeInTheDocument()
+  expect(screen.getByText("Also holds Data center's trap address")).toBeInTheDocument()
+  expect(screen.getAllByText(/^Also holds /)).toHaveLength(2)
+  // Each block has Copy named for its address and the DNS-name tip.
+  for (const [title, ip] of [[SETUP_TRAPS, '10.20.0.23'], [DC_TRAPS, '10.30.1.23']]) {
+    expect(within(trapBlock(title)).getByRole('button', { name: `Copy ${ip}` })).toBeInTheDocument()
+    expect(within(trapBlock(title)).getByText(/^Tip: give each address a DNS name/)).toBeInTheDocument()
+  }
+})
+
+test('the trap blocks follow the diagrams: the setup, its traps, then each cluster and its traps', () => {
+  atGoLiveWith(dcJoined())
+  renderStep6()
+
+  const order = [
+    diagram('flow'), trapBlock(SETUP_TRAPS),
+    screen.getByRole('region', { name: "How Data center's flow reaches New Relic" }),
+    screen.getByRole('region', { name: "How Data center's syslog reaches New Relic" }),
+    trapBlock(DC_TRAPS),
+    screen.getByRole('region', { name: 'Run this on each machine for devices in no cluster' }),
+  ]
+  for (let i = 1; i < order.length; i++) {
+    expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+})
+
+test("copies a trap address by its Copy, and Data center's block waits for its machine", async () => {
+  const user = userEvent.setup()
+  atGoLiveWith(withDataCenter())
+  renderStep6()
+
+  // Only the first machine has joined, which polls for the setup: the setup's address is live, and
+  // Data center's has no machine to be on yet.
+  await user.click(within(trapBlock(SETUP_TRAPS)).getByRole('button', { name: 'Copy 10.20.0.23' }))
+  expect(await navigator.clipboard.readText()).toBe('10.20.0.23 UDP 162')
+  expect(screen.queryByText(DC_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText("Also holds Data center's trap address")).not.toBeInTheDocument()
+
+  act(() => updateState((s) => joinMachine(s, { clusters: ['data-center'] })))
+  expect(trapBlock(DC_TRAPS)).toBeInTheDocument()
+  expect(screen.getByText('10.30.1.23 UDP 162')).toBeInTheDocument()
+  expect(screen.getByText("Also holds Data center's trap address")).toBeInTheDocument()
+})
+
+test('with SNMP off for every device step 6 has no trap address, and it is back, live, with SNMP', () => {
+  const on = dcJoined()
+  const snmp = on.polling.defaults.snmp
+  atGoLiveWith(setDefault(on, 'snmp', { ...snmp, on: false }))
+  renderStep6()
+
+  expect(screen.queryByText(SETUP_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText(DC_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Also holds .*trap address$/)).not.toBeInTheDocument()
+
+  // Turning SNMP back on, as step 5 does, brings the answer back into force: the machines hold the
+  // addresses again and the blocks are back, live.
+  act(() => {
+    updateState((s) => setDefault(s, 'snmp', snmp))
+    settle()
+  })
+  expect(trapBlock(SETUP_TRAPS)).toBeInTheDocument()
+  expect(trapBlock(DC_TRAPS)).toBeInTheDocument()
+  expect(screen.getByText('Also holds the trap address')).toBeInTheDocument()
+})
+
+test('with traps off step 6 has no trap address', () => {
+  atGoLiveWith(setTraps(dcJoined(), false))
+  renderStep6()
+
+  expect(screen.queryByText(SETUP_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText(DC_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText(/trap address$/)).not.toBeInTheDocument()
+})
+
+test('with flow and syslog both off the setup keeps its trap address, where the diagrams were', () => {
+  atGoLiveWith(dcJoined())
+  updateState((s) => applyLiveMonitor(setSyslog(setFlow(s, false), false)))
+  renderStep6()
+
+  expect(screen.queryByRole('region', { name: /^How .* reaches New Relic$/ })).not.toBeInTheDocument()
+  expect(trapBlock(SETUP_TRAPS)).toBeInTheDocument()
+  // No cluster keeps either kind any more, so none has a trap address of its own.
+  expect(screen.queryByText(DC_TRAPS)).not.toBeInTheDocument()
+  expect(screen.getByText('Also holds the trap address')).toBeInTheDocument()
+})
+
+// Step 6's notes for clusters, ping only, traps and the access lists. Data center keeps its flow and
+// syslog on machines of its own, so every one of them shows, and a device of the HQ, in no cluster,
+// is moved to ping only so that the Ping only row, and with it the cards' heading, is there (a
+// cluster's ping-only devices count on its own machines, and have no row). "Ping only" is also a
+// cell of the table, so each title is looked for among the notes' cards and nowhere else.
+const noteTitles = () => cardNames().map((name) => name!.replace(/^Note \d+: /, ''))
+
+function dcJoinedWithPingOnly(): NetworkAgentState {
+  const s = dcJoined()
+  const device = foundDevices(s).find(
+    (d) => d.siteId === 'site-hq01' && deviceCluster(d, s) === null,
+  )!
+  return moveToPingOnly(s, [device.id])
+}
+
+const CLUSTER_NOTES = [
+  "Clusters' machines", "Clusters' rows and commands", 'Trap addresses', 'The trap addresses',
+  'Ping only', 'Addresses to allow',
+]
+
+test('step 6 pins the six notes for clusters, ping only, traps and the access lists, in page order', () => {
+  setNotesOn(true)
+  atGoLiveWith(dcJoinedWithPingOnly())
+  renderStep6()
+
+  const titles = noteTitles()
+  for (const title of CLUSTER_NOTES) expect(titles).toContain(title)
+  expect(titles).toEqual([
+    'What to provision', 'An address per flow and syslog machine', 'Trap addresses',
+    'The trap addresses', "Clusters' machines", 'One command for every machine',
+    "Clusters' rows and commands", 'Addresses to allow', 'Ping only', 'Start monitoring',
+  ])
+})
+
+const noteNumber = (title: string) => noteTitles().indexOf(title) + 1
+const clustersBlock = () => screen.getByRole('region', { name: 'Machines for clusters' })
+const pinsIn = (box: HTMLElement) => within(box).queryAllByRole('img', { name: /^Note \d+$/ })
+
+test("each note sits on its own block: the trap block and its address row, the diagrams' block, the lists", () => {
+  setNotesOn(true)
+  atGoLiveWith(dcJoinedWithPingOnly())
+  renderStep6()
+
+  // The setup's trap block has the behaviour note, and its address row inside it the engineering one
+  // (blue), so the pin of "The trap addresses" is in the row and not beside the block.
+  const traps = boxOfPin(noteNumber('Trap addresses'))
+  expect(traps).toContainElement(trapBlock(SETUP_TRAPS))
+  const row = boxOfPin(noteNumber('The trap addresses'))
+  expect(traps).toContainElement(row)
+  expect(row).toContainElement(screen.getByText('10.20.0.23 UDP 162'))
+  expect(row).not.toContainElement(screen.getByText(SETUP_TRAPS))
+  expect(pin(noteNumber('The trap addresses'))).toHaveStyle({ background: 'var(--blue)' })
+  expect(pin(noteNumber('Trap addresses'))).not.toHaveStyle({ background: 'var(--blue)' })
+  // Data center keeps flow and syslog, so the engineering note on its machines is on the block of its
+  // diagrams and its trap address, and not on the heading of the machines' commands.
+  const diagrams = boxOfPin(noteNumber("Clusters' machines"))
+  expect(diagrams).toContainElement(
+    screen.getByRole('region', { name: "How Data center's flow reaches New Relic" }),
+  )
+  expect(diagrams).toContainElement(trapBlock(DC_TRAPS))
+  expect(diagrams).not.toContainElement(trapBlock(SETUP_TRAPS))
+  expect(pin(noteNumber("Clusters' machines"))).toHaveStyle({ background: 'var(--blue)' })
+  // Each cluster's trap block is the one of this note, with no other pin of its own.
+  expect(pinsIn(trapBlock(DC_TRAPS))).toHaveLength(0)
+})
+
+test('the machines for clusters, the access lists and the Ping only cards have their notes on their blocks', () => {
+  setNotesOn(true)
+  atGoLiveWith(dcJoinedWithPingOnly())
+  renderStep6()
+
+  const rows = boxOfPin(noteNumber("Clusters' rows and commands"))
+  expect(rows).toContainElement(clustersBlock())
+  expect(rows).not.toContainElement(screen.getByRole('region', { name: NO_CLUSTER_HEADING }))
+  // Data center keeps flow and syslog, so the heading of its block has no note of its own.
+  expect(pinsIn(clustersBlock())).toHaveLength(0)
+  const allow = boxOfPin(noteNumber('Addresses to allow'))
+  expect(allow).toContainElement(screen.getByRole('region', { name: 'Addresses your devices must allow' }))
+  // The Ping only note is on the heading of its cards, which is not a table cell.
+  const ping = boxOfPin(noteNumber('Ping only'))
+  expect(ping).toContainElement(screen.getByRole('heading', { level: 4, name: /^Ping only · / }))
+  expect(ping).not.toContainElement(screen.getByRole('table', { name: 'What to provision' }))
+  expect(pin(noteNumber('Ping only'))).not.toHaveStyle({ background: 'var(--blue)' })
+  // Nothing is pinned inside the table.
+  expect(pinsIn(screen.getByRole('table', { name: 'What to provision' }))).toHaveLength(0)
+})
+
+// With clusters that keep neither flow nor syslog there are no diagrams of theirs, so the engineering
+// note on the clusters' machines moves to the heading of the machines for clusters, inside the block of
+// the behaviour note and after it. The heading's pin follows its words, so the two don't sit on one spot.
+test("with no cluster keeping flow or syslog, the clusters' machines note is on the heading", () => {
+  setNotesOn(true)
+  atGoLiveWith(withClusters())
+  renderStep6()
+
+  expect(noteTitles()).toEqual([
+    'What to provision', 'An address per flow and syslog machine', 'One command for every machine',
+    "Clusters' rows and commands", "Clusters' machines", 'Addresses to allow', 'Start monitoring',
+  ])
+  const heading = screen.getByRole('heading', { level: 3, name: 'Machines for clusters' })
+  const rows = boxOfPin(noteNumber("Clusters' rows and commands"))
+  expect(rows).toContainElement(clustersBlock())
+  expect(rows).toContainElement(pin(noteNumber("Clusters' machines")))
+  expect(heading.parentElement).toBe(pin(noteNumber("Clusters' machines"))!.parentElement)
+  expect(pin(noteNumber("Clusters' machines"))).toHaveStyle({ background: 'var(--blue)' })
+  // The pin of the block is not the heading's: its box is the whole block.
+  expect(boxOfPin(noteNumber("Clusters' rows and commands"))).not.toBe(heading.parentElement)
+})
+
+test("a cluster's ping-only device is on its machines, so there is no Ping only note", () => {
+  setNotesOn(true)
+  const s = withClusters()
+  const inWest = foundDevices(s).find((d) => deviceCluster(d, s)?.id === 'west')!
+  atGoLiveWith(moveToPingOnly(s, [inWest.id]))
+  renderStep6()
+
+  expect(screen.queryByRole('heading', { name: /^Ping only/ })).not.toBeInTheDocument()
+  expect(noteTitles()).not.toContain('Ping only')
+})
+
+test('with traps off the trap notes go, and the clusters\' machines note stays on its diagrams', () => {
+  setNotesOn(true)
+  atGoLiveWith(setTraps(dcJoined(), false))
+  renderStep6()
+
+  const titles = noteTitles()
+  expect(titles).not.toContain('Trap addresses')
+  expect(titles).not.toContain('The trap addresses')
+  expect(titles).toContain("Clusters' machines")
+  expect(titles).toContain("Clusters' rows and commands")
 })

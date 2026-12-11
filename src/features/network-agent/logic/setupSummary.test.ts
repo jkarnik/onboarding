@@ -12,6 +12,7 @@ import {
 } from './exclusions'
 import { failMachine } from './failover'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
+import { joinMachine } from './joining'
 import {
   removeCredential, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
   setTargetsText,
@@ -27,8 +28,8 @@ import { renameSetup } from './setups'
 import { advance } from './simulation'
 import { provisionHeader } from './sizing'
 import {
-  connectInRegion, customizedOf, discovered, filledSample, fleetOf, idsOf, liveOver, nameOf, pollEvery,
-  running, savedAs, settle, testCluster, withCluster, withoutRules,
+  connectInRegion, customizedOf, dcJoined, discovered, filledSample, fleetOf, idsOf, liveOver, nameOf,
+  pollEvery, running, savedAs, settle, testCluster, withCluster, withClustersLive, withoutRules,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -184,6 +185,38 @@ test('a machine that holds no role has no line', () => {
   const connected = connectInRegion(startSetup(initialState()))
   expect(connected.machines).toHaveLength(1)
   expect(section(connected, 'machines').lines).toEqual([])
+})
+
+// With clusters, the lines go by group (machineGroups): the setup's own and each cluster's, as the
+// rows of step 6's table are, each with its machines and, for flow and syslog, the addresses they hold.
+test('with a cluster that keeps flow and syslog, the lines go by group', () => {
+  // Data center's machines are in, and the setup's own: the first and 20 more, 4 more than its plan
+  // asks for, which wait as failover machines.
+  let s = dcJoined()
+  for (let i = 0; i < 20; i++) s = joinMachine(s)
+  expect(section(s, 'machines').lines).toEqual([
+    'SNMP polling · Data center · 3 machines',
+    'SNMP polling · Devices in no cluster · 9 machines',
+    'Flow · Data center · 3 machines · 10.30.1.31 to 10.30.1.33 UDP 9995',
+    'Flow · Other devices · 5 machines · 10.20.0.31 to 10.20.0.35 UDP 9995',
+    'Syslog · Data center · 1 machine · 10.30.1.41 UDP 514',
+    'Syslog · Other devices · 2 machines · 10.20.0.41 to 10.20.0.42 UDP 514',
+    'Failover · 5 machines',
+  ])
+})
+
+test('two clusters that share a machine have one line', () => {
+  const s = joinMachine(withClustersLive(), { clusters: ['west', 'north'] })
+  expect(section(s, 'machines').lines).toEqual([
+    'SNMP polling · West + North · 1 machine',
+    'SNMP polling · Devices in no cluster · 1 machine',
+  ])
+})
+
+test("a cluster whose machines haven't joined has no line", () => {
+  expect(section(withClustersLive(), 'machines').lines).toEqual([
+    'SNMP polling · Devices in no cluster · 1 machine',
+  ])
 })
 
 // A machine that stopped responding (step 8) keeps its role and its slot, so the role lines still count

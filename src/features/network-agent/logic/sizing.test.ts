@@ -2,11 +2,13 @@ import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
 import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { excludeDevices } from './exclusions'
+import { excludeDevices, moveToPingOnly } from './exclusions'
 import { flowDevices, setDeviceKept } from './flowSources'
 import { monitoredLoads } from './load'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
 import { collectorPlan } from './plan'
+import { deviceCluster } from './clusters'
+import { PING_RESPONDERS } from './pingResponders'
 import { setOverride } from './polling'
 import { profileIdOf } from './profiles'
 import {
@@ -14,9 +16,10 @@ import {
   ROLE_LABELS, SYSLOG_PER_MACHINE, pingOnlyCount, provisionHeader, provisionRows, roleLoads, roleNeeds,
   sizingText, snmpPerMachine, totalNeeded, volumeLeft, volumeText,
 } from './sizing'
+import { clusterPlans } from './clusterPlan'
 import {
   DATA_CENTER_ONLY, HQ_ONLY, changeCluster, discovered, idsOf, liveOver, pollEvery, raised, sampleReady,
-  savedAs, testCluster, withCluster,
+  savedAs, testCluster, withCluster, withClusters, withDataCenter,
 } from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
@@ -75,18 +78,21 @@ test('the loads are the devices monitored and the volumes as entered', () => {
 
 test("the provision table reads as the spec's", () => {
   expect(provisionRows(discovered())).toEqual([
-    { role: 'snmp', label: 'SNMP polling', load: '9,870 devices', takes: '~875', machines: '12' },
+    {
+      role: 'snmp', label: 'SNMP polling', load: '9,870 devices', takes: '~875', machines: '12',
+      clusters: [],
+    },
     {
       role: 'flow', label: 'Flow', load: '12,000 records a second', takes: '~1,700',
-      machines: '8',
+      machines: '8', clusters: [],
     },
     {
       role: 'syslog', label: 'Syslog', load: '3,000 messages a second', takes: '~1,700',
-      machines: '2',
+      machines: '2', clusters: [],
     },
     {
       role: 'failover', label: 'Failover', load: 'stands in for any machine',
-      takes: 'nothing until needed', machines: '1',
+      takes: 'nothing until needed', machines: '1', clusters: [],
     },
   ])
 })
@@ -162,7 +168,7 @@ test.each(['', '0', '12.5', '1e4', 'plenty'])(
     expect(roleNeeds(unread)).toEqual({ snmp: 12, ping: 0, flow: 1, syslog: 2, failover: 1 })
     expect(provisionRows(unread)[1]).toEqual({
       role: 'flow', label: 'Flow', load: 'volume not entered', takes: '~1,700',
-      machines: '1',
+      machines: '1', clusters: [],
     })
   },
 )
@@ -172,7 +178,7 @@ test('syslog on with no volume entered needs one machine too', () => {
   expect(roleNeeds(unread)).toEqual({ snmp: 12, ping: 0, flow: 8, syslog: 1, failover: 1 })
   expect(provisionRows(unread)[2]).toEqual({
     role: 'syslog', label: 'Syslog', load: 'volume not entered', takes: '~1,700',
-    machines: '1',
+    machines: '1', clusters: [],
   })
 })
 
@@ -351,7 +357,7 @@ test('the setup\'s flow and syslog machines take what clusters don\'t keep', () 
   const s = discoveredWith(withCluster(sampleReady(), dataCenter))
   expect([roleLoads(s).flow, roleLoads(s).syslog]).toEqual([8000, 2200])
   expect([roleNeeds(s).flow, roleNeeds(s).syslog]).toEqual([5, 2])
-  expect(provisionRows(s).find((r) => r.role === 'flow')?.load).toBe('8,000 records a second')
+  expect(provisionRows(s).find((r) => r.label === 'Flow · Other devices')?.load).toBe('8,000 records a second')
 })
 
 test('the Demo\'s Raise flow volume raises the setup\'s share', () => {
@@ -479,4 +485,101 @@ test('the sizing text says what a Ping only machine takes when any device is onl
 
 test('the sizing text leaves the Ping only sentence out with no device only pinged', () => {
   expect(sizingText(discovered()).some((line) => line.includes('ping-only'))).toBe(false)
+})
+
+// Step 6 with clusters: each cluster in force is planned apart (clusterPlans), and the table has its
+// rows beside the setup's own.
+
+test('the plan has a row per cluster and one for the rest', () => {
+  expect(provisionRows(withClusters()).filter((r) => r.role === 'snmp').map((r) => r.label))
+    .toEqual(['SNMP polling · West', 'SNMP polling · North', 'SNMP polling · Devices in no cluster'])
+})
+
+test('a cluster\'s SNMP row is sized by revision 2\'s figures, and names the cluster it is for', () => {
+  const s = withClusters()
+  const [west, north] = clusterPlans(s)
+  const rows = provisionRows(s).filter((r) => r.role === 'snmp')
+  expect(rows.map((r) => [r.load, r.takes, r.machines, r.clusters])).toEqual([
+    ['868 devices', '~875', String(west.machines), ['west']],
+    ['852 devices', '~875', String(north.machines), ['north']],
+    ['8,150 devices', '~875', String(roleNeeds(s).snmp), []],
+  ])
+})
+
+test('with no cluster the SNMP row is revision 2\'s, named SNMP polling', () => {
+  expect(provisionRows(discovered()).map((r) => r.label)).toEqual(['SNMP polling', 'Flow', 'Syslog', 'Failover'])
+})
+
+test('chosen devices that answer only ping count as ping only', () => {
+  const s = discovered()
+  expect(pingOnlyCount(moveToPingOnly(s, PING_RESPONDERS.map((r) => r.id)))).toBe(542)
+})
+
+test('a cluster that keeps flow and syslog gets rows of its own, and the rest a row each', () => {
+  const rows = provisionRows(withDataCenter()).filter((r) => r.role === 'flow' || r.role === 'syslog')
+  expect(rows.map((r) => [r.label, r.load, r.machines, r.clusters])).toEqual([
+    ['Flow · Data center', '4,000 records a second', '3', ['data-center']],
+    ['Flow · Other devices', '8,000 records a second', '5', []],
+    ['Syslog · Data center', '800 messages a second', '1', ['data-center']],
+    ['Syslog · Other devices', '2,200 messages a second', '2', []],
+  ])
+  expect(rows.map((r) => r.takes)).toEqual(['~1,700', '~1,700', '~1,700', '~1,700'])
+})
+
+test("a cluster's flow and syslog machines count in the plan's total", () => {
+  const s = withDataCenter(), [dc] = clusterPlans(s), n = roleNeeds(s)
+  expect([dc.devices, dc.flowMachines, dc.syslogMachines]).toEqual([2280, 3, 1])
+  expect(totalNeeded(s)).toBe(n.snmp + n.ping + n.flow + n.syslog + n.failover + dc.machines + 3 + 1)
+})
+
+test("a kind the setup doesn't collect is never kept by a cluster", () => {
+  const s = withDataCenter({ syslog: false })
+  expect(clusterPlans(s)[0].syslogMachines).toBe(0)
+  expect(provisionRows(s).some((r) => r.role === 'syslog')).toBe(false)
+})
+
+test('with no cluster keeping flow, the flow row is revision 2\'s', () => {
+  expect(provisionRows(withClusters()).filter((r) => r.role === 'flow').map((r) => r.label)).toEqual(['Flow'])
+})
+
+test('a Yes whose volume was never read has a row that says so, and one machine', () => {
+  const s = withDataCenter()
+  const { snapshot } = s.discovery
+  const unread = {
+    ...s,
+    discovery: {
+      ...s.discovery,
+      snapshot: { ...snapshot!, clusters: snapshot!.clusters!.map((c) => ({ ...c, flowRate: '' })) },
+    },
+  }
+  const row = provisionRows(unread).find((r) => r.label === 'Flow · Data center')
+  expect(row).toMatchObject({ load: NO_VOLUME, takes: '~1,700', machines: '1', clusters: ['data-center'] })
+})
+
+test("a cluster's ping-only devices are on its machines and not on the Ping only row", () => {
+  const s = withClusters()
+  const inWest = PING_RESPONDERS.find((r) => deviceCluster(r, s)?.id === 'west')!
+  const moved = moveToPingOnly(s, [inWest.id])
+  expect(roleLoads(moved).ping).toBe(0)
+  expect(provisionRows(moved).some((r) => r.role === 'ping')).toBe(false)
+  expect(provisionRows(moved).find((r) => r.label === 'SNMP polling · West')?.load).toBe('869 devices')
+})
+
+test('failover is wanted when only a cluster needs a machine', () => {
+  // Data center takes every range the setup scans, and no flow or syslog is collected, so the setup's
+  // own roles need none and the cluster's three SNMP machines are all the plan holds.
+  const s = withDataCenter({ flow: false, syslog: false, targetsText: '10.10.0.0/20\n10.10.16.0/21' })
+  expect(roleNeeds(s)).toEqual({ snmp: 0, ping: 0, flow: 0, syslog: 0, failover: 1 })
+  expect(totalNeeded(s)).toBe(clusterPlans(s)[0].machines + 1)
+})
+
+test("the sizing text keeps a cluster's split ranges and counts its machines in the saving", () => {
+  const s = withDataCenter()
+  const text = sizingText(s)
+  expect(text).toContain("10.10.0.0/20 is split in 2 because it's too big for one machine.")
+  const [dc] = clusterPlans(s)
+  const rest = roleNeeds(s).snmp
+  const saving = text.find((line) => line.startsWith('Polling half as often'))
+  expect(saving).toMatch(/^Polling half as often would need \d+ SNMP machines? instead of \d+\.$/)
+  expect(saving!.endsWith(`instead of ${rest + dc.machines}.`)).toBe(true)
 })

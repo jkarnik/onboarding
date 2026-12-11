@@ -7,6 +7,8 @@ import type {
   Cluster, CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentAccount, NetworkAgentState,
   SnmpSeconds,
 } from '../types'
+import { newClusterDraft, saveCluster } from './clusterEdits'
+import { clusterPlans } from './clusterPlan'
 import { startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
@@ -251,6 +253,61 @@ export const sampleReady = (): NetworkAgentState =>
 export const discovered = (): NetworkAgentState =>
   settle(skipDiscovery(startDiscovery(sampleReady())))
 
+// The state with the cluster saved as step 2's Save cluster saves it: named, with its ranges and the
+// setup's credentials unless `more` says otherwise, and the number the counter gives it. A save that is
+// refused fails the test, as a fixture that quietly has no cluster would pass for the wrong reason.
+function savedCluster(
+  s: NetworkAgentState, name: string, targetsText: string, more: Partial<Cluster> = {},
+): NetworkAgentState {
+  const saved = saveCluster(s, { ...newClusterDraft(), name, targetsText, ...more })
+  if (saved === s) throw new Error(`the demo could not save the cluster ${name}`)
+  return saved
+}
+
+// The sample with two clusters, "West" (10.64.0.0/22) and "North" (10.64.4.0/22), both on the setup's
+// credentials, discovered as `discovered` is: the clusters are saved first, then `before` is laid over
+// the state, so what it sets is in force once discovery is done. West holds 868 monitored devices and
+// North 852 once step 4's rules are in.
+export function withClusters(before: Change = (s) => s): NetworkAgentState {
+  const west = savedCluster(sampleReady(), 'West', '10.64.0.0/22')
+  const clusters = savedCluster(west, 'North', '10.64.4.0/22')
+  return settle(skipDiscovery(startDiscovery(before(clusters))))
+}
+
+// The sample with traps on, `monitor` laid over step 2, and one cluster, "Data center" (10.10.0.0/20 and
+// 10.10.16.0/21, number 1, the setup's credentials), that keeps 4,000 flow records and 800 syslog
+// messages a second on machines of its own: 2,280 devices, discovered.
+export function withDataCenter(monitor: Partial<MonitorState> = {}): NetworkAgentState {
+  const ready = sampleReady()
+  const step2 = { ...ready, monitor: { ...ready.monitor, traps: true, ...monitor } }
+  const saved = savedCluster(step2, 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
+    flow: true, flowRate: '4000', syslog: true, syslogRate: '800',
+  })
+  return settle(skipDiscovery(startDiscovery(saved)))
+}
+
+// The sample with West and North (withClusters), live: monitoring started with the first machine,
+// which polls for the setup, and ticked until its container runs. No machine is named for West or
+// North yet. A start that is refused fails the test, as a fixture that is quietly not live would pass
+// for the wrong reason.
+export function withClustersLive(before: Change = (s) => s): NetworkAgentState {
+  const started = startRoles(withClusters(before))
+  if (!started.golive.started) throw new Error('the demo with clusters could not start monitoring')
+  return settle(started)
+}
+
+// withDataCenter with Data center's machines joined after the first, as many as its plan needs, each
+// named for it (`-e NR_CLUSTERS=data-center`): its k SNMP polling machines, then 3 for its flow and 1
+// for its syslog, in that order. The first machine polls for the setup, and monitoring has not started.
+export function dcJoined(): NetworkAgentState {
+  let s = withDataCenter()
+  const [dc] = clusterPlans(s)
+  for (let i = 0; i < dc.machines + dc.flowMachines + dc.syslogMachines; i++) {
+    s = joinMachine(s, { clusters: [dc.cluster.id] })
+  }
+  return s
+}
+
 // The same state with no role given, as it is before the control plane settles the roles: for the
 // tests of the logic that gives them, which need a machine that has none. The ticks give the first
 // machine its role as soon as discovery is done, so a test that needs it bare takes the roles away.
@@ -408,6 +465,9 @@ export function upgrading(s: NetworkAgentState, name: string): NetworkAgentState
 
 // The name of the nth machine to join the first setup, counting from 1: `nyc-netagent-05`.
 export const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
+
+// The machine that joined last. (The project builds against ES2020, which has no `Array.at`.)
+export const lastMachine = (s: NetworkAgentState): Machine => s.machines[s.machines.length - 1]
 
 // The names of machines `from` to `to`, as a role lists them.
 export const named = (from: number, to: number = from): string[] =>

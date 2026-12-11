@@ -1,11 +1,17 @@
-import type { MachineRole, NetworkAgentState } from '../types'
+import type { FleetState, MachineRole, NetworkAgentState, RecoveryState } from '../types'
+import { clusterPlans } from './clusterPlan'
+import type { ClusterPlan } from './clusterPlan'
+import { placeClusters, placesOf } from './places'
 import { roleNeeds } from './sizing'
 
 // The roles a machine can hold: SNMP polling, ping only, flow, syslog and failover. They are given
 // out in a fixed order, SNMP polling until it has enough machines, then ping only, then flow, then
 // syslog, then failover, and the order of the list is that order. The customer never picks a
 // machine's role: the control plane gives them as machines join and as the plan changes
-// (settleRoles). Every function here is pure.
+// (settleRoles). A machine named for a cluster does only that cluster's work: its SNMP polling, then
+// the flow and the syslog it keeps on machines of its own, never ping only or failover. A role's
+// list holds the setup's machines and the clusters' together, each at a place, and an owner's slots
+// are its places in list order (places.ts). Every function here is pure.
 
 // The list is built from a record keyed by the type, so a role added to the type and left out of
 // the record fails to compile. A list typed out by hand would still compile, and a fleet saved
@@ -36,8 +42,9 @@ export const WORK_WORDS: Record<WorkRole, string> = {
 }
 
 // Where a machine stands: the role it holds and its slot in it, counting from 0 in the order the
-// machines took the role in. The first failover machine is the one in slot 0. A machine that holds
-// no role, and a name that no role lists, give null.
+// machines took the role in. The first failover machine is the one in slot 0. The slot is the
+// machine's place in the role's list, the setup's and the clusters' together (places.ts). A machine
+// that holds no role, and a name that no role lists, give null.
 export function roleOf(
   s: NetworkAgentState,
   name: string,
@@ -70,28 +77,58 @@ export interface RoleFill {
   missing: number
 }
 
-// How full each role is. A role's slots are the first `need` places of its list: a machine past
-// them, which the next settling gives up, holds none. A machine that is down keeps its slot, so it
-// counts as held and not as connected. The needs are the ones roleNeeds gives, so SNMP polling's
-// means something only once discovery is done.
-export function roleFill(s: NetworkAgentState): Record<MachineRole, RoleFill> {
-  const need = roleNeeds(s)
+// A value for each role, built from a function of the role. It is a record keyed by the type, so a
+// role added to the type and left out here fails to compile.
+const byRole = <T>(f: (role: MachineRole) => T): Record<MachineRole, T> => ({
+  snmp: f('snmp'), ping: f('ping'), flow: f('flow'), syslog: f('syslog'), failover: f('failover'),
+})
+
+// How full a role is over an owner's places, in list order: its slots are the first `need` of them.
+function fillOver(
+  s: NetworkAgentState, role: MachineRole, places: readonly number[], need: number,
+): RoleFill {
   const up = new Set(
     s.machines.filter(({ status }) => status === 'connected').map(({ name }) => name),
   )
-  const fill = (role: MachineRole): RoleFill => {
-    const holders = s.fleet.roles[role].slice(0, need[role])
-    return {
-      need: need[role],
-      held: holders.length,
-      connected: holders.filter((name) => up.has(name)).length,
-      missing: need[role] - holders.length,
-    }
-  }
+  const holders = places.slice(0, need).map((place) => s.fleet.roles[role][place])
   return {
-    snmp: fill('snmp'), ping: fill('ping'), flow: fill('flow'), syslog: fill('syslog'),
-    failover: fill('failover'),
+    need,
+    held: holders.length,
+    connected: holders.filter((name) => up.has(name)).length,
+    missing: need - holders.length,
   }
+}
+
+// How full each role of the setup's own is. A role's slots are the first `need` of the setup's
+// places in its list (placesOf, places.ts): a machine past them, which the next settling gives up,
+// holds none, and a cluster's machine never fills or holds one. A machine that is down keeps its
+// slot, so it counts as held and not as connected. The needs are the ones roleNeeds gives, so SNMP
+// polling's means something only once discovery is done.
+export function roleFill(s: NetworkAgentState): Record<MachineRole, RoleFill> {
+  const need = roleNeeds(s)
+  return byRole((role) => fillOver(s, role, placesOf(s, role, null), need[role]))
+}
+
+// The roles a cluster's machines take, in the order they take them.
+export type ClusterRole = Extract<MachineRole, 'snmp' | 'flow' | 'syslog'>
+const CLUSTER_ROLES: readonly ClusterRole[] = ['snmp', 'flow', 'syslog']
+
+// What a cluster's plan needs of each of its roles (clusterPlans): its SNMP polling machines and the
+// ones for the flow and the syslog it keeps.
+const needsOf = (plan: ClusterPlan | undefined): Record<ClusterRole, number> => ({
+  snmp: plan?.machines ?? 0, flow: plan?.flowMachines ?? 0, syslog: plan?.syslogMachines ?? 0,
+})
+
+// How full each of a cluster's roles is, as roleFill has the setup's: its needs from its plan, held
+// and connected over the places that work for it (placesOf), so a machine named for several
+// clusters counts toward each one's SNMP polling. An id that is no cluster in force needs nothing.
+export function clusterRoleFill(
+  s: NetworkAgentState, clusterId: string,
+): Record<ClusterRole, RoleFill> {
+  const need = needsOf(clusterPlans(s).find(({ cluster }) => cluster.id === clusterId))
+  const fill = (role: ClusterRole): RoleFill =>
+    fillOver(s, role, placesOf(s, role, clusterId), need[role])
+  return { snmp: fill('snmp'), flow: fill('flow'), syslog: fill('syslog') }
 }
 
 // The roles a number of machines is needed for, in the order they are given. Failover has no number
@@ -102,67 +139,220 @@ const WORK_ROLES: readonly MachineRole[] = MACHINE_ROLES.filter((role) => role !
 const sameNames = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((name, i) => name === b[i])
 
+// A place as settling sees it: the machine that holds it and the clusters it works for
+// (placeClusters, places.ts), none for the setup's own.
+interface Place {
+  readonly name: string
+  readonly clusters: readonly string[]
+}
+
+// The machines as settling reads them: their names in the order they joined, which are connected,
+// and the clusters each is named for.
+interface Joined {
+  readonly names: readonly string[]
+  readonly byJoin: (a: string, b: string) => number
+  readonly connected: ReadonlySet<string>
+  readonly clustersOf: (name: string) => readonly string[]
+  readonly isMachine: (name: string) => boolean
+}
+
+function joinedOf(s: NetworkAgentState): Joined {
+  const names = [...new Set(s.machines.map(({ name }) => name))]
+  const joinedAt = new Map(names.map((name, i): [string, number] => [name, i]))
+  const named = new Map<string, readonly string[]>()
+  for (const { name, clusters } of s.machines) if (!named.has(name)) named.set(name, clusters)
+  return {
+    names,
+    byJoin: (a, b) => (joinedAt.get(a) ?? 0) - (joinedAt.get(b) ?? 0),
+    connected: new Set(
+      s.machines.filter(({ status }) => status === 'connected').map(({ name }) => name),
+    ),
+    clustersOf: (name) => named.get(name) ?? [],
+    isMachine: (name) => joinedAt.has(name),
+  }
+}
+
+// Whether a place that works for these clusters, or a machine named for them, does this role of the
+// cluster's: SNMP polling for any named for it, and flow and syslog only for one named for it alone.
+const doesFor = (clusters: readonly string[], clusterId: string, role: ClusterRole): boolean =>
+  role === 'snmp'
+    ? clusters.includes(clusterId)
+    : clusters.length > 0 && clusters.every((id) => id === clusterId)
+
+// The places that stay, the rest being given up. The setup's work roles keep the first of their own
+// places that their need asks for (roleNeeds), and its failover list stays as it is, as revision 2's
+// do. A cluster's place stays while a cluster in force keeps it: the first of the places that do a
+// role for it (doesFor), as many as its plan needs, so a machine named for several clusters stays
+// for any of them. A place of no cluster held by a machine named for one, which no settling gives,
+// goes too: a cluster's machine never holds a slot of the setup's.
+function keptPlaces(
+  need: Record<MachineRole, number>, plans: readonly ClusterPlan[],
+  places: Record<MachineRole, Place[]>, joined: Joined,
+): Set<Place> {
+  const kept = new Set<Place>()
+  for (const role of MACHINE_ROLES) {
+    const own = places[role].filter(
+      ({ name, clusters }) => clusters.length === 0 && joined.clustersOf(name).length === 0,
+    )
+    for (const p of role === 'failover' ? own : own.slice(0, need[role])) kept.add(p)
+  }
+  for (const plan of plans) {
+    const needs = needsOf(plan)
+    for (const role of CLUSTER_ROLES) {
+      const its = places[role].filter(({ clusters }) => doesFor(clusters, plan.cluster.id, role))
+      for (const p of its.slice(0, needs[role])) kept.add(p)
+    }
+  }
+  return kept
+}
+
+// The setup's gaps, filled as revision 2 fills them. Each work role fills the slots it is short of,
+// the lowest first, from the setup's machines given up, then the failover machines beyond the first
+// connected one, then the connected machines of no cluster with no role, each group in the order its
+// machines joined. What is left over joins the failover list after the machines already in it.
+function fillSetup(
+  need: Record<MachineRole, number>, joined: Joined,
+  kept: Record<MachineRole, Place[]>, givenUp: readonly string[],
+): Record<MachineRole, Place[]> {
+  const ofSetup = (name: string): boolean => joined.clustersOf(name).length === 0
+  const up = givenUp.filter(ofSetup).sort(joined.byJoin)
+  const listed = new Set([
+    ...MACHINE_ROLES.flatMap((role) => kept[role].map(({ name }) => name)), ...givenUp,
+  ])
+  const idle = joined.names.filter(
+    (name) => ofSetup(name) && joined.connected.has(name) && !listed.has(name),
+  )
+  // Who can fill a gap, best first. The first failover machine that is connected is not one: it is
+  // the one that stands in, and a machine ahead of it that is down could not. Only a machine that
+  // is connected can take on work.
+  const failover = kept.failover.map(({ name }) => name)
+  const standIn = failover.find((name) => joined.connected.has(name))
+  const spare = failover.filter((name) => name !== standIn).sort(joined.byJoin)
+  const fillers = [...up, ...spare, ...idle].filter((name) => joined.connected.has(name))
+  const roles = { ...kept }
+  let used = 0
+  for (const role of WORK_ROLES) {
+    const short = need[role] - roles[role].filter(({ clusters }) => clusters.length === 0).length
+    const filling = fillers.slice(used, used + short)
+    roles[role] = [...roles[role], ...filling.map((name): Place => ({ name, clusters: [] }))]
+    used += filling.length
+  }
+  const taken = new Set(fillers.slice(0, used))
+  const left = [...up, ...idle].filter((name) => !taken.has(name))
+  roles.failover = [
+    ...kept.failover.filter(({ name }) => !taken.has(name)),
+    ...left.map((name): Place => ({ name, clusters: [] })),
+  ]
+  return roles
+}
+
+// Each cluster's gaps, cluster by cluster in the order of the clusters in force, its roles in the
+// order SNMP polling, flow, syslog. Each fills the slots it is short of, the lowest first, from the
+// cluster's machines given up, then its connected machines with no role, each group in the order its
+// machines joined, and only with a machine that does that role for it (doesFor). A machine named for
+// several clusters that fills one's SNMP polling fills the others' too. A machine left over holds no
+// role, never failover and never a slot of the setup's, until its cluster needs it.
+function fillClusters(
+  plans: readonly ClusterPlan[], joined: Joined,
+  roles: Record<MachineRole, Place[]>, givenUp: readonly string[],
+): Record<MachineRole, Place[]> {
+  const now = { ...roles }
+  const placed = new Set(MACHINE_ROLES.flatMap((role) => now[role].map(({ name }) => name)))
+  for (const plan of plans) {
+    const id = plan.cluster.id
+    const needs = needsOf(plan)
+    const isIts = (name: string): boolean => joined.clustersOf(name).includes(id)
+    const up = new Set(givenUp.filter(isIts).sort(joined.byJoin))
+    const fillers = [...up, ...joined.names.filter((name) => isIts(name) && !up.has(name))]
+      .filter((name) => joined.connected.has(name))
+    for (const role of CLUSTER_ROLES) {
+      let short = needs[role] - now[role].filter(({ clusters }) => doesFor(clusters, id, role)).length
+      for (const name of fillers) {
+        if (short <= 0) break
+        const clusters = joined.clustersOf(name)
+        if (placed.has(name) || !doesFor(clusters, id, role)) continue
+        now[role] = [...now[role], { name, clusters }]
+        placed.add(name)
+        short -= 1
+      }
+    }
+  }
+  return now
+}
+
+// The takeovers once the places have settled. A failover machine stands in at its takeover's place,
+// the place of the role at the slot, while it holds it (`by`), and the takeover follows that place.
+// When the place stays, the slot goes to its new index, so a place that closes up behind one given
+// up stays the failed machine's cluster's (placeClusters, places.ts), and the banner names the slot
+// the failover machine holds. When the place is given up, the plan no longer needs that work: the
+// takeover goes, so the failed machine has no work waiting, as one whose slot the plan drops, and
+// the failover machine, wherever it is put, no longer stands in. A takeover whose place no machine
+// of that name holds stays as it is. When none changes, the same list comes back.
+function takeoversAfter(
+  takeovers: RecoveryState['takeovers'],
+  before: Record<MachineRole, ReadonlyArray<Place | null>>,
+  settled: Record<MachineRole, readonly Place[]>,
+): RecoveryState['takeovers'] {
+  let changed = false
+  const after = takeovers.flatMap((takeover) => {
+    const place = before[takeover.role][takeover.slot]
+    if (place === undefined || place === null || place.name !== takeover.by) return [takeover]
+    const slot = settled[takeover.role].indexOf(place)
+    if (slot === takeover.slot) return [takeover]
+    changed = true
+    return slot === -1 ? [] : [{ ...takeover, slot }]
+  })
+  return changed ? after : takeovers
+}
+
 // Gives each machine that has joined one role, in the fixed order, as machines join or the plan
 // changes. Nothing is given before discovery is done: until then the devices are not all found, so
 // how many machines each role needs is not known. From the roles as they stand, a name that is not
-// a machine is dropped and the slots close up behind it. SNMP polling, ping only, flow and syslog,
-// in that order, keep the first machines they need and give up the rest, so a role that is off, or
+// a machine is dropped and the places close up behind it. The setup's machines settle over the
+// setup's places and what its roles need (roleNeeds): SNMP polling, ping only, flow and syslog, in
+// that order, keep the first machines they need and give up the rest, so a role that is off, or
 // needs fewer, lets its machines go (ping only needs none once no device is only pinged). Each then
 // fills the slots it is short of, the lowest first, from the machines given up, then the failover
 // machines beyond the first connected one, then the connected machines with no role, each group in
 // the order its machines joined. What is left over joins the failover list after the machines
-// already in it.
+// already in it. Each cluster's machines settle apart, over its places and its plan, in the order
+// SNMP polling, flow, syslog (keptPlaces, fillClusters): the index's "A cluster's machines do only
+// its work". A place a failover machine holds while it stands in for a cluster's machine stays the
+// cluster's (placeClusters, places.ts), and its takeover moves with it as the places close up, or
+// goes with the place when it is given up (takeoversAfter).
 //
 // A role once given sticks: a machine moves only when its role has more machines than it needs,
 // and then it fills a gap elsewhere or waits as a failover machine for the next one. The first
 // failover machine that is connected stands in for any machine and is never taken to fill a gap,
 // so a gap waits for another machine to join; one ahead of it that is down does not count, because
 // it could not stand in. A machine that is offline keeps its role and its slot, but while it is
-// down it is not put in a gap, because it could not do the work. When no machine moves the same
-// state comes back.
+// down it is not put in a gap, because it could not do the work. A machine keeps its place while
+// nothing moves it: the places that stay keep their order, and a gap is filled at the end of the
+// list. When no machine moves and no takeover changes, the same state comes back.
 export function settleRoles(s: NetworkAgentState): NetworkAgentState {
   if (s.discovery.status !== 'done') return s
   const need = roleNeeds(s)
-  // The machines by name in the order they joined, and the ones that are connected.
-  const names = [...new Set(s.machines.map(({ name }) => name))]
-  const joinedAt = new Map(names.map((name, i): [string, number] => [name, i]))
-  const byJoin = (a: string, b: string): number => (joinedAt.get(a) ?? 0) - (joinedAt.get(b) ?? 0)
-  const connected = new Set(
-    s.machines.filter(({ status }) => status === 'connected').map(({ name }) => name),
+  const plans = clusterPlans(s)
+  const joined = joinedOf(s)
+  // Each place as the roles stand, at its index, with the clusters it works for, read before
+  // anything moves, and null for a name that is not a machine.
+  const before = byRole((role) => s.fleet.roles[role].map((name, place): Place | null =>
+    joined.isMachine(name) ? { name, clusters: placeClusters(s, role, place) } : null))
+  const places = byRole((role) => before[role].filter((p): p is Place => p !== null))
+  const keep = keptPlaces(need, plans, places, joined)
+  const kept = byRole((role) => places[role].filter((p) => keep.has(p)))
+  const givenUp = MACHINE_ROLES.flatMap(
+    (role) => places[role].filter((p) => !keep.has(p)).map(({ name }) => name),
   )
-
-  // What each role keeps: its machines, and for the roles with a need, the first ones that fill it.
-  // The rest are given up.
-  const roles = { ...s.fleet.roles }
-  for (const role of MACHINE_ROLES) roles[role] = roles[role].filter((name) => joinedAt.has(name))
-  const givenUp: string[] = []
-  for (const role of WORK_ROLES) {
-    givenUp.push(...roles[role].slice(need[role]))
-    roles[role] = roles[role].slice(0, need[role])
+  const settled = fillClusters(plans, joined, fillSetup(need, joined, kept, givenUp), givenUp)
+  const roles: FleetState['roles'] = byRole((role) => settled[role].map(({ name }) => name))
+  const takeovers = takeoversAfter(s.recovery.takeovers, before, settled)
+  const sameRoles = MACHINE_ROLES.every((role) => sameNames(roles[role], s.fleet.roles[role]))
+  const sameTakeovers = takeovers === s.recovery.takeovers
+  if (sameRoles && sameTakeovers) return s
+  return {
+    ...s,
+    fleet: sameRoles ? s.fleet : { ...s.fleet, roles },
+    recovery: sameTakeovers ? s.recovery : { ...s.recovery, takeovers },
   }
-  givenUp.sort(byJoin)
-
-  // Who can fill a gap, best first. The first failover machine that is connected is not one: it is
-  // the one that stands in, and a machine ahead of it that is down could not. Only a machine that
-  // is connected can take on work.
-  const listed = new Set([...MACHINE_ROLES.flatMap((role) => roles[role]), ...givenUp])
-  const idle = names.filter((name) => connected.has(name) && !listed.has(name))
-  const standIn = roles.failover.find((name) => connected.has(name))
-  const spare = roles.failover.filter((name) => name !== standIn).sort(byJoin)
-  const fillers = [...givenUp, ...spare, ...idle].filter((name) => connected.has(name))
-  let used = 0
-  for (const role of WORK_ROLES) {
-    const filling = fillers.slice(used, used + need[role] - roles[role].length)
-    roles[role] = [...roles[role], ...filling]
-    used += filling.length
-  }
-
-  // Whoever is left over waits as a failover machine, behind the ones already there.
-  const taken = new Set(fillers.slice(0, used))
-  roles.failover = [
-    ...roles.failover.filter((name) => !taken.has(name)),
-    ...[...givenUp, ...idle].filter((name) => !taken.has(name)),
-  ]
-  if (MACHINE_ROLES.every((role) => sameNames(roles[role], s.fleet.roles[role]))) return s
-  return { ...s, fleet: { ...s.fleet, roles } }
 }

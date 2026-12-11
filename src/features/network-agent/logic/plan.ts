@@ -2,8 +2,9 @@ import { ACME_SITES, STORE_BLOCKS } from '../../../sample/acmeRetail'
 import type { SiteKind } from '../../../sample/acmeRetail'
 import type { NetworkAgentState } from '../types'
 import { addressNumber, ipFromNumber } from './inventory'
+import type { Device } from './inventory'
 import {
-  COLLECTOR_CAPACITY, COLLECTOR_LIMIT, capacityAtLoads, capacityAtSettings, snmpLoads,
+  COLLECTOR_CAPACITY, COLLECTOR_LIMIT, capacityAtLoads, capacityAtSettings, snmpLoadsOutsideClusters,
   totalLoad,
 } from './load'
 import type { LoadedDevice } from './load'
@@ -14,9 +15,11 @@ import { oncePerState } from './memo'
 // the SNMP devices that sit in it, and what they load together. The devices are grouped by the
 // range they sit in (a block of stores, the HQ's subnet, a data center's, or a /24), but the range
 // a unit shows can be narrower than that group: see shownBlock. Nothing here is saved. The units
-// are worked out from snmpLoads, so changing a polling interval or the metrics of a profile in step 4
-// changes them too, and a device that is only pinged is in none of them. Every function here is pure. The units of a state are worked out in
-// one pass and kept for as long as the state lives.
+// are worked out from snmpLoadsOutsideClusters, so changing a polling interval or the metrics of a
+// profile in step 4 changes them too, and a device that is only pinged or sits in a cluster is in none
+// of them (a cluster's devices are packed by clusterPlan.ts, with this file's buildUnits and
+// packUnits). Every function here is pure. The units of a state are worked out in one pass and kept
+// for as long as the state lives.
 
 // One range of addresses to pack into a collector, and what sits in it.
 export interface PlanUnit {
@@ -102,11 +105,19 @@ export function unitCidrOf(ip: string): string {
   return homeOf(addressNumber(ip)).cidr
 }
 
+// What a unit needs to know of a device that loads a collector: where it is (its address and its site)
+// and what it loads. A monitored device (LoadedDevice) is one, and so is a device that answers only
+// ping, which has no more than an id, an address and a site.
+export interface PlacedLoad {
+  device: Readonly<Pick<Device, 'id' | 'ip' | 'siteId'>>
+  load: number
+}
+
 // A monitored device with its address as a number, so it can be put in the right half of a range
 // without reading the address again.
 interface Member {
   address: number
-  entry: Readonly<LoadedDevice>
+  entry: Readonly<PlacedLoad>
 }
 
 // A range, and the members that sit in it.
@@ -231,7 +242,7 @@ function unitsOf({ home, members }: Whole, limit: number): PlanUnit[] {
 // collectors only when it alone is bigger than one collector can handle. The units come back in
 // address order.
 export function buildUnits(
-  loads: ReadonlyArray<Readonly<LoadedDevice>>,
+  loads: ReadonlyArray<Readonly<PlacedLoad>>,
   limit: number,
 ): PlanUnit[] {
   const wholes = new Map<string, Whole>()
@@ -250,10 +261,11 @@ export function buildUnits(
     .flatMap((whole) => unitsOf(whole, limit))
 }
 
-// The SNMP devices of a state, in units for collectors that take COLLECTOR_LIMIT each. The devices
-// that are only pinged are for the Ping only machines, so they are not in a unit.
+// The SNMP devices of a state that sit in no cluster, in units for collectors that take
+// COLLECTOR_LIMIT each. The devices that are only pinged are for the Ping only machines, and the
+// ones in a cluster are for its machines (clusterPlan.ts), so neither is in a unit.
 function buildPlanUnits(s: NetworkAgentState): ReadonlyArray<Readonly<PlanUnit>> {
-  return buildUnits(snmpLoads(s), COLLECTOR_LIMIT)
+  return buildUnits(snmpLoadsOutsideClusters(s), COLLECTOR_LIMIT)
 }
 
 // The units of a state, in address order. They are worked out once for each state, so a screen that
@@ -381,7 +393,7 @@ function collectorOf(ranges: PlanUnit[], place: number): PlannedCollector {
 // The ranges that were halved to make some of the units, each with the parts that came of it. The
 // units are in address order, so the splits are too. A range is labelled as its parts say the whole
 // is (their split), since each part's own label says only what is in the part.
-function splitsOf(units: ReadonlyArray<Readonly<PlanUnit>>): PlanSplit[] {
+export function splitsOf(units: ReadonlyArray<Readonly<PlanUnit>>): PlanSplit[] {
   const ranges = new Map<string, { label: string; parts: Readonly<PlanUnit>[] }>()
   for (const unit of units) {
     const { split } = unit
@@ -415,9 +427,9 @@ function whatIfOf(loads: ReadonlyArray<Readonly<LoadedDevice>>): CollectorPlan['
   }
 }
 
-// The plan for the SNMP devices of a state: its units packed into collectors.
+// The plan for the SNMP devices of a state that sit in no cluster: its units packed into collectors.
 function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
-  const loads = snmpLoads(s)
+  const loads = snmpLoadsOutsideClusters(s)
   const units = planUnits(s)
   return {
     devices: loads.length,
@@ -432,5 +444,5 @@ function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
 // The plan of a state. It is worked out once for each state, so a screen that asks on every render
 // does not pack the devices again. The plan and everything in it is shared by everyone who asks
 // about the state, so it is read-only. With no device polled with SNMP there are no collectors, and
-// no splits.
+// no splits. It covers the devices in no cluster only: each cluster has its plan (clusterPlans).
 export const collectorPlan = oncePerState(buildCollectorPlan)

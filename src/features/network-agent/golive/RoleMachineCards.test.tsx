@@ -1,12 +1,18 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
+import { newClusterDraft, saveCluster } from '../logic/clusterEdits'
+import { clusterPlans } from '../logic/clusterPlan'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from '../logic/containers'
-import { applyLiveMonitor, startDiscovery } from '../logic/discovery'
-import { joinMachine } from '../logic/joining'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { advanceJoining, addEveryMachine, joinMachine } from '../logic/joining'
 import { setFlowRate, setSyslog } from '../logic/monitor'
 import { settleRoles } from '../logic/roles'
-import { discovered, sampleReady, startedPingingFleet, withPingOnly } from '../logic/testStates'
+import { roleNeeds, totalNeeded } from '../logic/sizing'
+import {
+  dcJoined, discovered, sampleReady, settle, startedPingingFleet, withClustersLive, withDataCenter,
+  withPingOnly, withStatus,
+} from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { RoleMachineCards } from './RoleMachineCards'
 
@@ -387,4 +393,234 @@ test('the whole fleet of 24 has every group full, the Ping only machine -13 amon
     .toBeInTheDocument()
   expect(textOf(cards('Ping only · 1 of 1')[0])).toContain('58 devices')
   expect(textOf(cards('Ping only · 1 of 1')[0])).toContain('Running · first data received')
+})
+
+// With clusters in force a role has a group for each row of the provision table: SNMP polling one for
+// each cluster (or clusters that share machines) and one for the devices in no cluster, flow and
+// syslog one for each cluster that keeps them. Each group shows its own machines, the places of the
+// role that work for its clusters. The tests run on West (868 devices) and North (852), live, whose
+// plan asks for 23 machines, and on Data center, which keeps flow and syslog on machines of its own.
+
+// West and North with a machine named for West, -02.
+const westJoined = (): NetworkAgentState => joinMachine(withClustersLive(), { clusters: ['west'] })
+
+test('each cluster has its own SNMP polling group, and the devices in no cluster the rest', () => {
+  const s = westJoined()
+  renderWith(s)
+
+  // Each group counts its own machines: West's one is in, North's is not, and the setup's own is -01.
+  expect(groupHeadings()).toEqual([
+    'SNMP polling · West · 1 of 1',
+    'SNMP polling · North · 0 of 1',
+    `SNMP polling · Devices in no cluster · 1 of ${roleNeeds(s).snmp}`,
+    'Flow · 0 of 8', 'Syslog · 0 of 2', 'Failover · 0 of 1',
+  ])
+  const west = cards('SNMP polling · West · 1 of 1')
+  expect(west).toHaveLength(1)
+  expect(within(west[0]).getByText(nameOf(2))).toBeInTheDocument()
+  expect(within(west[0]).getByText('Connected')).toBeInTheDocument()
+  expect(within(west[0]).getByText('868 devices')).toBeInTheDocument()
+  // A cluster's machine lists its clusters.
+  expect(within(west[0]).getByText('For West')).toBeInTheDocument()
+
+  // North's machine is still to join, named for North.
+  const north = cards('SNMP polling · North · 0 of 1')
+  expect(north.map(textOf)).toEqual(['SNMP polling machine for North · Waiting · needs 1 vCPU / 1 GB'])
+  expect(north[0]).toHaveStyle({ borderStyle: 'dashed' })
+
+  // The setup's own group holds -01 and waits for its other machines as revision 2 does.
+  const own = cards(`SNMP polling · Devices in no cluster · 1 of ${roleNeeds(s).snmp}`)
+  expect(own).toHaveLength(roleNeeds(s).snmp)
+  expect(within(own[0]).getByText(nameOf(1))).toBeInTheDocument()
+  expect(within(own[0]).queryByText(/^For /)).not.toBeInTheDocument()
+  expect(own.slice(1).map(textOf))
+    .toEqual(Array(roleNeeds(s).snmp - 1).fill('SNMP polling machine · Waiting · needs 1 vCPU / 1 GB'))
+})
+
+test('the groups of the cards print no warning about keys', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  renderWith(westJoined())
+
+  expect(error).not.toHaveBeenCalled()
+  error.mockRestore()
+})
+
+// A machine named for West and North together, -02, with the setup's own -01.
+const sharedJoined = (): NetworkAgentState =>
+  joinMachine(withClustersLive(), { clusters: ['west', 'north'] })
+
+test('clusters that share a machine have one group, whose card lists both', () => {
+  const s = sharedJoined()
+  renderWith(s)
+
+  expect(groupHeadings().slice(0, 2)).toEqual([
+    'SNMP polling · West + North · 1 of 1',
+    `SNMP polling · Devices in no cluster · 1 of ${roleNeeds(s).snmp}`,
+  ])
+  const [shared] = cards('SNMP polling · West + North · 1 of 1')
+  expect(within(shared).getByText(nameOf(2))).toBeInTheDocument()
+  // It polls both clusters' devices: 868 and 852.
+  expect(within(shared).getByText('1,720 devices')).toBeInTheDocument()
+  expect(within(shared).getByText('For West and North')).toBeInTheDocument()
+})
+
+// Every machine the plan needs, with West and North sharing the one named for both: the plan counts a
+// machine for each of them, so 23 are asked for and 22 can be in.
+function sharedFleet(): NetworkAgentState {
+  let s = addEveryMachine(sharedJoined())
+  while (s.fleet.joining > 0) s = advanceJoining(s)
+  return s
+}
+
+test("the heading says why a shared machine is one fewer than the plan counts", () => {
+  const s = sharedFleet()
+  renderWith(s)
+
+  expect(totalNeeded(s)).toBe(23)
+  expect(s.machines).toHaveLength(22)
+  expect(screen.getByRole('heading', { level: 3 }).textContent)
+    .toBe('Machines · 22 of 23 connected · West and North share a machine')
+  // The shared group is full, and so are the others.
+  expect(groupHeadings()).toContain('SNMP polling · West + North · 1 of 1')
+})
+
+test('the heading says nothing of sharing while no machine is shared', () => {
+  renderWith(westJoined())
+
+  expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Machines · 2 of 23 connected')
+})
+
+test('the clause stays while the shared machine is down, since the count is still one short for it', () => {
+  // -02 is named for West and North and has dropped off: one fewer is connected, and the plan still
+  // counts a machine for each cluster.
+  renderWith(withStatus(sharedJoined(), 2, 'offline'))
+
+  expect(screen.getByRole('heading', { level: 3 }).textContent)
+    .toBe('Machines · 1 of 23 connected · West and North share a machine')
+})
+
+// Data center keeps flow (4,000 records a second, 3 machines) and syslog (800 messages a second, 1
+// machine) on machines of its own, besides SNMP polling for its 2,280 devices.
+
+test("a cluster's flow and syslog machines show their addresses, in a group of its own", () => {
+  const s = dcJoined()
+  const [dc] = clusterPlans(s)
+  renderWith(s)
+
+  // Every machine Data center needs is in; the setup's flow and syslog keep theirs, still to join.
+  const k = dc.machines
+  expect(groupHeadings()).toEqual([
+    `SNMP polling · Data center · ${k} of ${k}`,
+    `SNMP polling · Devices in no cluster · 1 of ${roleNeeds(s).snmp}`,
+    'Flow · Data center · 3 of 3', 'Flow · Other devices · 0 of 5',
+    'Syslog · Data center · 1 of 1', 'Syslog · Other devices · 0 of 2',
+    'Failover · 0 of 1',
+  ])
+  // Each of the cluster's data groups says where to point its devices, and the setup's own do not.
+  expect(screen.getAllByText("Point Data center's devices here")).toHaveLength(2)
+  // Its flow machines hold addresses in the cluster's own range, in slot order.
+  const flow = cards('Flow · Data center · 3 of 3')
+  expect(within(flow[0]).getByText('holds 10.30.1.31 UDP 9995')).toBeInTheDocument()
+  expect(within(flow[1]).getByText('holds 10.30.1.32 UDP 9995')).toBeInTheDocument()
+  expect(within(flow[2]).getByText('holds 10.30.1.33 UDP 9995')).toBeInTheDocument()
+  expect(within(flow[0]).getByText('For Data center')).toBeInTheDocument()
+  expect(within(cards('Syslog · Data center · 1 of 1')[0]).getByText('holds 10.30.1.41 UDP 514'))
+    .toBeInTheDocument()
+})
+
+test("a cluster's machines still to join wait named for it, and the setup's keep their own name", () => {
+  renderWith(withDataCenter())
+
+  const waiting = (role: string, owner = '') =>
+    `${role} machine${owner} · Waiting · needs 1 vCPU / 1 GB`
+  const k = clusterPlans(withDataCenter())[0].machines
+  expect(cards(`SNMP polling · Data center · 0 of ${k}`).map(textOf))
+    .toEqual(Array(k).fill(waiting('SNMP polling', ' for Data center')))
+  expect(cards('Flow · Data center · 0 of 3').map(textOf))
+    .toEqual(Array(3).fill(waiting('Flow', ' for Data center')))
+  expect(cards('Syslog · Data center · 0 of 1').map(textOf))
+    .toEqual([waiting('Syslog', ' for Data center')])
+  expect(cards('Flow · Other devices · 0 of 5').map(textOf)).toEqual(Array(5).fill(waiting('Flow')))
+  expect(cards('Failover · 0 of 1').map(textOf)).toEqual([waiting('Failover')])
+})
+
+// Data center and the two small clusters Stores north and Stores south, each cluster saved as step 2's
+// Save cluster saves it, discovery run to the end. The plan gives them their own machines apiece.
+function threeClusters(): NetworkAgentState {
+  const save = (s: NetworkAgentState, name: string, targetsText: string, more = {}) => {
+    const saved = saveCluster(s, { ...newClusterDraft(), name, targetsText, ...more })
+    if (saved === s) throw new Error(`the demo could not save the cluster ${name}`)
+    return saved
+  }
+  const dc = save(sampleReady(), 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
+    flow: true, flowRate: '4000', syslog: true, syslogRate: '800',
+  })
+  const north = save(dc, 'Stores north', '10.64.60.0/25')
+  return settle(skipDiscovery(startDiscovery(save(north, 'Stores south', '10.64.60.128/25'))))
+}
+
+test('each cluster shows its own machines and no more, whatever the others need', () => {
+  const s = threeClusters()
+  const [dc, north, south] = clusterPlans(s).map(({ machines }) => machines)
+  expect([dc, north, south]).toEqual([3, 1, 1])
+  renderWith(s)
+
+  // The groups of SNMP polling count and draw what their plans give them, not the setup's.
+  expect(cards(`SNMP polling · Data center · 0 of ${dc}`)).toHaveLength(dc)
+  expect(cards('SNMP polling · Stores north · 0 of 1')).toHaveLength(1)
+  expect(cards('SNMP polling · Stores south · 0 of 1')).toHaveLength(1)
+  expect(cards(`SNMP polling · Devices in no cluster · 1 of ${roleNeeds(s).snmp}`))
+    .toHaveLength(roleNeeds(s).snmp)
+  // Every card is a machine of the plan: the table's machines add up to the heading's.
+  expect(screen.getAllByRole('listitem')).toHaveLength(totalNeeded(s))
+})
+
+test('the groups of clusters print no warning about keys', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  renderWith(threeClusters())
+
+  expect(error).not.toHaveBeenCalled()
+  error.mockRestore()
+})
+
+// The heading's clauses, after its count.
+const clauses = (): string[] =>
+  (screen.getByRole('heading', { level: 3 }).textContent ?? '').split(' · ').slice(2)
+
+test('the heading joins three clusters of a shared machine with commas and "and"', () => {
+  renderWith(joinMachine(threeClusters(), { clusters: ['data-center', 'stores-north', 'stores-south'] }))
+
+  expect(clauses()).toEqual(['Data center, Stores north and Stores south share a machine'])
+})
+
+test('the heading has a clause for each shared machine', () => {
+  // Data center needs 3 SNMP polling machines, so two machines can each share with another cluster.
+  const withNorth = joinMachine(threeClusters(), { clusters: ['data-center', 'stores-north'] })
+  const s = joinMachine(withNorth, { clusters: ['data-center', 'stores-south'] })
+  renderWith(s)
+
+  expect(screen.getByRole('heading', { level: 3 }).textContent).toMatch(/^Machines · 3 of \d+ connected/)
+  expect(clauses()).toEqual([
+    'Data center and Stores north share a machine',
+    'Data center and Stores south share a machine',
+  ])
+})
+
+test('machines named for the same clusters give one clause, whatever order the command names them in', () => {
+  const first = joinMachine(threeClusters(), { clusters: ['data-center', 'stores-north'] })
+  const s = joinMachine(first, { clusters: ['stores-north', 'data-center'] })
+  renderWith(s)
+
+  expect(clauses()).toEqual(['Data center and Stores north share 2 machines'])
+})
+
+test('a shared machine that is down still has its clause beside one that is up', () => {
+  const withNorth = joinMachine(threeClusters(), { clusters: ['data-center', 'stores-north'] })
+  const s = joinMachine(withNorth, { clusters: ['data-center', 'stores-south'] })
+  renderWith(withStatus(s, 2, 'offline'))
+
+  expect(clauses()).toEqual([
+    'Data center and Stores north share a machine',
+    'Data center and Stores south share a machine',
+  ])
 })

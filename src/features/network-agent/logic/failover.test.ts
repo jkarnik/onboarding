@@ -11,7 +11,8 @@ import { addresses } from './routing'
 import type { AddressInfo } from './routing'
 import { advance } from './simulation'
 import {
-  discovered, named, nameOf, pollEvery, recorded, settle, startedFleet, startedPingingFleet,
+  dcJoined, discovered, named, nameOf, pollEvery, recorded, settle, startedFleet,
+  startedPingingFleet,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, standsInFor, upgradeAll } from './upgrade'
 
@@ -519,4 +520,33 @@ test('a failed Ping only machine with no failover machine free has its devices w
   const back = replaced(s, PING)
   expect(roleOf(back, PING)).toEqual({ role: 'ping', slot: 0 })
   expect(statusOf(back, PING)).toBe('connected')
+})
+
+test("a setup flow machine behind Data center's names the setup's address", () => {
+  // Data center's 3 flow machines came first (dcJoined), so -17, the setup's first flow machine, is
+  // fourth in the flow list: it holds the setup's flow slot 0 and 10.20.0.31. The setup's last
+  // machine, -24, is the failover machine.
+  let s = dcJoined()
+  for (let i = 0; i < 16; i++) s = joinMachine(s)
+  const live = settle(startRoles(s))
+  const [seventeen, standIn] = [nameOf(17), nameOf(24)]
+  expect(live.fleet.roles.flow.indexOf(seventeen)).toBe(3)
+  expect(live.fleet.roles.failover).toEqual([standIn])
+  // -24 takes over its place, and the address with it.
+  const failed = failMachine(live, seventeen)
+  expect(failureBanners(failed)).toEqual([
+    `${seventeen} stopped responding. ${standIn} took over its flow processing ` +
+      '(1,600 records a second) and its flow address 10.20.0.31, ' +
+      `restored from ${savedSetup(failed)}. No re-discovery needed.`,
+  ])
+  // With -24 taken by -09's work, -17's work and its address wait for its replacement.
+  const waits = failMachine(failMachine(live, nameOf(9)), seventeen)
+  expect(failureBanners(waits)[1]).toBe(
+    `${seventeen} stopped responding. Its flow processing (1,600 records a second) and its flow ` +
+      'address 10.20.0.31 wait for a replacement.',
+  )
+  expect(replacementTakes(waits, seventeen)).toBe(
+    'it takes over the flow processing (1,600 records a second) waiting for it, with the flow ' +
+      'address 10.20.0.31.',
+  )
 })
