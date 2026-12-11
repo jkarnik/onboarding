@@ -8,6 +8,7 @@ import paloAltoLogo from '../catalog/logos/palo-alto.svg'
 import awsLogo from '../catalog/logos/aws-vpc-flow-logs.svg'
 import gcpLogo from '../catalog/logos/gcp-vpc-flow-logs.svg'
 import azureLogo from '../catalog/logos/azure-vnet-flow-logs.svg'
+import { SD_WAN } from '../../network-management/logic/siteNaming'
 
 // Logos are bundled locally from Simple Icons (CC0) and Wikimedia Commons —
 // see docs/superpowers/specs/2026-08-03-add-integrations-catalog-redesign-design.md
@@ -16,7 +17,7 @@ export const CATALOG: CatalogEntry[] = [
   { type: 'cisco-meraki', name: 'Cisco Meraki', description: 'Cloud-managed networking.', available: true, panel: 'vendor', logo: ciscoMerakiLogo },
   { type: 'fortinet', name: 'Fortinet', description: 'FortiGate security fabric.', available: false, panel: 'vendor', logo: fortinetLogo },
   { type: 'arista', name: 'Arista', description: 'Cloud networking for the data center.', available: false, panel: 'vendor', logo: aristaLogo },
-  { type: 'aruba', name: 'Aruba', description: 'Wired, wireless, and SD-WAN access.', available: false, panel: 'vendor', logo: arubaLogo },
+  { type: 'aruba', name: 'Aruba', description: `Wired, wireless, and ${SD_WAN} access.`, available: false, panel: 'vendor', logo: arubaLogo },
   { type: 'palo-alto', name: 'Palo Alto', description: 'Next-gen firewall telemetry.', available: false, panel: 'vendor', logo: paloAltoLogo },
   { type: 'network-agent', name: 'Network Agent', description: 'SNMP polling, NetFlow and syslog from one agent.', available: true, panel: 'agent' },
   { type: 'aws-vpc-flow-logs', name: 'AWS VPC Flow Logs', description: 'Ingest VPC flow logs from AWS.', available: true, panel: 'cloudflow', logo: awsLogo },
