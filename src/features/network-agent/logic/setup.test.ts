@@ -1,10 +1,16 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState, SetupStepKey } from '../types'
+import { clustersInForce } from './clusters'
+import { addCluster, removeCluster } from './clusterEdits'
+import { setRegistrySource } from './install'
+import { joinMachine } from './joining'
+import { setOverride } from './polling'
 import {
-  OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable,
-  previousStep, setSetupMode, setupPath, startSetup, stepIndex,
+  OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, advancedInUse, completeStep, isSetupStepKey,
+  isStepReachable, previousStep, setSetupMode, setupPath, simpleRefusal, startSetup, stepIndex,
 } from './setup'
+import { customizedOf, discovered, withClustersLive } from './testStates'
 
 // A demo partway through setup, built directly so these tests don't depend on startSetup.
 const inSetup = (currentStep: SetupStepKey): NetworkAgentState => ({
@@ -140,8 +146,8 @@ test('a key that is not a step is never reachable, never advances and has no ste
   expect(completeStep(stuck, bogus)).toBe(stuck)
 })
 
-// The simple or advanced choice in step 1. Going back to simple has its own rules in phase 10, so this
-// only sets the mode and leaves everything else the customer set up as it was.
+// The simple or advanced choice in step 1. Going back to simple has its own rules (below), so this only
+// sets the mode on a setup with nothing advanced in use and leaves everything else as it was.
 test('setSetupMode sets the mode and changes nothing else', () => {
   const simple = inSetup('monitor')
   expect(simple.mode).toBe('simple')
@@ -154,4 +160,95 @@ test('setSetupMode sets the mode and changes nothing else', () => {
 test('setSetupMode with the mode already set comes back unchanged', () => {
   const s = inSetup('install')
   expect(setSetupMode(s, 'simple')).toBe(s)
+})
+
+// Going back to simple (phase 10): a setup can go advanced at any time, and back to simple only while
+// nothing advanced is in use. The refusal names what to remove, in the order advancedInUse lists it.
+const advanced = (): NetworkAgentState => ({ ...initialState(), mode: 'advanced' })
+
+test('nothing advanced in use, back to simple', () => {
+  expect(advancedInUse(advanced())).toEqual([])
+  expect(simpleRefusal(advanced())).toBeNull()
+  expect(setSetupMode(advanced(), 'simple').mode).toBe('simple')
+})
+
+test('clusters and the company registry stop the switch, and say so', () => {
+  let s = advanced()
+  for (const name of ['A', 'B', 'C', 'D']) s = addCluster(s, name)
+  s = setRegistrySource(s, 'company')
+  expect(advancedInUse(s)).toEqual(['the 4 clusters', 'the company registry'])
+  expect(simpleRefusal(s)).toBe('Remove the 4 clusters and the company registry first.')
+  expect(setSetupMode(s, 'simple')).toBe(s)
+})
+
+test('one cluster is "the cluster", and the registry alone is named alone', () => {
+  expect(advancedInUse(addCluster(advanced(), 'West'))).toEqual(['the cluster'])
+  expect(simpleRefusal(setRegistrySource(advanced(), 'company'))).toBe(
+    'Remove the company registry first.',
+  )
+})
+
+test("polling overrides stop it too, a Local profile doesn't", () => {
+  const withOverride = setOverride(advanced(), 'ruckus-icx', 'snmp', 30)
+  expect(withOverride.polling.overrides).toEqual({ 'ruckus-icx': { snmp: 30 } })
+  expect(simpleRefusal(withOverride)).toBe('Remove the polling overrides first.')
+  const withLocal = { ...advanced(), profiles: { customized: { 'ruckus-icx': customizedOf(114, 4) } } }
+  expect(simpleRefusal(withLocal)).toBeNull()
+  expect(setSetupMode(withLocal, 'simple').mode).toBe('simple')
+})
+
+test('everything in use is listed in the order the setup shows it', () => {
+  const s = setOverride(setRegistrySource(addCluster(advanced(), 'West'), 'company'), 'ruckus-icx', 'snmp', 30)
+  expect(simpleRefusal(s)).toBe(
+    'Remove the cluster, the company registry and the polling overrides first.',
+  )
+})
+
+test('a simple setup can always switch to advanced', () => {
+  expect(setSetupMode(initialState(), 'advanced').mode).toBe('advanced')
+})
+
+// A cluster counts from the moment step 2 lists it. Once the first discovery is done, the clusters in
+// force leave out one added since, but its next Save puts it in force in a setup that shows no
+// Clusters section to remove it from, so the switch is refused for it already.
+test('a cluster added after discovery and not saved still refuses the switch', () => {
+  const added = addCluster({ ...discovered(), mode: 'advanced' }, 'West')
+  expect(added.monitor.clusters).toHaveLength(1)
+  expect(clustersInForce(added)).toHaveLength(0)
+  expect(advancedInUse(added)).toEqual(['the cluster'])
+  expect(setSetupMode(added, 'simple')).toBe(added)
+})
+
+// After go live a removed cluster leaves its machines as they were, still run with its -e NR_CLUSTERS,
+// so the switch waits for those machines as well. A removal here is removeCluster on a live setup.
+const REMOVED = 'the machines still set up for a removed cluster'
+const liveWithWestMachine = (): NetworkAgentState => {
+  const live = { ...withClustersLive(), mode: 'advanced' as const }
+  const joined = joinMachine(live, { clusters: ['west'] })
+  expect(joined.machines.some((m) => m.clusters.includes('west'))).toBe(true)
+  return joined
+}
+
+test('machines still set up for a removed cluster refuse the switch, after the clusters', () => {
+  const live = liveWithWestMachine()
+  // West is still step 2's, so its machine is no problem: only the 2 clusters are named.
+  expect(advancedInUse(live)).toEqual(['the 2 clusters'])
+
+  const west = removeCluster(live, 'west')
+  expect(west.machines.some((m) => m.clusters.includes('west'))).toBe(true)
+  expect(advancedInUse(west)).toEqual(['the cluster', REMOVED])
+  expect(simpleRefusal(west)).toBe(`Remove the cluster and ${REMOVED} first.`)
+
+  const none = removeCluster(west, 'north')
+  expect(advancedInUse(none)).toEqual([REMOVED])
+  expect(simpleRefusal(none)).toBe(`Remove ${REMOVED} first.`)
+  expect(setSetupMode(none, 'simple')).toBe(none)
+})
+
+test('a removed cluster that had no machine lets the live setup go back to simple', () => {
+  const live = { ...withClustersLive(), mode: 'advanced' as const }
+  const none = removeCluster(removeCluster(live, 'west'), 'north')
+  expect(none.golive.started).toBe(true)
+  expect(advancedInUse(none)).toEqual([])
+  expect(setSetupMode(none, 'simple').mode).toBe('simple')
 })
