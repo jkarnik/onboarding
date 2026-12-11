@@ -3276,9 +3276,9 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
 // many machines "Add every machine the plan needs" has still to join, whether the Demo's "Raise flow
 // volume" is on, how far each machine's container has got since monitoring started, and which
 // clusters the Demo has grown or put in another network. `roles` lists machine names in slot order,
-// and a name is in one list only. The six fields are repaired on their own, and so is each name. That every name is a saved
-// machine is for the normalizer to decide after the slices (see the end of the cross-slice tests
-// below).
+// and a name is in one list only. The eight fields are repaired on their own, and so is each name. That
+// every name is a saved machine is for the normalizer to decide after the slices (see the end of the
+// cross-slice tests below).
 const machineNamed = (name: string) => ({ ...FIRST_MACHINE, name })
 const THREE_MACHINES = [NYC_01, NYC_02, NYC_03].map(machineNamed)
 const NO_FLEET: FleetState = {

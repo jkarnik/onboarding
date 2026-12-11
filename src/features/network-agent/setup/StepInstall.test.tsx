@@ -91,7 +91,7 @@ const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 // The same cards by their titles alone, and a note's pin and box found by its card's title: step 1 has up to
-// nine notes, whose numbers move with the setup's mode, so the tests that are about one of them name it.
+// ten notes, whose numbers move with the setup's mode, so the tests that are about one of them name it.
 const cardTitles = () => cardNames().map((name) => name!.replace(/^Note \d+: /, ''))
 const numberOf = (title: string) =>
   Number(cardNames().find((name) => name!.endsWith(`: ${title}`))!.match(/^Note (\d+)/)![1])
