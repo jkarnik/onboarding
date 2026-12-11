@@ -277,6 +277,16 @@ export const carriedSnmpLoads = oncePerState(
     detailsOf(s).flatMap(({ awaiting }) => awaiting.carried.filter(({ mode }) => mode === 'snmp')),
 )
 
+// What the carried devices of these clusters load together, the ones the setup's machines still poll
+// for them, as the clusters load them (a grown cluster's at four times, grownLoads): the part of
+// a group's load (clusterGroups) that none of the group's machines holds yet, which its alert leaves
+// out (roleCapacity.ts). An id that is no cluster in force counts for nothing.
+export function carriedLoadIn(s: NetworkAgentState, clusterIds: readonly string[]): number {
+  return totalLoad(detailsOf(s)
+    .filter(({ plan }) => clusterIds.includes(plan.cluster.id))
+    .flatMap(({ awaiting }) => [...awaiting.carried, ...awaiting.carriedResponders]))
+}
+
 // How many of the carried devices are only pinged, those moved to ping only or whose profile has SNMP
 // off and those that answer only ping: they stay on the setup's Ping only machines (pingOnlyCount,
 // sizing.ts).
