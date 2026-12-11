@@ -5,11 +5,16 @@ import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { useNetworkManagement } from '../../network-management/data/networkManagementStore'
 import { applyRegexRule } from '../../network-management/logic/regexRules'
 import type { NmRule } from '../../network-management/types'
-import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
+import { extraScanView } from '../logic/discovery'
 import {
   UNEXPECTED_TEXT, addScheduled, ignoreScheduled, pendingDevices, scheduledAlert,
 } from '../logic/scheduled'
 import type { PendingDevice } from '../logic/scheduled'
+import {
+  SENDER_ADD_BLOCKED, addSender, ignoreSender, senderAddBlocked, trapSenders,
+} from '../logic/traps'
+import type { TrapSender } from '../logic/traps'
 import { noticeText, unrecognizedCards } from '../logic/unrecognized'
 import type { UnrecognizedCard } from '../logic/unrecognized'
 import type { NetworkAgentState, ScheduledDecision } from '../types'
@@ -248,6 +253,138 @@ function DeviceTable({
   )
 }
 
+// The devices that sent traps and that the setup does not monitor, under the new devices (see Senders).
+// The widths add up to 100%, as the other table's do. The last column has the most, for the two buttons
+// of a row side by side and for the words that take their place, which fit on a line where the page is
+// wide, so a row is as tall with the words as with the buttons. A table narrower than the minimum
+// scrolls sideways, as the other does.
+const SENDER_COLUMNS = [
+  { name: 'Address', width: '22%' },
+  { name: 'Reason', width: '18%' },
+]
+const SENDER_ACTIONS_WIDTH = '60%'
+const SENDER_TABLE_MIN_WIDTH = 720
+const SENDER_TABLE = tableStyle(SENDER_TABLE_MIN_WIDTH)
+
+// What marks each sender: the reason it is on the page. It is the shape of the chip under a new model, in
+// the blue of the page's notice and not the amber of a warning, as a sender is nothing to warn about.
+const REASON = 'Sent traps'
+const MARK: CSSProperties = {
+  display: 'inline-block', padding: '1px 8px', borderRadius: 10,
+  fontSize: 12, color: 'var(--blue)', border: '1px solid var(--blue)',
+}
+
+// What a sender's row says in place of its buttons once Add has put its address in What to monitor: that
+// it is added, and while the scan Add started is still running, that it is being scanned.
+const ADDED_WORDS = 'Added to What to monitor.'
+const SCANNING_WORDS = "It's being scanned now."
+
+// The line over the table that says why Add is off, in the quiet grey, with the room of a heading's gap.
+const BLOCKED: CSSProperties = { ...MUTED, margin: '0 0 12px' }
+const BLOCKED_ID = 'new-devices-sender-blocked'
+const HEADING_ID = 'new-devices-senders'
+
+// A cell of a sender's row. What is in it sits level with the row's buttons, as the row is all one line
+// and the buttons are taller than the words.
+const SENDER_CELL: CSSProperties = { ...CELL, verticalAlign: 'middle' }
+
+const senderButtonId = (address: string, action: Action) => `new-sender-${address}-${action}`
+
+// One sender of the list: its address, the mark that says it sent traps, and Add and Ignore while it has
+// not been added. Once it is added the buttons give way to the words, and the row stays (see Senders).
+// The buttons are the quiet look and act on the first click of a double click only, as a device's do.
+// While Add is off it is disabled and points to the line that says why. Each button points to the row's
+// address as its description, which says whose it is.
+function SenderRow({
+  sender, scanning, blocked, onAdd, onIgnore,
+}: {
+  sender: TrapSender
+  scanning: boolean
+  blocked: boolean
+  onAdd: () => void
+  onIgnore: () => void
+}) {
+  const { address, added } = sender
+  const nameId = `new-sender-${address}`
+  return (
+    <tr>
+      <td id={nameId} style={SENDER_CELL}>{address}</td>
+      <td style={SENDER_CELL}><span style={MARK}>{REASON}</span></td>
+      <td style={SENDER_CELL}>
+        {added ? (
+          <div style={DECIDED}>{scanning ? `${ADDED_WORDS} ${SCANNING_WORDS}` : ADDED_WORDS}</div>
+        ) : (
+          <div style={BUTTONS}>
+            <Button
+              id={senderButtonId(address, 'add')} type="button" variant="ghost" disabled={blocked}
+              aria-describedby={blocked ? `${nameId} ${BLOCKED_ID}` : nameId} onClick={onFirstClick(onAdd)}
+            >
+              Add
+            </Button>
+            <Button
+              id={senderButtonId(address, 'ignore')} type="button" variant="ghost"
+              aria-describedby={nameId} onClick={onFirstClick(onIgnore)}
+            >
+              Ignore
+            </Button>
+          </div>
+        )}
+      </td>
+    </tr>
+  )
+}
+
+// Under the new devices, the devices that sent traps and that the setup does not monitor, one row for
+// each address, in the order they sent. The Overview's Traps line counts the ones that are not added, and
+// its Review link opens this page. A sender another setup monitors is not listed (see trapSenders). A
+// sender that is added keeps its row, with words in place of its buttons, so the rows below it do not move
+// under the pointer; one that is ignored goes from the list, and the Overview stops counting it. While
+// Add is off, because step 2 has changes that are not saved, one line says so, once, over the table.
+// `first` is for a page with nothing above it, which needs no room over the heading.
+function Senders({
+  senders, scanning, blocked, first, onAdd, onIgnore,
+}: {
+  senders: ReadonlyArray<TrapSender>
+  scanning: boolean
+  blocked: boolean
+  first: boolean
+  onAdd: (address: string) => void
+  onIgnore: (address: string) => void
+}) {
+  if (senders.length === 0) return null
+  const addOff = blocked && senders.some(({ added }) => !added)
+  return (
+    <div>
+      <h2 id={HEADING_ID} style={{ margin: first ? '0 0 12px' : '32px 0 12px' }}>Not monitored yet</h2>
+      {addOff && <p id={BLOCKED_ID} style={BLOCKED}>{SENDER_ADD_BLOCKED}</p>}
+      <div style={TABLE_BOX}>
+        <table aria-labelledby={HEADING_ID} style={SENDER_TABLE}>
+          <thead>
+            <tr>
+              {SENDER_COLUMNS.map(({ name, width }) => (
+                <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
+              ))}
+              <th scope="col" aria-label="Actions" style={{ ...HEAD_CELL, width: SENDER_ACTIONS_WIDTH }} />
+            </tr>
+          </thead>
+          <tbody>
+            {senders.map((sender) => (
+              <SenderRow
+                key={sender.address}
+                sender={sender}
+                scanning={scanning}
+                blocked={blocked}
+                onAdd={() => onAdd(sender.address)}
+                onIgnore={() => onIgnore(sender.address)}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 // Under the table, for the models new to the customer that have a device waiting: the notice of step 5,
 // which says a profile was built from an SNMP walk and where the draft is kept, and a card for each
 // model with the three lines of its profile being built. As on step 5, the notice comes once the
@@ -294,13 +431,17 @@ function NewTypes({ cards }: { cards: ReadonlyArray<Readonly<UnrecognizedCard>> 
 // while one of them waits (see NewTypes). Which devices there are, the alert and every sentence come
 // from the logic, and the saved demo holds the decisions: the page only shows them. With nothing to
 // list, which is until the scheduled discovery has run and when every device was decided about before
-// the page opened, the page says so, and the way back is there all the same.
+// the page opened, the page says so, and the way back is there all the same. Under the devices it lists
+// those that sent traps and that the setup does not monitor, with Add and Ignore (see Senders); the page
+// says there is nothing to review only while none of them waits for a decision either.
 export function NewDevicesPage() {
   const state = useNetworkAgent()
+  const account = useNetworkAgentAccount()
   const { rules } = useNetworkManagement()
   const { decisions } = state.scheduled
   const pending = pendingDevices(state)
   const alert = scheduledAlert(state)
+  const senders = trapSenders(account, state)
 
   // The devices the page lists: those that waited for a decision when it opened, kept for as long as it
   // stays open. A device that is decided about keeps its row and shows the decision. A device that is no
@@ -318,6 +459,8 @@ export function NewDevicesPage() {
   // below waits, to the way back. After Add all and Ignore all, which leave no row waiting, it goes to
   // the way back.
   const back = useRef<HTMLAnchorElement>(null)
+  const sendersWaiting = senders.some(({ added }) => !added)
+  const tablesBelow = rows.length > 0 || senders.length > 0
   const waitingRows = rows.filter(({ device }) => decisions[device.id] === undefined)
   const decide = (action: Action, ids: string[]) =>
     updateState((s) => (action === 'add' ? addScheduled(s, ids) : ignoreScheduled(s, ids)))
@@ -333,6 +476,16 @@ export function NewDevicesPage() {
     decide(action, waitingRows.map(({ device }) => device.id))
   }
 
+  // The senders follow the same way for the focus: after a sender's own button it goes to the same button of
+  // the next sender below that has not been added, and when none is, to the way back.
+  const decideSender = (action: Action, address: string) => {
+    const below = senders.slice(senders.findIndex((sender) => sender.address === address) + 1)
+    const next = below.find(({ added }) => !added)
+    const target = next === undefined ? back.current : document.getElementById(senderButtonId(next.address, action))
+    target?.focus()
+    updateState((s) => (action === 'add' ? addSender(s, address) : ignoreSender(s, address)))
+  }
+
   return (
     <div>
       <h1 style={{ margin: '0 0 16px' }}>New devices</h1>
@@ -340,7 +493,7 @@ export function NewDevicesPage() {
         <Link ref={back} to="/network-agent" style={GHOST_LINK}>Back to overview</Link>
       </div>
       {alert === null ? (
-        <p style={rows.length === 0 ? MUTED : ALL_DECIDED}>{NOTHING}</p>
+        !sendersWaiting && <p style={tablesBelow ? ALL_DECIDED : MUTED}>{NOTHING}</p>
       ) : (
         <div style={BAR}>
           <p style={{ margin: 0 }}>{alert}</p>
@@ -362,6 +515,14 @@ export function NewDevicesPage() {
           <NewTypes cards={newTypeCards(state, pending)} />
         </>
       )}
+      <Senders
+        senders={senders}
+        scanning={extraScanView(state)?.running === true}
+        blocked={senderAddBlocked(state)}
+        first={rows.length === 0}
+        onAdd={(address) => decideSender('add', address)}
+        onIgnore={(address) => decideSender('ignore', address)}
+      />
     </div>
   )
 }
