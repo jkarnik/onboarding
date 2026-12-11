@@ -6,8 +6,8 @@ import type {
 } from '../types'
 import { clustersInForce, possessive } from './clusters'
 import {
-  discoveryView, foundDevices, isMerged, liveMonitorAction, pingRespondersFound, scannedBySave,
-  snapshotDevices, snapshotOfStep2, standardNameOf,
+  devicesInForce, discoveryView, foundDevices, isMerged, liveMonitorAction, pingRespondersFound,
+  scannedBySave, snapshotOfStep2, standardNameOf,
 } from './discovery'
 import { excludingRule, monitoredPingResponders, ruleLabel } from './exclusions'
 import { commandAddress } from './install'
@@ -225,15 +225,15 @@ function discovered(s: NetworkAgentState): Item[] {
 }
 
 // The kinds of device each rule removes, by the rule's id, among the devices of the latest discovery
-// (those in the scope of its snapshot): the ones the rule is the first to match, as the rules are
-// checked in the order they were added. Those devices are all there from the moment a discovery
-// starts, so the answer does not change while it runs again, and the devices of a scheduled discovery
-// that the customer adds later do not change it. A rule that removes none has no entry.
+// that are in force (devicesInForce: those in the scope of its snapshot, less the ones a credential,
+// cluster or own credential removed from step 2 no longer finds, which goes at once): the ones the rule is
+// the first to match, as the rules are checked in the order they were added. Those devices are all there
+// from the moment a discovery starts, so the answer does not change while it runs again, and the devices
+// of a scheduled discovery that the customer adds later do not change it. A rule that removes none has
+// no entry.
 function kindsRemoved(s: NetworkAgentState): Map<string, Set<DeviceCategory>> {
   const kinds = new Map<string, Set<DeviceCategory>>()
-  const { snapshot } = s.discovery
-  if (snapshot === null) return kinds
-  for (const device of snapshotDevices(snapshot)) {
+  for (const device of devicesInForce(s)) {
     const rule = excludingRule(s, device)
     if (rule === null) continue
     const seen = kinds.get(rule.id) ?? new Set<DeviceCategory>()

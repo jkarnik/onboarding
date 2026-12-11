@@ -645,10 +645,16 @@ interface Progress {
   pingFound: number
 }
 
+// The scope of the snapshot as it stands in force: what no credential in force finds is out (scopeInForce),
+// and so is what a scan of added ranges that is still under way has not found (withoutHeldBack).
+function scopeNow(s: NetworkAgentState, snapshot: DiscoverySnapshot): Scope {
+  return withoutHeldBack(scopeInForce(scopeOf(snapshot), snapshot, s), snapshot, s.discovery.extraScan)
+}
+
 function progressOf(s: NetworkAgentState): Progress | null {
   const { status, ticks, snapshot } = s.discovery
   if (status === 'idle' || snapshot === null) return null
-  const scope = withoutHeldBack(scopeInForce(scopeOf(snapshot), snapshot, s), snapshot, s.discovery.extraScan)
+  const scope = scopeNow(s, snapshot)
   const done = status === 'done'
   const made = done ? scope.totalTicks : Math.min(ticks, scope.totalTicks)
   const found = Math.floor((made * scope.devices.length) / scope.totalTicks)
@@ -671,6 +677,16 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
   const fromDiscovery = progress === null ? [] : progress.scope.devices.slice(0, progress.found)
   const decided = eventDevices(s).filter(({ id }) => s.scheduled.decisions[id] !== undefined)
   return decided.length === 0 ? fromDiscovery : [...fromDiscovery, ...decided]
+}
+
+// All the devices of the discovery in force, as foundDevices lists them once it is done and whatever it
+// has found so far: the devices of its snapshot (snapshotDevices) less the ones no credential in force
+// finds, since a credential, a cluster or a cluster's own credential removed from step 2 stops finding
+// its devices at once. Fixed from the moment a discovery starts, and none of a scheduled discovery that
+// the customer added is in it.
+export function devicesInForce(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
+  const { snapshot } = s.discovery
+  return snapshot === null ? [] : scopeNow(s, snapshot).devices
 }
 
 // The devices that answer a ping and not SNMP, found so far: the first so many of those inside the ranges
