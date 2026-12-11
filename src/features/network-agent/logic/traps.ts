@@ -6,7 +6,7 @@ import { exclusionOf } from './exclusions'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { addTargetAddress } from './monitor'
+import { addTargetAddress, isOwnEntry, startDiscoveryProblem } from './monitor'
 import { trapSendersToList } from './sharedDevices'
 import { formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 
@@ -79,10 +79,11 @@ export function sendTraps(s: NetworkAgentState): NetworkAgentState {
   return { ...s, devices: { ...s.devices, traps } }
 }
 
-// One sender New devices lists: its address, and whether it has been added, which is when its address is
-// in the main list of step 2 as saved (the snapshot in force, or step 2's own answer before the first
-// discovery is done), alone on a line or inside a range. A sender that has been added stays in the list,
-// and the Overview no longer counts it.
+// One sender New devices lists: its address, and whether it has been added, which is when the main list of
+// step 2 as saved (the snapshot in force, or step 2's own answer before the first discovery is done) has a
+// line of the address alone, as Add writes it. A range that covers the address does not count: it may be
+// a range the setup scans and takes the device out of, and nobody has added it. A sender that has been
+// added stays in the list, and the Overview no longer counts it.
 export interface TrapSender {
   address: string
   added: boolean
@@ -94,7 +95,7 @@ export function trapSenders(a: NetworkAgentAccount, s: NetworkAgentState): TrapS
   const saved = parseTargets(s.discovery.snapshot?.targetsText ?? s.monitor.targetsText).entries
   return trapSendersToList(a, s).map((address) => {
     const number = ipToNumber(address)
-    return { address, added: number !== null && inTargets(saved, number) }
+    return { address, added: number !== null && isOwnEntry(saved, number) }
   })
 }
 
@@ -120,21 +121,25 @@ export function trapsLine(a: NetworkAgentAccount, s: NetworkAgentState): TrapsLi
   }
 }
 
-// Whether Add is off: step 2 has changes that are not saved (liveMonitorAction), and saving them along
-// with the address would save what the customer has not chosen to save. The screens show
-// SENDER_ADD_BLOCKED beside the button while it is.
+// Whether Add is off: step 2 has changes that are not saved, and saving them along with the address would
+// save what the customer has not chosen to save. That is liveMonitorAction saying something would be
+// saved, or, once the first discovery is done, a step 2 that can't start a discovery (a cleared box of
+// ranges, no complete credential): liveMonitorAction says none for it, though the edit is there. The
+// screens show SENDER_ADD_BLOCKED beside the button while it is.
 export const SENDER_ADD_BLOCKED =
   "What to monitor has changes that aren't saved. Save or discard them to add this address."
 
 export function senderAddBlocked(s: NetworkAgentState): boolean {
-  return liveMonitorAction(s) !== 'none'
+  if (liveMonitorAction(s) !== 'none') return true
+  return s.discovery.status === 'done' && s.discovery.snapshot !== null && startDiscoveryProblem(s) !== null
 }
 
 // Add: the sender's address goes to the end of step 2's main list, and step 2 is saved as its button saves
-// it (applyLiveMonitor), so the snapshot in force holds the address and a scan of it is under way. The
-// sender stays in the unknown senders, now marked added. The same state comes back while step 2 has
-// unsaved edits, for an address that sent no traps, one the list already covers, and when step 2 can't
-// be saved, as before the first discovery is done, so a change that is not saved is never left behind.
+// it (applyLiveMonitor), so the snapshot in force holds the address, and a scan of it is under way when no
+// range of the list covered it before. The sender stays in the unknown senders, now marked added. The same
+// state comes back while Add is off (senderAddBlocked), for an address that sent no traps, one that
+// already has a line of its own, and before the first discovery is done, when there is nothing to save to,
+// so a change that is not saved is never left behind.
 export function addSender(s: NetworkAgentState, address: string): NetworkAgentState {
   if (!s.devices.traps.unknownSenders.includes(address) || senderAddBlocked(s)) return s
   const edited = addTargetAddress(s, address)

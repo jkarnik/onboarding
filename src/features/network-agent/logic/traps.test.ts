@@ -3,9 +3,10 @@ import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
 import { extraScanView, foundDevices, liveMonitorAction } from './discovery'
 import { moveToPingOnly, snmpAgain } from './exclusions'
-import { setTargetsText, setTraps } from './monitor'
+import { addCredential, removeCredential, setTargetsText, setTraps } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { profileRows } from './profiles'
+import { deleteSetup } from './setups'
 import { accountOf, discovered, labLive, liveOver } from './testStates'
 import {
   SENDER_ADD_BLOCKED, addSender, ignoreSender, labTrapSender, sendTraps, senderAddBlocked,
@@ -107,9 +108,10 @@ test('after Send traps the line reads the traps today and the 3 senders no setup
     OUTSIDE_SENDERS.map((address) => ({ address, added: false })),
   )
   expect(production.devices.traps.unknownSenders).toContain(labTrapSender())
-  // Without the Lab in the account nothing else monitors it, so it is listed too.
-  const alone = trapSenders(accountOf(production), production).map(({ address }) => address)
-  expect(alone).toEqual([...OUTSIDE_SENDERS, labTrapSender()])
+  // Without the Lab in the account nothing else monitors it, so it is listed too, not added.
+  expect(trapSenders(accountOf(production), production)).toEqual(
+    [...OUTSIDE_SENDERS, labTrapSender()].map((address) => ({ address, added: false })),
+  )
 })
 
 test('the line counts the senders not yet added, in the singular for one, and has no part for none', () => {
@@ -181,4 +183,54 @@ test('Ignore drops the address from the senders, and only that one', () => {
   expect(trapSenders(accountOf(ignored, labLive()), ignored).map(({ address }) => address))
     .toEqual(['10.66.1.10', '10.66.1.12'])
   expect(ignoreSender(ignored, '10.66.1.11')).toBe(ignored)
+})
+
+// Production alone in its account after the Lab was deleted: nothing else monitors the Lab's device, and
+// 10.10.30.0/24 is among Production's IP exclusions inside its own 10.10.0.0/16 range.
+const aloneAfterDeletingLab = () => {
+  const { production, account } = sentInAccount()
+  return { production, account: deleteSetup(account, 'setup-2') }
+}
+
+test('a sender inside a range the setup scans but does not monitor is not added, and counts', () => {
+  const { production, account } = aloneAfterDeletingLab()
+  const lab = labTrapSender()
+  expect(trapSenders(account, production)).toContainEqual({ address: lab, added: false })
+  expect(trapsLine(account, production)?.unmonitored).toBe("4 devices sent traps but aren't monitored")
+})
+
+test('Add puts a sender a range covers on its own line, and then it reads added', () => {
+  const { production, account } = aloneAfterDeletingLab()
+  const lab = labTrapSender()
+  const added = addSender(production, lab)
+  expect(added).not.toBe(production)
+  expect(added.discovery.snapshot?.targetsText.split('\n')).toContain(lab)
+  expect(added.monitor.targetsText.split('\n')).toContain(lab)
+  const after = accountOf(added)
+  expect(trapSenders(after, added).filter(({ added: done }) => done)).toEqual([{ address: lab, added: true }])
+  expect(trapsLine(after, added)?.unmonitored).toBe("3 devices sent traps but aren't monitored")
+  // Its own line is there, so a second Add changes nothing.
+  expect(addSender(added, lab)).toBe(added)
+  expect(account.setups).toHaveLength(1)
+})
+
+test('Add is off, and changes nothing, while step 2 cannot start a discovery', () => {
+  const { production } = sentInAccount()
+  const saved = production.discovery.snapshot?.targetsText
+  expect(saved).toBeDefined()
+  // The box of ranges cleared and not saved: no discovery could start, though liveMonitorAction says none.
+  const cleared = setTargetsText(production, '')
+  expect(liveMonitorAction(cleared)).toBe('none')
+  expect(senderAddBlocked(cleared)).toBe(true)
+  expect(addSender(cleared, '10.66.1.10')).toBe(cleared)
+  expect(cleared.discovery.snapshot?.targetsText).toBe(saved)
+  // Every credential taken out and an unfinished one put in: nothing to try, the same.
+  const emptied = production.monitor.credentials.reduce((s, { id }) => removeCredential(s, id), production)
+  const unfinished = addCredential(emptied, 'v2c')
+  expect(liveMonitorAction(unfinished)).toBe('none')
+  expect(senderAddBlocked(unfinished)).toBe(true)
+  expect(addSender(unfinished, '10.66.1.10')).toBe(unfinished)
+  expect(unfinished.discovery.snapshot?.credentialIds).toEqual(production.discovery.snapshot?.credentialIds)
+  // With step 2 as saved, and with one unsaved edit that can be saved, only the second is blocked by it.
+  expect(senderAddBlocked(production)).toBe(false)
 })

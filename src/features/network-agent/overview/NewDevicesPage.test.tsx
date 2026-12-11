@@ -4,14 +4,18 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { addRule, deleteRule, nmStore } from '../../network-management/data/networkManagementStore'
 import type { NewRule } from '../../network-management/types'
-import { getState, initialState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import {
+  getState, initialState, resetNetworkAgent, updateAccount, updateState,
+} from '../data/networkAgentStore'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS } from '../data/scheduled'
-import { foundDevices } from '../logic/discovery'
+import { EXTRA_SCAN_TICKS, advanceExtraScan, extraScanView, foundDevices } from '../logic/discovery'
 import { excludeRows, excludeShowCounts } from '../logic/excludeRows'
 import { includeDevice } from '../logic/exclusions'
+import { setTargetsText, setTraps } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { UNEXPECTED_TEXT, addScheduled, triggerScheduledDiscovery } from '../logic/scheduled'
-import { DC_IDS, HQ_IDS, eventFound, liveOver, settle } from '../logic/testStates'
+import { DC_IDS, HQ_IDS, accountOf, eventFound, labLive, liveOver, settle } from '../logic/testStates'
+import { SENDER_ADD_BLOCKED, labTrapSender, sendTraps } from '../logic/traps'
 import { NewDevicesPage } from './NewDevicesPage'
 
 beforeEach(() => localStorage.clear())
@@ -679,4 +683,256 @@ test('says there is nothing to review when the demo is reset while the page is o
   expect(screen.getByText(NOTHING)).toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Add all' })).not.toBeInTheDocument()
+})
+
+// The devices that sent traps and that the setup does not monitor, listed under the new devices.
+
+const SENDERS = ['10.66.1.10', '10.66.1.11', '10.66.1.12']
+const ADDED = 'Added to What to monitor.'
+const SCANNING = "Added to What to monitor. It's being scanned now."
+
+// Production, live with traps answered Yes, after the Demo's Send traps, in an account with the Lab. The
+// Lab monitors the fourth sender, a device of its own range, so only the three outside the sample are listed.
+const sentProduction = () => sendTraps(setTraps(liveOver(), true))
+const afterSendTraps = () => updateAccount(() => accountOf(sentProduction(), labLive()))
+
+const sendersTable = () => screen.getByRole('table', { name: 'Not monitored yet' })
+
+// The rows of the senders' table body: its first row group holds the header.
+function senderRows() {
+  const [, body] = within(sendersTable()).getAllByRole('rowgroup')
+  return within(body).getAllByRole('row')
+}
+
+const senderRow = (address: string) =>
+  senderRows().find((row) => cellsOf(row)[0].textContent === address) as HTMLElement
+const addressesOf = () => senderRows().map((row) => cellsOf(row)[0].textContent)
+const senderButton = (address: string, name: 'Add' | 'Ignore') =>
+  within(senderRow(address)).getByRole('button', { name })
+
+// The last cell of a sender's row: the two buttons while it waits, and the words once it is added.
+const senderActions = (row: HTMLElement) => cellsOf(row)[2]
+
+test('lists each device that sent traps by its address, marked Sent traps, and not the Lab, which monitors one', () => {
+  afterSendTraps()
+  renderPage()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Not monitored yet' })).toBeInTheDocument()
+  expect(within(sendersTable()).getAllByRole('columnheader').map((header) => header.textContent))
+    .toEqual(['Address', 'Reason', ''])
+  expect(addressesOf()).toEqual(SENDERS)
+  expect(addressesOf()).not.toContain(labTrapSender())
+  for (const row of senderRows()) {
+    expect(cellsOf(row)[1].textContent).toBe('Sent traps')
+    expect(within(row).getAllByRole('button').map((button) => button.textContent)).toEqual(['Add', 'Ignore'])
+  }
+  // Nothing was found by a scheduled discovery, so the other table is not there.
+  expect(screen.queryByRole('table', { name: 'New devices' })).not.toBeInTheDocument()
+  expect(screen.queryByText(NOTHING)).not.toBeInTheDocument()
+})
+
+test("a sender no other setup monitors is listed too, so with the Lab gone the Lab's device is", () => {
+  updateAccount(() => accountOf(sentProduction()))
+  renderPage()
+
+  expect(addressesOf()).toEqual([...SENDERS, labTrapSender()])
+})
+
+test('the scheduled devices and the senders are on the page together, each in a table of its own', () => {
+  updateAccount(() => accountOf(sendTraps(setTraps(eventFound(), true)), labLive()))
+  renderPage()
+
+  expect(bodyRows()).toHaveLength(14)
+  expect(addressesOf()).toEqual(SENDERS)
+  expect(screen.getByText(ALERT_14)).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Add' })).toHaveLength(14 + 3)
+})
+
+test('with no sender the page is as it was', () => {
+  triggered()
+  renderPage()
+
+  expect(screen.queryByRole('heading', { level: 2, name: 'Not monitored yet' })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('table')).toHaveLength(1)
+})
+
+test("Add puts the address in What to monitor, and its row reads that it's being scanned now", async () => {
+  const user = userEvent.setup()
+  afterSendTraps()
+  renderPage()
+
+  await user.click(senderButton('10.66.1.10', 'Add'))
+
+  expect(getState().discovery.snapshot?.targetsText.split('\n')).toContain('10.66.1.10')
+  expect(getState().monitor.targetsText.split('\n')).toContain('10.66.1.10')
+  expect(extraScanView(getState())?.running).toBe(true)
+  // The row stays, with the words in place of its buttons, and the other two keep theirs.
+  expect(addressesOf()).toEqual(SENDERS)
+  expect(senderActions(senderRow('10.66.1.10')).textContent).toBe(SCANNING)
+  expect(within(senderRow('10.66.1.10')).queryByRole('button')).not.toBeInTheDocument()
+  for (const address of SENDERS.slice(1)) {
+    expect(within(senderRow(address)).getAllByRole('button')).toHaveLength(2)
+  }
+})
+
+// The words come from the scan, not from the row having been added: `added` stays true when the scan ends.
+test("the row stops saying it is being scanned when the scan ends, and says it is added", async () => {
+  const user = userEvent.setup()
+  afterSendTraps()
+  renderPage()
+  await user.click(senderButton('10.66.1.10', 'Add'))
+
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) act(() => updateState(advanceExtraScan))
+
+  expect(extraScanView(getState())?.running).toBe(false)
+  expect(senderActions(senderRow('10.66.1.10')).textContent).toBe(ADDED)
+  expect(within(senderRow('10.66.1.10')).queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('Add is off while step 2 has edits that are not saved, and the line says why', async () => {
+  const user = userEvent.setup()
+  const production = sentProduction()
+  const edited = setTargetsText(production, `${production.monitor.targetsText}\n10.64.9.0/24`)
+  updateAccount(() => accountOf(edited, labLive()))
+  renderPage()
+
+  expect(screen.getAllByText(SENDER_ADD_BLOCKED)).toHaveLength(1)
+  for (const address of SENDERS) {
+    expect(senderButton(address, 'Add')).toBeDisabled()
+    // Its description is the address and then the line.
+    expect(senderButton(address, 'Add')).toHaveAccessibleDescription(
+      expect.stringContaining(SENDER_ADD_BLOCKED),
+    )
+    expect(senderButton(address, 'Ignore')).toBeEnabled()
+  }
+  await user.click(senderButton('10.66.1.10', 'Add'))
+  expect(getState().monitor.targetsText).toBe(edited.monitor.targetsText)
+  expect(getState().discovery.snapshot).toBe(edited.discovery.snapshot)
+  expect(senderActions(senderRow('10.66.1.10')).textContent).toBe('AddIgnore')
+})
+
+test('with nothing unsaved in step 2 Add is on and the line is not there', () => {
+  afterSendTraps()
+  renderPage()
+
+  expect(screen.queryByText(SENDER_ADD_BLOCKED)).not.toBeInTheDocument()
+  for (const address of SENDERS) expect(senderButton(address, 'Add')).toBeEnabled()
+})
+
+test('the line goes when step 2 is saved while the page is open, and Add works again', async () => {
+  const user = userEvent.setup()
+  const production = sentProduction()
+  updateAccount(() => accountOf(setTargetsText(production, `${production.monitor.targetsText}\n10.64.9.0/24`), labLive()))
+  renderPage()
+  expect(screen.getByText(SENDER_ADD_BLOCKED)).toBeInTheDocument()
+
+  act(() => updateAccount(() => accountOf(production, labLive())))
+
+  expect(screen.queryByText(SENDER_ADD_BLOCKED)).not.toBeInTheDocument()
+  await user.click(senderButton('10.66.1.11', 'Add'))
+  expect(senderActions(senderRow('10.66.1.11')).textContent).toBe(SCANNING)
+})
+
+test('Ignore drops the sender from the list and from the setup, and leaves the others', async () => {
+  const user = userEvent.setup()
+  afterSendTraps()
+  renderPage()
+
+  await user.click(senderButton('10.66.1.11', 'Ignore'))
+
+  expect(addressesOf()).toEqual(['10.66.1.10', '10.66.1.12'])
+  expect(getState().devices.traps.unknownSenders).not.toContain('10.66.1.11')
+  expect(getState().devices.traps.unknownSenders).toContain('10.66.1.10')
+  // Ignoring is no adding: step 2 is as it was.
+  expect(getState().monitor.targetsText).toBe(sentProduction().monitor.targetsText)
+})
+
+// The senders are listed only while the Overview's Traps line shows, so the line and the list agree: with
+// traps turned off, or SNMP off everywhere, the senders already recorded are not shown.
+test('with traps turned off the senders are not listed, and they come back when traps are on', () => {
+  updateAccount(() => accountOf(setTraps(sentProduction(), false), labLive()))
+  renderPage()
+
+  expect(screen.queryByRole('heading', { level: 2, name: 'Not monitored yet' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.getByText(NOTHING)).toBeInTheDocument()
+
+  act(() => updateAccount(() => accountOf(sentProduction(), labLive())))
+
+  expect(addressesOf()).toEqual(SENDERS)
+  expect(screen.queryByText(NOTHING)).not.toBeInTheDocument()
+})
+
+test('the senders go from the page when traps are turned off under it', () => {
+  afterSendTraps()
+  renderPage()
+  expect(addressesOf()).toEqual(SENDERS)
+
+  act(() => updateAccount(() => accountOf(setTraps(sentProduction(), false), labLive())))
+
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+})
+
+test('with every sender ignored there is nothing to review, and the section is gone', async () => {
+  const user = userEvent.setup()
+  afterSendTraps()
+  renderPage()
+
+  for (const address of SENDERS) await user.click(senderButton(address, 'Ignore'))
+
+  expect(screen.getByText(NOTHING)).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+})
+
+test('with every sender added the page says there is nothing to review, and the rows stay', async () => {
+  const user = userEvent.setup()
+  afterSendTraps()
+  renderPage()
+
+  for (const address of SENDERS) await user.click(senderButton(address, 'Add'))
+
+  expect(screen.getByText(NOTHING)).toBeInTheDocument()
+  expect(addressesOf()).toEqual(SENDERS)
+})
+
+// The buttons of a row go when it is decided about and the focus would go with them, so it moves on as it
+// does in the table of scheduled devices: to the same button of the next row that waits, and from the last
+// one to the way back.
+test('after Add on a sender, the focus moves to the Add button of the next sender, and then to the way back', async () => {
+  const user = userEvent.setup()
+  afterSendTraps()
+  renderPage()
+
+  await user.click(senderButton('10.66.1.10', 'Add'))
+  expect(senderButton('10.66.1.11', 'Add')).toHaveFocus()
+  await user.click(senderButton('10.66.1.11', 'Add'))
+  expect(senderButton('10.66.1.12', 'Add')).toHaveFocus()
+  await user.click(senderButton('10.66.1.12', 'Add'))
+  expect(screen.getByRole('link', { name: 'Back to overview' })).toHaveFocus()
+})
+
+test('after Ignore on a sender, the focus moves to the Ignore button of the next sender, and then to the way back', async () => {
+  const user = userEvent.setup()
+  afterSendTraps()
+  renderPage()
+
+  await user.click(senderButton('10.66.1.10', 'Ignore'))
+  expect(senderButton('10.66.1.11', 'Ignore')).toHaveFocus()
+  await user.click(senderButton('10.66.1.12', 'Ignore'))
+  expect(senderButton('10.66.1.11', 'Ignore')).not.toHaveFocus()
+  await user.click(senderButton('10.66.1.11', 'Ignore'))
+  expect(screen.getByRole('link', { name: 'Back to overview' })).toHaveFocus()
+})
+
+// A double click lands its second click on whatever is under the pointer, which is the next row's button
+// once the first row has gone, so a double click must decide about one sender and not two.
+test('a double click on Ignore decides about one sender only', async () => {
+  const user = userEvent.setup()
+  afterSendTraps()
+  renderPage()
+
+  await user.dblClick(senderButton('10.66.1.10', 'Ignore'))
+
+  expect(getState().devices.traps.unknownSenders).toEqual(expect.arrayContaining(['10.66.1.11', '10.66.1.12']))
+  expect(getState().devices.traps.unknownSenders).not.toContain('10.66.1.10')
 })
