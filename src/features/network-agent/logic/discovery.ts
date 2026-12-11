@@ -342,7 +342,9 @@ function snapshotCluster(c: Cluster): SnapshotCluster {
 // that goes with the kind (the vault's for Azure, the project's for GCP), AWS needing neither. The name
 // of the other cloud is kept in the state but read by nothing, so it is no change when it is typed.
 // The name is trimmed, as the commands read it, so a space typed at either end is no change either.
-function managerParts(m: SecretManagerSettings): string[] {
+// The machines that must run their command again tell one command's settings from another's by it too
+// (secretSettingsKey, secretAccess.ts).
+export function managerParts(m: SecretManagerSettings): string[] {
   if (m.kind === 'azure') return [m.kind, m.vaultName.trim()]
   return m.kind === 'gcp' ? [m.kind, m.projectId.trim()] : [m.kind]
 }
