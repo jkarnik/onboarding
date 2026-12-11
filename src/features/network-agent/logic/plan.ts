@@ -86,8 +86,16 @@ const setupSnmpLoads = oncePerState((s): ReadonlyArray<Readonly<LoadedDevice>> =
   const carried = carriedSnmpLoads(s)
   const waiting = pingedMeanwhile(s)
   if (carried.length === 0 && waiting.length === 0) return outside
-  const taken = new Set([...outside, ...carried, ...waiting])
-  return monitoredLoads(s).filter((entry) => taken.has(entry))
+  // The devices outside the clusters and the ones pinged meanwhile are entries of the state's own loads,
+  // found by identity. A carried device is found by its id, and its entry is the cluster's: for a grown
+  // cluster that is a new entry at four times the load (clusterPlan.ts), which is the one counted here.
+  const taken = new Set([...outside, ...waiting])
+  const carriedById = new Map(carried.map((entry) => [entry.device.id, entry]))
+  return monitoredLoads(s).flatMap((entry) => {
+    const carriedEntry = carriedById.get(entry.device.id)
+    if (carriedEntry !== undefined) return [carriedEntry]
+    return taken.has(entry) ? [entry] : []
+  })
 })
 
 // The units of the devices the setup's SNMP machines carry (setupSnmpLoads), for collectors that take
