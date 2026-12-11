@@ -260,6 +260,31 @@ test('moving cred-2 above cred-1 changes no device\'s answer and raises nothing'
   expect(problems(moved).some((p) => p.text.includes('answer to any of'))).toBe(false)
 })
 
+// A removal is undone by adding the same community back: it is a new credential in the list (a new id,
+// and at the end of it), but the devices answer to the same community in the same list, so none of them
+// changed what it answers to and the Overview blames none. Answers are told apart by the list and the
+// credential's match, not by its id (09 phase review M1).
+test('removing community 1 and adding the same community back raises nothing once saved, and neither does Move up', () => {
+  const removed = saved(removeCredential(lived(), 'cred-1'))
+  expect(credentialAlerts(removed).map(({ switched }) => switched)).toEqual([false])
+  const added = saved(replaceCredential(addCredential(removed, 'v2c'), { ...COMMUNITY, id: 'cred-3' }))
+  expect(added.monitor.credentials.map((c) => c.id)).toEqual(['cred-2', 'cred-3'])
+  expect(credentialAlerts(added)).toEqual([])
+  const first = saved(moveCredential(added, 'cred-3', -1))
+  expect(first.monitor.credentials.map((c) => c.id)).toEqual(['cred-3', 'cred-2'])
+  expect(credentialAlerts(first)).toEqual([])
+  expect(problems(first).some((p) => p.text.includes('stopped answering'))).toBe(false)
+})
+
+test('a credential re-added and then edited in place to another community is a switch', () => {
+  const removed = saved(removeCredential(lived(), 'cred-1'))
+  const added = saved(replaceCredential(addCredential(removed, 'v2c'), { ...COMMUNITY, id: 'cred-3' }))
+  const edited = saved(replaceCredential(added, { ...COMMUNITY, id: 'cred-3', community: STORES_COMMUNITY.community }))
+  const text = credentialAlerts(edited).map((a) => a.text)
+  expect(text.length).toBeGreaterThan(0)
+  expect(text.some((line) => line.includes('stopped answering to SNMPv2c community 1'))).toBe(true)
+})
+
 // A device that answers none is only pinged, so one that drops ping too (the data center's firewalls)
 // has nothing left to say it is up: with cred-2 gone it reads offline, while the data center's switch,
 // which answers ping, stays online.
