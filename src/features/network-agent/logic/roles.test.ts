@@ -4,20 +4,23 @@ import { setClusterFlowRate } from './clusterEdits'
 import { clusterPlans } from './clusterPlan'
 import { startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
-import { failMachine, failureBanners, failureClusters } from './failover'
+import { failMachine, failureBanners, failureClusters, putInOtherNetwork, workWaits } from './failover'
 import { addEveryMachine, advanceJoining, joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { setFlow } from './monitor'
 import { clusterMachines, placeClusters, placesOf } from './places'
 import { joinReplacement, startReplacement } from './recovery'
-import { MACHINE_ROLES, clusterRoleFill, isMachineRole, roleFill, roleOf, settleRoles } from './roles'
+import {
+  MACHINE_ROLES, clusterRoleFill, isMachineRole, roleFill, roleOf, settleRoles, waitingWork,
+} from './roles'
 import { clusterAddresses } from './routing'
 import { roleNeeds } from './sizing'
 import {
   ACME_ROLES, changeCluster, dcFlow, dcJoined, dcLive, discovered, nameOf, named, pollEvery, raised,
-  sampleReady, lastMachine, savedAs, withClustersLive, withDataCenter, withFailoverMachine, withStatus,
-  withoutRoles,
+  sampleReady, lastMachine, savedAs, settle, smallClusters, startedWithoutFailover, withClustersLive,
+  withDataCenter, withFailoverMachine, withStatus, withoutRoles,
 } from './testStates'
+import { clusterTrapAddress } from './trapAddresses'
 
 beforeEach(() => localStorage.clear())
 
@@ -740,4 +743,111 @@ test("roleFill counts the failover machine standing in at a cluster's place as t
   expect(addEveryMachine(failed)).toBe(failed)
   // Back on the list once Data center's machine has the place, it counts there, and once.
   expect(roleFill(joinReplacement(startReplacement(failed, f0))).failover).toEqual(full)
+})
+
+// A cluster's machine fails and its work waits, because no failover machine took it over: a flow or
+// syslog place of a cluster in another network, which the failover machine can't take, or no failover
+// machine free. The banner says "set up another machine for <cluster>", and that works (spec §4
+// Failover, Ruling Q26): a connected machine named for the cluster that holds no role takes the
+// waiting place at its index, as a replacement does, whether it joined after the failure or was
+// there already. The setup's own machines keep revision 2's rule. On Data center's setup, live
+// (dc), with Data center put in another network.
+const away = (): NetworkAgentState => putInOtherNetwork(dc(), 'data-center')
+
+const SPARE_TOOK = (name: string): string =>
+  `Data center's machine ${name} is down. Another of Data center's machines took over its work.`
+
+test("a machine set up for the cluster takes the place of its flow machine in another network", () => {
+  const s = away(), [f0, f1] = dcFlow(s)
+  const failed = failMachine(s, f0)
+  expect(waitingWork(failed)).toEqual([f0])
+  const joined = joinMachine(failed, { clusters: ['data-center'] })
+  const spare = lastMachine(joined).name
+  // It holds the place at the same index, so the address stays with the slot, and now it is live.
+  expect(joined.fleet.roles.flow.slice(0, 2)).toEqual([spare, f1])
+  expect(clusterAddresses(joined, 'data-center').flow[0]).toMatchObject({ ip: '10.30.1.31', holder: spare, live: true })
+  expect(roleOf(joined, f0)).toBeNull()
+  expect(waitingWork(joined)).toEqual([])
+  expect(workWaits(joined)).toBe(false)
+  expect(failureBanners(joined)).toEqual([SPARE_TOOK(f0)])
+  expect(failureClusters(joined, f0)).toEqual([])
+  expect(joined.fleet.roles.failover).toEqual(s.fleet.roles.failover)
+  expect(settleRoles(joined)).toBe(joined)
+})
+
+test('a connected spare of the cluster takes the place at the next settling', () => {
+  const spared = joinMachine(away(), { clusters: ['data-center'] })
+  const spare = lastMachine(spared).name, [f0] = dcFlow(spared)
+  expect(roleOf(spared, spare)).toBeNull()
+  const failed = failMachine(spared, f0)
+  expect(roleOf(failed, f0)?.role).toBe('flow')
+  const settled = settleRoles(failed)
+  expect(roleOf(settled, spare)).toEqual({ role: 'flow', slot: roleOf(failed, f0)!.slot })
+  expect(waitingWork(settled)).toEqual([])
+  expect(settleRoles(settled)).toBe(settled)
+})
+
+test('a connected spare takes a waiting SNMP polling place, and the trap address with it', () => {
+  // With the failover machine down, Data center's first machine, which holds its trap address, fails
+  // and its polling waits. The spare takes the place, so the traps are received again.
+  const spared = joinMachine(dc(), { clusters: ['data-center'] })
+  const spare = lastMachine(spared).name
+  const [first] = clusterMachines(spared, 'data-center')
+  const failed = failMachine(failMachine(spared, spared.fleet.roles.failover[0]), first)
+  expect(waitingWork(failed)).toEqual([first])
+  expect(clusterTrapAddress(failed, 'data-center')).toMatchObject({ holder: first, live: false })
+  const settled = settleRoles(failed)
+  expect(settled.fleet.roles.snmp[roleOf(failed, first)!.slot]).toBe(spare)
+  expect(clusterTrapAddress(settled, 'data-center')).toMatchObject({ holder: spare, live: true })
+  expect(roleOf(settled, first)).toBeNull()
+  expect(waitingWork(settled)).toEqual([])
+  expect(failureBanners(settled)[1]).toBe(SPARE_TOOK(first))
+  expect(settleRoles(settled)).toBe(settled)
+})
+
+test("a spare setup machine doesn't take a failed setup machine's place, and a cluster's spare doesn't either", () => {
+  // Acme as a simple setup, with no failover machine, loses -01. A machine that joins goes to the
+  // failover list and leaves the place to its replacement.
+  const failed = failMachine(startedWithoutFailover(), nameOf(1))
+  const spare = settleRoles(joinOne(failed))
+  expect(roleOf(spare, nameOf(1))).toEqual({ role: 'snmp', slot: 0 })
+  expect(spare.fleet.roles.failover).toEqual([lastMachine(spare).name])
+  expect(waitingWork(spare)).toEqual([nameOf(1)])
+  expect(failureBanners(spare)[0]).toContain('waits for a replacement')
+  // Data center's spare takes no place of the setup's either.
+  const dcSpare = joinMachine(dc(), { clusters: ['data-center'] })
+  const setupSnmp = dcSpare.fleet.roles.snmp.find((n) => !clusterMachines(dcSpare, 'data-center').includes(n))!
+  const down = failMachine(failMachine(dcSpare, dcSpare.fleet.roles.failover[0]), setupSnmp)
+  const settled = settleRoles(down)
+  expect(roleOf(settled, lastMachine(settled).name)).toBeNull()
+  expect(waitingWork(settled)).toEqual([setupSnmp])
+})
+
+test('the failed machine that comes back after its place was taken holds no role', () => {
+  const joined = joinMachine(failMachine(away(), dcFlow(away())[0]), { clusters: ['data-center'] })
+  const [f0] = joined.recovery.failed
+  const back = joinReplacement(startReplacement(joined, f0))
+  expect(back.recovery.failed).toEqual([])
+  expect(back.machines.find(({ name }) => name === f0)?.status).toBe('connected')
+  expect(roleOf(back, f0)).toBeNull()
+  expect(failureBanners(back)).toEqual([])
+  expect(settleRoles(back)).toBe(back)
+})
+
+test('a machine named for one of two sharing clusters leaves their place waiting, and one named for both takes it', () => {
+  // Two small clusters one machine takes together. Their shared machine fails, with no failover
+  // machine: a spare for one of them can't do the place's work for the other, so it waits on.
+  const live = settle(startRoles(smallClusters()))
+  const [one, other] = clusterPlans(live).map(({ cluster }) => cluster.id)
+  const shared = joinMachine(live, { clusters: [one, other] })
+  const [name] = clusterMachines(shared, one)
+  const failed = failMachine(shared, name)
+  const alone = joinMachine(joinMachine(failed, { clusters: [one] }), { clusters: [other] })
+  expect(waitingWork(alone)).toEqual([name])
+  expect(roleOf(alone, lastMachine(alone).name)).toBeNull()
+  const both = joinMachine(alone, { clusters: [one, other] })
+  expect(roleOf(both, name)).toBeNull()
+  expect(roleOf(both, lastMachine(both).name)?.role).toBe('snmp')
+  expect(waitingWork(both)).toEqual([])
+  expect(settleRoles(both)).toBe(both)
 })

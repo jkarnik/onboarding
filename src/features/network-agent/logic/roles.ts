@@ -59,7 +59,8 @@ export function roleOf(
 // The failed machines whose work waits, oldest first: the ones that still hold a slot of SNMP
 // polling, ping only, flow or syslog. One that holds no slot, the failover machine itself or one
 // whose slot the plan dropped, has no work waiting. A failover machine that takes the work
-// (takeWaitingWork, failover.ts) or a replacement that joins ends the wait.
+// (takeWaitingWork, failover.ts) or a replacement that joins ends the wait, and so does a connected
+// machine of the cluster with no role, at a cluster's place (fillClusters).
 export function waitingWork(s: NetworkAgentState): string[] {
   return s.recovery.failed.filter((name) => {
     const held = roleOf(s, name)
@@ -258,6 +259,14 @@ function keptPlaces(
   return kept
 }
 
+// Whether a place waits for a machine of the cluster: its machine, named for clusters, is down with its
+// work waiting (waitingWork), and the cluster is one the place works for. A place of the setup's, whose
+// machine is named for none, never does, as revision 2 has it, nor one the failover machine stands in
+// at: the failover machine is named for none, and handBack gives that place away first.
+const waitsFor = (
+  joined: Joined, waiting: ReadonlySet<string>, { name, clusters }: Place, clusterId: string,
+): boolean => waiting.has(name) && joined.clustersOf(name).length > 0 && clusters.includes(clusterId)
+
 // The setup's gaps, filled as revision 2 fills them. Each work role fills the slots it is short of,
 // the lowest first, from the setup's machines given up, then the failover machines beyond the first
 // connected one, then the connected machines of no cluster with no role, each group in the order its
@@ -308,10 +317,14 @@ function fillSetup(
 // from a machine too small for the clusters that share it (Q25), and does not from one that takes
 // them. A machine named for several clusters that fills one's SNMP polling fills the others' too,
 // while they are short. A machine left over holds no role, never failover and never a slot of the
-// setup's, until its cluster needs it, and takes the cluster's flow or syslog before that.
+// setup's, until its cluster needs it, and takes the cluster's flow or syslog before that. Before any
+// gap, a role's waiting places go first (waitsFor): one its cluster's machine holds while it is down,
+// with no failover machine to take its work, goes to the first of the cluster's connected machines
+// with no role that does its work, at the same index, as a replacement takes it (Q26). Its work no
+// longer waits, so the banner's "set up another machine for <cluster>" does what it says.
 function fillClusters(
   plans: readonly ClusterPlan[], joined: Joined,
-  roles: Record<MachineRole, Place[]>, givenUp: readonly string[],
+  roles: Record<MachineRole, Place[]>, givenUp: readonly string[], waiting: ReadonlySet<string>,
 ): Record<MachineRole, Place[]> {
   const now = { ...roles }
   const placed = new Set(MACHINE_ROLES.flatMap((role) => now[role].map(({ name }) => name)))
@@ -325,6 +338,14 @@ function fillClusters(
     const behind = (name: string): boolean => isBehind(plans, joined.clustersOf(name))
     const candidates = [...fillers.filter((name) => !behind(name)), ...fillers.filter(behind)]
     for (const role of CLUSTER_ROLES) {
+      now[role] = now[role].map((place) => {
+        if (!waitsFor(joined, waiting, place, id)) return place
+        const name = candidates.find((candidate) => !placed.has(candidate) &&
+          place.clusters.every((owner) => doesFor(joined.clustersOf(candidate), owner, role)))
+        if (name === undefined) return place
+        placed.add(name)
+        return { name, clusters: joined.clustersOf(name) }
+      })
       const its = now[role].filter(({ clusters }) => doesFor(clusters, id, role))
       let [ahead, inAll] = [its.filter(({ clusters }) => !isBehind(plans, clusters)).length, its.length]
       for (const name of candidates) {
@@ -413,7 +434,10 @@ function handBack(s: NetworkAgentState, joined: Joined): NetworkAgentState {
 // SNMP polling, flow, syslog (keptPlaces, fillClusters): the index's "A cluster's machines do only
 // its work". A place a failover machine holds while it stands in for a cluster's machine stays the
 // cluster's (placeClusters, places.ts), and its takeover moves with it as the places close up, or
-// goes with the place when it is given up (takeoversAfter).
+// goes with the place when it is given up (takeoversAfter). A place whose cluster's machine is down,
+// its work waiting, goes to a connected machine of the cluster with no role, as handBack gives a
+// stand-in's (fillClusters, Q26); the setup's own waiting places wait for a replacement, as in
+// revision 2.
 //
 // A role once given sticks: a machine moves only when its role has more machines than it needs,
 // and then it fills a gap elsewhere or waits as a failover machine for the next one. The first
@@ -439,7 +463,9 @@ export function settleRoles(state: NetworkAgentState): NetworkAgentState {
   const givenUp = MACHINE_ROLES.flatMap(
     (role) => places[role].filter((p) => !keep.has(p)).map(({ name }) => name),
   )
-  const settled = fillClusters(plans, joined, fillSetup(need, joined, kept, givenUp), givenUp)
+  const settled = fillClusters(
+    plans, joined, fillSetup(need, joined, kept, givenUp), givenUp, new Set(waitingWork(s)),
+  )
   const roles: FleetState['roles'] = byRole((role) => settled[role].map(({ name }) => name))
   const takeovers = takeoversAfter(s.recovery.takeovers, before, settled)
   const sameRoles = MACHINE_ROLES.every((role) => sameNames(roles[role], s.fleet.roles[role]))

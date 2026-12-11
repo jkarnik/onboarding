@@ -5,6 +5,7 @@ import { CONTAINER_START_TICKS, containerStatus, machineShare, startRoles } from
 import { applyLiveMonitor } from './discovery'
 import {
   canFailMachine, canPutInOtherNetwork, failMachine, failureBanners, putInOtherNetwork, replacementTakes,
+  workWaits,
 } from './failover'
 import { setupHistory } from './history'
 import { addEveryMachine, joinMachine } from './joining'
@@ -899,4 +900,24 @@ test('a cluster removed, or keeping neither flow nor syslog now, is in no other 
     expect(failed.recovery.takeovers).toMatchObject([{ failed: f0, by: standIn, role: 'flow' }])
     expect(failureBanners(failed).join(' ')).not.toContain('another network')
   }
+})
+
+// Ruling Q26: a banner's "set up another machine for Data center" does what it says. A machine that
+// joins for the cluster after a flow machine in another network fails takes its place in the same
+// update; a spare that was there already takes it at the next tick (settleRoles, roles.test.ts).
+test("a spare of Data center takes the waiting place at the tick, and the machine that was down is back with no role", () => {
+  const spared = joinMachine(away(), { clusters: ['data-center'] })
+  const spare = spared.machines[spared.machines.length - 1].name, [f0] = dcFlow(spared)
+  const failed = failMachine(spared, f0)
+  expect(workWaits(failed)).toBe(true)
+  const ticked = settle(failed)
+  expect(workWaits(ticked)).toBe(false)
+  expect(clusterAddresses(ticked, 'data-center').flow[0]).toMatchObject({ ip: '10.30.1.31', holder: spare, live: true })
+  expect(failureBanners(ticked)).toEqual([
+    `Data center's machine ${f0} is down. Another of Data center's machines took over its work.`,
+  ])
+  expect(replacementTakes(ticked, f0)).toBe('it joins as a machine for Data center.')
+  const back = replaced(ticked, f0)
+  expect(roleOf(back, f0)).toBeNull()
+  expect(failureBanners(back)).toEqual([])
 })
