@@ -22,6 +22,7 @@ import { LIVE_NOTES } from '../notes/liveNotes'
 import { SetupPicker } from '../SetupPicker'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { CapacityAlerts } from './CapacityAlerts'
+import { DevicesLine } from './DevicesLine'
 import { FleetMachinesTable } from './FleetMachinesTable'
 import { ImagePullAlert } from './ImagePullAlert'
 import { ProblemList } from './ProblemList'
@@ -31,8 +32,9 @@ import { ScheduledAlert } from './ScheduledAlert'
 import { SharedDevices } from './SharedDevices'
 import { UpgradeBanner } from './UpgradeBanner'
 
-// The line under the heading, in the grey of the intro on the other pages.
-const SUMMARY: CSSProperties = { margin: '0 0 20px', color: 'var(--muted)' }
+// The line under the heading, in the grey of the intro on the other pages. The devices line follows it
+// closely, and has the gap under it.
+const SUMMARY: CSSProperties = { margin: '0 0 8px', color: 'var(--muted)' }
 
 // A section's heading stands well clear of what is above it and close to what it names, as on the
 // other pages that have sections.
@@ -220,7 +222,8 @@ function DiscoveryRow() {
 // account has several setups, and the page shows the picked one), Edit setup (the link to the setup
 // summary, which the Integrations row's Edit opens too) and the Notes switch beside it, and under it
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
-// there is nothing to say), the alerts, then the sections: the machines, in one table by role; flow
+// there is nothing to say), the devices line (how many devices are online and offline), the alerts,
+// then the sections: the machines, in one table by role; flow
 // and syslog, the two diagrams from step 6; the devices more than one agent monitors (while the setup
 // has any: a line that says how many, and the list behind a button); the discovery (it runs every 24
 // hours on its own, so there is no schedule to choose: the line that says when it last ran, and Run
@@ -243,6 +246,7 @@ export function FleetOverview() {
         </div>
       </div>
       {summary !== '' && <p style={SUMMARY}>{summary}</p>}
+      <DevicesLine />
       <Alerts focusGoesTo={machinesHeading} />
       <Section title="Machines" headingRef={machinesHeading} note={LIVE_NOTES.overviewMachines}>
         <Machines />

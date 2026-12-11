@@ -107,8 +107,10 @@ test('not covered: the machine reads Offline and its work waits', () => {
   expect(roleOf(s, TWO)).toEqual({ role: 'snmp', slot: 1 })
   expect(workWaits(s)).toBe(true)
   expect(fleetMachineRows(s).map(({ status }) => status)).toEqual(['Online', 'Offline', 'Online'])
-  // The recovery banner tells of the failure; the problems have no line for it.
-  expect(problems(s)).toEqual([])
+  // The recovery banner tells of the failure; the problems have no line for it. The one problem the
+  // fleet has is the firewalls that block ping, which the failure doesn't touch.
+  expect(problems(s).map(({ kind }) => kind)).toEqual(['device'])
+  expect(problems(s)[0].text).toMatch(/^TX-DAL-DC01-FW1 and TX-DAL-DC01-FW2 don't answer ping/)
   expect(needsAttention(s)).toBe(true)
 })
 
@@ -148,7 +150,10 @@ test('the row needs attention while work waits; the problems never mention a fai
 
   for (const s of states) expect(needsAttention(s)).toBe(workWaits(s))
   expect(states.map(needsAttention)).toEqual([true, false, true, true])
-  expect(problems(states[0])).toEqual([])
+  // The only problem is the firewalls that block ping: no line is about the failure.
+  expect(problems(states[0]).map(({ text }) => text)).toEqual([
+    expect.stringMatching(/^TX-DAL-DC01-FW1 and TX-DAL-DC01-FW2 don't answer ping/),
+  ])
 })
 
 // During an upgrade: "Upgrade all" starts the failover machine, -23, and then the others one by

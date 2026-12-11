@@ -1,6 +1,8 @@
 import type { NetworkAgentState } from '../types'
+import { deviceProblemLists } from './deviceStatus'
 import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
+import { listOf } from './planText'
 import { WORK_WORDS, roleOf } from './roles'
 import { countOf } from './targets'
 
@@ -14,16 +16,21 @@ import { countOf } from './targets'
 
 // A problem the fleet has. A device or network issue is something on the customer's side, in
 // their devices or their network. An agent or machine issue is something with the Network Agent or
-// the machines it runs on. `text` is the sentence the Overview shows beside the label.
+// the machines it runs on. `text` is the sentence the Overview shows beside the label. A problem about
+// devices lists their `devices`, by hostname, for the Overview to show under it, and a problem about
+// clusters lists their ids as `clusters`, so the Overview shows the command that sets up a machine for
+// them.
 export interface Problem {
   readonly kind: 'device' | 'agent'
   readonly label: 'Device or network issue' | 'Agent or machine issue'
   readonly text: string
+  readonly devices?: readonly string[]
+  readonly clusters?: readonly string[]
 }
 
 // A problem of each kind, with the label that goes with its kind.
-const deviceProblem = (text: string): Problem => ({
-  kind: 'device', label: 'Device or network issue', text,
+const deviceProblem = (text: string, devices?: readonly string[]): Problem => ({
+  kind: 'device', label: 'Device or network issue', text, ...(devices && { devices }),
 })
 const agentProblem = (text: string): Problem => ({
   kind: 'agent', label: 'Agent or machine issue', text,
@@ -34,11 +41,55 @@ const agentProblem = (text: string): Problem => ({
 // running has polled, so there is no line while that machine is starting, paused for its upgrade
 // or offline, and none when no machine polls the store. While the failover machine stands in for
 // the machine that polls it, the polls are on the failover machine's row and the line stays.
-function deviceProblems(s: NetworkAgentState): Problem[] {
+function storeProblems(s: NetworkAgentState): Problem[] {
   const timeouts = fleetMachineRows(s).map((row) => row.timeouts ?? 0).find((n) => n > 0)
   if (timeouts === undefined) return []
   const devices = `${countOf(timeouts, 'device')} in ${PROBLEM_RANGE}`
   return [deviceProblem(`${devices} ${timeouts === 1 ? "isn't" : "aren't"} answering polls.`)]
+}
+
+// The devices that are offline, as the setup's count of missed pings makes them: "32 devices are
+// offline: they missed 3 pings in a row." With a count of 1 they missed "a ping", with no "in a row".
+function offlineProblem(s: NetworkAgentState, hostnames: readonly string[]): Problem[] {
+  if (hostnames.length === 0) return []
+  const n = hostnames.length, count = s.polling.offlineAfter
+  const missed = count === 1 ? 'a ping' : `${count} pings in a row`
+  const text = `${countOf(n, 'device')} ${n === 1 ? 'is' : 'are'} offline: ` +
+    `${n === 1 ? 'it' : 'they'} missed ${missed}.`
+  return [deviceProblem(text, hostnames)]
+}
+
+// The devices that answer ping and have stopped answering SNMP, so their metrics stopped: they are
+// online, and this is the only way the customer is told.
+function snmpStoppedProblem(hostnames: readonly string[]): Problem[] {
+  if (hostnames.length === 0) return []
+  const n = hostnames.length
+  const text = `${countOf(n, 'device')} ${n === 1 ? 'is' : 'are'} online but stopped answering SNMP, ` +
+    `so ${n === 1 ? 'its' : 'their'} metrics stopped.`
+  return [deviceProblem(text, hostnames)]
+}
+
+// The devices that don't answer ping, named: their status comes from their SNMP data until the
+// customer lets ping through from the machines. They are online, as an answer over SNMP shows.
+function noPingProblem(hostnames: readonly string[]): Problem[] {
+  if (hostnames.length === 0) return []
+  const one = hostnames.length === 1
+  const text = `${listOf(hostnames)} ${one ? "doesn't" : "don't"} answer ping, so ` +
+    `${one ? 'its status comes from its' : 'their status comes from their'} SNMP data until you ` +
+    'allow ping from your machines.'
+  return [deviceProblem(text, hostnames)]
+}
+
+// The device problems, once monitoring has started: the devices that went offline, those that stopped
+// answering SNMP, the store that doesn't answer its polls and the devices that don't answer ping.
+// Nothing is said of a device whose status is unknown, which the failure banner tells of.
+function deviceProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
+  const { offline, snmpStopped, noPing } = deviceProblemLists(s)
+  return [
+    ...offlineProblem(s, offline), ...snmpStoppedProblem(snmpStopped), ...storeProblems(s),
+    ...noPingProblem(noPing),
+  ]
 }
 
 // The problems of the Network Agent and its machines, once monitoring has started: one for each

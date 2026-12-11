@@ -9,6 +9,7 @@ import { applyLiveMonitor } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
 import { problems } from '../logic/fleetAlerts'
 import { joinMachine } from '../logic/joining'
+import { monitoredLoads } from '../logic/load'
 import { setFlow, setSyslog } from '../logic/monitor'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
@@ -18,7 +19,7 @@ import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import {
-  accountOf, discovered, joined, labLive, liveCompany, liveOver, nameOf, running, savedAs, settle,
+  accountOf, discovered, joined, labLive, live, liveCompany, liveOver, nameOf, running, savedAs, settle,
   startedFleet, upgrading, withoutRules,
 } from '../logic/testStates'
 import { UPGRADE_TICKS, failImagePull, offerUpgrade, upgradeAll } from '../logic/upgrade'
@@ -972,9 +973,10 @@ test('with the Lab beside it, Production lists 6, and the Lab its 4 as also moni
   productionBesideTheLab()
   renderOverview()
 
-  expect(screen.getByRole('button', { name: 'See them' }).closest('p')?.textContent)
+  // The firewalls' problem has a See them of its own above the section, so the section is asked.
+  expect(within(sharedSection()).getByRole('button', { name: 'See them' }).closest('p')?.textContent)
     .toContain('6 devices are also monitored by another agent')
-  await user.click(screen.getByRole('button', { name: 'See them' }))
+  await user.click(within(sharedSection()).getByRole('button', { name: 'See them' }))
   expect(sharedRows()).toEqual([
     ['NY-NYC-HQ01-SW1', '10.10.24.9', 'Acme Retail – Lab'],
     ['NY-NYC-HQ01-SW2', '10.10.24.10', 'Acme Retail – Lab'],
@@ -1006,7 +1008,9 @@ test('no section when the setup shares nothing', () => {
   expect(screen.getByRole('heading', { level: 2, name: 'Machines' })).toBeInTheDocument()
   expect(sharedHeading()).not.toBeInTheDocument()
   expect(screen.queryByText(/also monitored by another agent/)).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'See them' })).not.toBeInTheDocument()
+  // The firewalls' problem above the sections has a See them of its own, and no section has one.
+  const seeThem = screen.queryAllByRole('button', { name: 'See them' })
+  expect(seeThem.filter((button) => button.closest('section') !== null)).toEqual([])
 })
 
 test('the section comes and goes as a setup starts and stops sharing', () => {
@@ -1038,4 +1042,38 @@ test("the section's heading carries its note, and with the notes off the section
   expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toEqual([])
   expect(sharedHeading()).toBeInTheDocument()
   expect(within(sharedSection()).getByRole('button', { name: 'See them' })).toBeInTheDocument()
+})
+
+// The devices line is the first thing under the heading and the line that says what the agent
+// monitors, above the alerts and the machines, and it follows the devices the Demo takes offline,
+// which are a device issue with their hostnames behind "See them". It is built on the sample's
+// 10,412 devices, as live() has them.
+test('the devices line stands above the alerts and the machines, and the offline devices are a problem', async () => {
+  const user = userEvent.setup()
+  let s = live()
+  const down = monitoredLoads(s).filter(({ mode }) => mode === 'snmp').slice(0, 32)
+  s = { ...s, devices: { ...s.devices, offline: down.map(({ device }) => device.id) } }
+  updateState(() => s)
+  renderOverview()
+  const line = screen.getByText(
+    '10,412 devices · 10,380 online · 32 offline · online or offline comes from ping, ' +
+    'offline after 3 missed pings in a row',
+  )
+  const before = (a: Element, b: Element) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  expect(before(line, screen.getByText('32 devices are offline: they missed 3 pings in a row.'))).toBe(true)
+  expect(before(line, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+  expect(before(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), line)).toBe(true)
+
+  const row = screen.getByText('32 devices are offline: they missed 3 pings in a row.').parentElement!
+  await user.click(within(row.parentElement as HTMLElement).getByRole('button', { name: 'See them' }))
+
+  expect(within(row).getAllByRole('listitem').map((item) => item.textContent))
+    .toEqual(down.map(({ device }) => device.hostname))
+
+  act(() => updateState((now) => ({ ...now, devices: { ...now.devices, offline: [] } })))
+
+  expect(screen.getByText(/^10,412 devices · 10,412 online · 0 offline/)).toBeInTheDocument()
+  expect(screen.queryByText(/devices are offline/)).not.toBeInTheDocument()
 })
