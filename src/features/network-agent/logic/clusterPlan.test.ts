@@ -1,13 +1,25 @@
 import { beforeEach, expect, test } from 'vitest'
-import { removeCluster, setClusterTargets } from './clusterEdits'
-import { clusterPlans, clusterSplits, clusterWhatIf, keepsKind } from './clusterPlan'
+import {
+  removeCluster, setClusterFlow, setClusterFlowRate, setClusterTargets,
+} from './clusterEdits'
+import {
+  clusterGroups, clusterPlans, clusterShares, clusterSplits, clusterWhatIf, keepsKind,
+} from './clusterPlan'
 import { deviceCluster } from './clusters'
 import { moveToPingOnly } from './exclusions'
+import { failMachine } from './failover'
+import { joinMachine } from './joining'
 import { COLLECTOR_LIMIT, PING_LOAD, monitoredLoads } from './load'
+import { clusterMachines } from './places'
 import { collectorPlan } from './plan'
 import { PING_RESPONDERS } from './pingResponders'
-import { FLOW_PER_MACHINE, pingOnlyCount } from './sizing'
-import { changeCluster, withClusters, withDataCenter } from './testStates'
+import { clusterRoleFill, roleOf, settleRoles } from './roles'
+import { FLOW_PER_MACHINE, pingOnlyCount, provisionRows, totalNeeded } from './sizing'
+import type { Change } from './testStates'
+import {
+  changeCluster, lastMachine, nameOf, withClusters, withClustersLive, withDataCenter,
+  withFailoverMachine, withStatus,
+} from './testStates'
 
 // The plan of each cluster, on the sample with discovery done: West (10.64.0.0/22, 868 devices) and
 // North (10.64.4.0/22, 852), or Data center (10.10.0.0/20 and 10.10.16.0/21, 2,280) keeping 4,000
@@ -130,4 +142,91 @@ test('each cluster is planned once for a state, and the list is a new one each t
   expect(clusterPlans(s)).not.toBe(clusterPlans(s))
   expect(clusterPlans(s)[0]).toBe(clusterPlans(s)[0])
   expect(clusterSplits(s)).toBe(clusterSplits(s))
+})
+
+// Sharing and splitting: clusters a machine is named for together share it for SNMP polling, as one
+// group with one row of the plan, and a cluster too big for one machine is split over its
+// machines, each taking a block of the cluster's plan. West's 868 devices and North's 852 fit one
+// machine each.
+
+test('two clusters named together share one machine and one row', () => {
+  const s = settleRoles(joinMachine(withClustersLive(), { clusters: ['west', 'north'] }))
+  expect(clusterGroups(s).map((g) => [g.label, g.machines.length])).toEqual([['West + North', 1]])
+  expect(provisionRows(s).find((r) => r.label === 'SNMP polling · West + North')?.machines).toBe('1, shared')
+})
+
+test('a shared group still counts a machine for each of its clusters', () => {
+  // The plan counts one machine for each cluster, shared or not, so the header's 23 is one more
+  // than the rows add up to. The row's Load is both clusters' devices, and the machine takes both.
+  const live = withClustersLive()
+  const s = joinMachine(live, { clusters: ['west', 'north'] })
+  const shared = lastMachine(s).name
+  expect(clusterGroups(s)).toEqual([{
+    clusterIds: ['west', 'north'], label: 'West + North', devices: 1720, load: 1720,
+    machines: [shared], needs: 2,
+  }])
+  expect([totalNeeded(live), totalNeeded(s)]).toEqual([23, 23])
+  const snmp = provisionRows(s).filter(({ role }) => role === 'snmp')
+  expect(snmp.map((r) => [r.label, r.load, r.machines, r.clusters])).toEqual([
+    ['SNMP polling · West + North', '1,720 devices', '1, shared', ['west', 'north']],
+    ['SNMP polling · Devices in no cluster', '8,150 devices', '10', []],
+  ])
+  expect(clusterShares(s)).toEqual({ [shared]: 1720 })
+})
+
+test('each cluster is a group of its own until a machine names it with another', () => {
+  const live = withClustersLive()
+  expect(clusterGroups(live).map((g) => [g.label, g.clusterIds, g.machines, g.needs])).toEqual([
+    ['West', ['west'], [], 1], ['North', ['north'], [], 1],
+  ])
+  const west = joinMachine(live, { clusters: ['west'] })
+  expect(clusterGroups(west).map((g) => g.machines)).toEqual([[lastMachine(west).name], []])
+  expect(clusterShares(west)).toEqual({ [lastMachine(west).name]: 868 })
+  // Named in the other order, the group goes by the clusters' order all the same.
+  const both = joinMachine(live, { clusters: ['north', 'west'] })
+  expect(clusterGroups(both).map((g) => g.label)).toEqual(['West + North'])
+})
+
+test('a shared machine that goes down keeps its group, as its place still polls both', () => {
+  // -02 is named for West and North. Down, it keeps its place, which still works for both, so the
+  // plan does not split the group in two while it is away.
+  const shared = joinMachine(withClustersLive(), { clusters: ['west', 'north'] })
+  const s = withStatus(shared, 2, 'offline')
+  const groups = clusterGroups(s).map((g) => [g.label, g.machines])
+  expect(groups).toEqual([['West + North', [nameOf(2)]]])
+  expect(provisionRows(s).map(({ label }) => label)).toContain('SNMP polling · West + North')
+})
+
+test('the failover machine standing in for a shared machine polls both, in their group', () => {
+  // -02 waits as the failover machine and -03 is named for West and North. Once -03 stops
+  // responding, -02 stands in at its place, which still works for both: the group stays, with -02
+  // as its machine, and -02 takes the share.
+  const ready = withFailoverMachine(joinMachine(withClustersLive()))
+  const failed = failMachine(joinMachine(ready, { clusters: ['west', 'north'] }), nameOf(3))
+  expect(roleOf(failed, nameOf(2))?.role).toBe('snmp')
+  const groups = clusterGroups(failed).map((g) => [g.label, g.machines])
+  expect(groups).toEqual([['West + North', [nameOf(2)]]])
+  expect(clusterShares(failed)).toEqual({ [nameOf(2)]: 1720 })
+})
+
+test('a split cluster\'s devices are shared among its machines, none over capacity', () => {
+  let s = withClustersLive((t) => setClusterTargets(removeCluster(t, 'north'), 'west', '10.64.0.0/20'))
+  for (let i = 0; i < clusterPlans(s)[0].machines; i++) s = joinMachine(s, { clusters: ['west'] })
+  s = settleRoles(s)
+  const shares = clusterMachines(s, 'west').map((m) => clusterShares(s)[m])
+  expect(shares.every((n) => n > 0)).toBe(true)
+  expect(shares.reduce((a, b) => a + b, 0)).toBe(clusterPlans(s)[0].devices)
+  // Each device here loads 1, so a machine's devices are its load, which the plan keeps to the
+  // limit: the /20's four /22s, one to a machine.
+  expect(shares.every((n) => n <= COLLECTOR_LIMIT)).toBe(true)
+  expect(shares).toEqual([868, 852, 846, 840])
+})
+
+test('clusters named together share SNMP polling only; their flow waits for a machine of its own', () => {
+  const keepFlow: Change = (t) => setClusterFlowRate(setClusterFlow(t, 'west', true), 'west', '500')
+  const shared = joinMachine(withClustersLive(keepFlow), { clusters: ['west', 'north'] })
+  expect(roleOf(shared, lastMachine(shared).name)?.role).toBe('snmp')
+  expect(clusterRoleFill(shared, 'west').flow).toMatchObject({ need: 1, connected: 0 })
+  const own = joinMachine(shared, { clusters: ['west'] })
+  expect(own.fleet.roles.flow).toEqual([lastMachine(own).name])
 })

@@ -796,3 +796,48 @@ test("a cluster's Yes whose volume can't be read has no share, and still has its
   })
   expect(clusterAddresses(s, 'west').flow.map(({ ip }) => ip)).toEqual(['10.30.1.31'])
 })
+
+// A cluster's devices wait for its machines: each of its SNMP polling machines that is in takes the
+// block of its slot of the cluster's plan, as the setup's take theirs, and a machine clusters share
+// takes a block of each. Data center's 2,280 devices are three blocks: 10.10.0.0/21 (710),
+// 10.10.8.0/21 (710) and 10.10.16.0/21 (860).
+
+test("a cluster's devices wait for its machine", () => {
+  const s = withClustersLive()
+  expect(fitsNow(s)).toBeLessThanOrEqual(9870 - 868 - 852)
+  const joined = settleRoles(joinMachine(s, { clusters: ['west'] }))
+  expect(fitsNow(joined) - fitsNow(s)).toBe(868)
+})
+
+test("with one of Data center's machines in, only its block fits", () => {
+  const dc = { clusters: ['data-center'] }
+  const s = withDataCenter()
+  const one = joinMachine(s, dc)
+  expect(fitsNow(one) - fitsNow(s)).toBe(710)
+  expect(machineShare(one, lastMachine(one).name)).toMatchObject({
+    role: 'snmp', devices: 710, ranges: ['10.10.0.0/21'], text: '710 devices',
+  })
+  // With its three in, all 2,280 fit; with the second, -03, down, its block waits for it.
+  const all = joinMachine(joinMachine(one, dc), dc)
+  expect(fitsNow(all) - fitsNow(s)).toBe(2280)
+  expect(fitsNow(all) - fitsNow(withStatus(all, 3, 'offline'))).toBe(710)
+})
+
+test("a cluster's SNMP machine takes its block, and a shared one a block of each cluster", () => {
+  const live = withClustersLive()
+  const west = joinMachine(live, { clusters: ['west'] })
+  expect(machineShare(west, lastMachine(west).name)).toEqual({
+    role: 'snmp', slot: 1, devices: 868, ranges: ['10.64.0.0/22'], text: '868 devices',
+  })
+  const both = joinMachine(live, { clusters: ['west', 'north'] })
+  expect(machineShare(both, lastMachine(both).name)).toMatchObject({
+    devices: 1720, ranges: ['10.64.0.0/22', '10.64.4.0/22'], text: '1,720 devices',
+  })
+  expect(fitsNow(both) - fitsNow(live)).toBe(1720)
+})
+
+test("the whole count adds the clusters' devices once every machine is in", () => {
+  let s = dcJoined()
+  for (let i = 0; i < 20; i++) s = joinMachine(s)
+  expect(startRolesLabel(s)).toBe('Start monitoring (9,870 devices)')
+})

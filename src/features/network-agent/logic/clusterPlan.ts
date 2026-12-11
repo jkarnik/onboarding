@@ -6,6 +6,7 @@ import {
   COLLECTOR_LIMIT, FLOW_PER_MACHINE, PING_LOAD, SYSLOG_PER_MACHINE, loadsInCluster, totalLoad,
 } from './load'
 import { oncePerState } from './memo'
+import { placeClusters, placesOf } from './places'
 import { buildUnits, packUnits, splitsOf } from './plan'
 import type { PlacedLoad, PlanSplit } from './plan'
 import type { DataKind } from './sizing'
@@ -13,9 +14,11 @@ import type { DataKind } from './sizing'
 // Step 6, "Go live", for clusters: what each cluster in force needs on machines of its own. A cluster's
 // SNMP polling is planned as the setup's is (plan.ts packs its ranges into collectors that take
 // COLLECTOR_LIMIT each), over the devices that sit in it, and the flow and syslog it keeps get
-// machines by the same figures per machine as the setup's. Every function here is pure. This file
-// imports nothing from sizing.ts but its type, because sizing.ts imports this one for the totals and
-// the rows of the table.
+// machines by the same figures per machine as the setup's. Clusters named together on a machine
+// share it for SNMP polling, as one group (clusterGroups), and each of a cluster's SNMP polling
+// machines takes a block of its plan (clusterShares), read from the places of the role (places.ts).
+// Every function here is pure. This file imports nothing from sizing.ts but its type, because
+// sizing.ts imports this one for the totals and the rows of the table.
 
 // What one cluster needs: the devices in it that are monitored and what they load together, how many
 // SNMP polling machines that takes, and how many machines take the flow and the syslog it keeps.
@@ -71,10 +74,19 @@ const machinesFor = (loads: readonly ClusterLoad[]): number =>
 const machinesAtHalf = (loads: readonly ClusterLoad[]): number =>
   machinesFor(loads.map((entry) => (entry.mode === 'snmp' ? { ...entry, load: entry.load / 2 } : entry)))
 
+// What one of a cluster's SNMP polling machines takes of it, or several clusters' together: the
+// devices and the ranges they sit in, in the order of the clusters and then of the addresses.
+export interface ClusterShare {
+  readonly devices: number
+  readonly ranges: readonly string[]
+}
+
 interface Detail {
   readonly plan: ClusterPlan
   readonly splits: ReadonlyArray<Readonly<PlanSplit>>
   readonly atHalf: number
+  // The plan's collectors, one for each of its SNMP polling machines, in the plan's order.
+  readonly blocks: ReadonlyArray<ClusterShare>
 }
 
 // Each cluster in force, planned, in the order of clustersInForce. Worked out once for each state and
@@ -83,15 +95,20 @@ const detailsOf = oncePerState((s): ReadonlyArray<Readonly<Detail>> =>
   clustersInForce(s).map((cluster) => {
     const loads = loadsOf(s, cluster)
     const units = buildUnits(loads, COLLECTOR_LIMIT)
+    const packed = packUnits(units, COLLECTOR_LIMIT)
     const plan: ClusterPlan = {
       cluster,
       devices: loads.length,
       load: totalLoad(loads),
-      machines: packUnits(units, COLLECTOR_LIMIT).length,
+      machines: packed.length,
       flowMachines: kindMachines(s, cluster, 'flow'),
       syslogMachines: kindMachines(s, cluster, 'syslog'),
     }
-    return { plan, splits: splitsOf(units), atHalf: machinesAtHalf(loads) }
+    const blocks = packed.map((ranges): ClusterShare => ({
+      devices: ranges.reduce((sum, { devices }) => sum + devices, 0),
+      ranges: ranges.map(({ cidr }) => cidr),
+    }))
+    return { plan, splits: splitsOf(units), atHalf: machinesAtHalf(loads), blocks }
   }))
 
 // The plan of each cluster in force, in its order. A cluster with no device has no SNMP polling machine
@@ -110,4 +127,107 @@ export const clusterSplits = oncePerState(
 // polled half as often.
 export function clusterWhatIf(s: NetworkAgentState): number {
   return detailsOf(s).reduce((sum, { atHalf }) => sum + atHalf, 0)
+}
+
+// What each place of SNMP polling that works for a cluster in force takes, by its index in the
+// role's list: for each cluster it works for, the block of the cluster's plan at its slot, the k-th
+// of the cluster's places (placesOf, places.ts) taking block k, as the setup's slot k takes
+// collector k (containers.ts). A cluster too big for one machine gives each of its machines a
+// block, a machine clusters share takes a block of each, and a place past the plan's blocks takes
+// none of them. A block that no place has yet waits for its machine. Worked out once for each state
+// and shared.
+const sharesByPlace = oncePerState((s): ReadonlyMap<number, ClusterShare> => {
+  const shares = new Map<number, { devices: number; ranges: string[] }>()
+  for (const { plan, blocks } of detailsOf(s)) {
+    placesOf(s, 'snmp', plan.cluster.id).forEach((place, slot) => {
+      const share = shares.get(place) ?? { devices: 0, ranges: [] }
+      if (slot < blocks.length) {
+        share.devices += blocks[slot].devices
+        share.ranges.push(...blocks[slot].ranges)
+      }
+      shares.set(place, share)
+    })
+  }
+  return shares
+})
+
+// The share of the place of SNMP polling at this index of the role's list (sharesByPlace), or null
+// for a place that works for no cluster in force, which takes a block of the setup's plan instead.
+export function clusterShareAt(s: NetworkAgentState, place: number): ClusterShare | null {
+  return sharesByPlace(s).get(place) ?? null
+}
+
+// How many devices each machine at a place of a cluster's SNMP polling polls, by its name: the
+// devices of its share (clusterShareAt), 868 for West's one machine and 1,720 for a machine West
+// and North share. A failover machine standing in at such a place is one. A machine at no such
+// place, the setup's own or a cluster's flow or syslog machine, has no entry. The record is new on
+// each call.
+export function clusterShares(s: NetworkAgentState): Record<string, number> {
+  const shares: Record<string, number> = {}
+  const byPlace = sharesByPlace(s)
+  s.fleet.roles.snmp.forEach((name, place) => {
+    const share = byPlace.get(place)
+    if (share !== undefined) shares[name] = share.devices
+  })
+  return shares
+}
+
+// A group of the clusters in force for SNMP polling: clusters that share machines (spec §4), or one
+// cluster alone. `clusterIds` and `label`, their names joined by " + " ("West + North"), are in the
+// order of the clusters in force; `devices` and `load` are their plans' added up; `machines` are
+// the machines that hold the clusters' slots of SNMP polling, the first of each one's places as
+// many as its plan needs, in list order and each once; and `needs` is what their plans count, a
+// machine for each cluster's whether they share it or not (spec §4, "the plan counts one machine
+// for each cluster"): 2 for West + North.
+export interface ClusterGroup {
+  clusterIds: string[]
+  label: string
+  devices: number
+  load: number
+  machines: string[]
+  needs: number
+}
+
+// The plans of the clusters in force put in groups: a list that names several of them links them,
+// and clusters linked to one another through any number of lists are one group. A cluster that no
+// list links to another is a group of its own. The groups, and the plans in each, are in the order
+// of the plans, which is the order of the clusters in force; an id that is no cluster in force
+// links nothing.
+function grouped(
+  plans: readonly ClusterPlan[], lists: ReadonlyArray<readonly string[]>,
+): ClusterPlan[][] {
+  let groups = plans.map((plan) => [plan])
+  for (const list of lists) {
+    const linked = groups.filter((group) => group.some(({ cluster }) => list.includes(cluster.id)))
+    if (linked.length < 2) continue
+    const merged = plans.filter((plan) => linked.some((group) => group.includes(plan)))
+    groups = [...groups.filter((group) => !linked.includes(group)), merged]
+  }
+  return groups.sort((a, b) => plans.indexOf(a[0]) - plans.indexOf(b[0]))
+}
+
+// The clusters in force by group, in their order. Clusters a connected machine is named for
+// together are one group (its `-e NR_CLUSTERS=west,north`), and so are the clusters a place of SNMP
+// polling works for together (placeClusters, places.ts), so a shared machine that is down, or that
+// the failover machine stands in for, keeps its group. Sharing is for SNMP polling only: a machine
+// named for several clusters only polls them (settleRoles). The list is new on each call.
+export function clusterGroups(s: NetworkAgentState): ClusterGroup[] {
+  const named = s.machines
+    .filter(({ status }) => status === 'connected')
+    .map(({ clusters }) => clusters)
+  const { snmp } = s.fleet.roles
+  const placed = snmp.map((_, place) => placeClusters(s, 'snmp', place))
+  return grouped(clusterPlans(s), [...named, ...placed]).map((plans) => {
+    const held = new Set(plans.flatMap(
+      ({ cluster, machines }) => placesOf(s, 'snmp', cluster.id).slice(0, machines),
+    ))
+    return {
+      clusterIds: plans.map(({ cluster }) => cluster.id),
+      label: plans.map(({ cluster }) => cluster.name).join(' + '),
+      devices: plans.reduce((sum, { devices }) => sum + devices, 0),
+      load: totalLoad(plans),
+      machines: [...held].sort((a, b) => a - b).map((place) => snmp[place]),
+      needs: plans.reduce((sum, { machines }) => sum + machines, 0),
+    }
+  })
 }

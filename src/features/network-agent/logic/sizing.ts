@@ -1,5 +1,5 @@
 import type { MachineRole, NetworkAgentState } from '../types'
-import { clusterPlans, clusterSplits, clusterWhatIf, keepsKind } from './clusterPlan'
+import { clusterGroups, clusterPlans, clusterSplits, clusterWhatIf, keepsKind } from './clusterPlan'
 import { clustersInForce, deviceCluster, keptVolume } from './clusters'
 import { expectedVolumes, listenersInForce } from './discovery'
 import { monitoredPingResponders } from './exclusions'
@@ -133,7 +133,9 @@ export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
 }
 
 // How many machines the plan needs together, failover included: 12 + 8 + 2 + 1 for the sample. Each
-// cluster's own machines are added to the setup's.
+// cluster's own machines are added to the setup's, a machine for each cluster's SNMP polling
+// whether it shares the machine with other clusters or not (spec §4, "the plan counts one machine
+// for each cluster"), so West and North named together on one machine still count 2.
 export function totalNeeded(s: NetworkAgentState): number {
   const { snmp, ping, flow, syslog, failover } = roleNeeds(s)
   return snmp + ping + flow + syslog + failover + clusterMachines(s)
@@ -151,7 +153,8 @@ export const ROLE_LABELS: Readonly<Record<MachineRole, string>> = {
 
 // One row of the "What to provision" table, all text but the role: the role's name, the load it
 // has, what one machine takes of it, and how many machines it needs. `clusters` holds the ids of the
-// clusters the row is for, which is one for a row of a cluster's own and none for the setup's own rows.
+// clusters the row is for, which is one for a row of a cluster's own, each of them for the SNMP
+// polling row of clusters that share machines, and none for the setup's own rows.
 export interface ProvisionRow {
   role: MachineRole
   label: string
@@ -195,9 +198,12 @@ function dataRow(
   }
 }
 
-// The SNMP polling rows: one for the setup's own, or, once clusters are in force, one for each cluster
-// ("SNMP polling · West") and then one for the devices in no cluster, which is the setup's own. A
-// cluster's row is its devices, whatever way they are monitored (clusterPlans), sized by the same
+// The SNMP polling rows: one for the setup's own, or, once clusters are in force, one for each
+// group of them (clusterGroups) and then one for the devices in no cluster, which is the setup's
+// own. A cluster alone is its own row ("SNMP polling · West", the machines its plan needs), and
+// clusters that share machines are one row ("SNMP polling · West + North", "1, shared": how many
+// machines they share), while the total counts a machine for each of them (totalNeeded). A group's
+// row is its clusters' devices, whatever way they are monitored (clusterPlans), sized by the same
 // figure per machine.
 function snmpRows(s: NetworkAgentState, loads: ReturnType<typeof roleLoads>, snmp: number): ProvisionRow[] {
   const takes = `~${formatCount(snmpPerMachine(s))}`
@@ -209,15 +215,16 @@ function snmpRows(s: NetworkAgentState, loads: ReturnType<typeof roleLoads>, snm
     machines: formatCount(snmp),
     clusters: [],
   }
-  const plans = clusterPlans(s)
-  if (plans.length === 0) return [rest]
-  const own = plans.map(({ cluster, devices, machines }): ProvisionRow => ({
+  const groups = clusterGroups(s)
+  if (groups.length === 0) return [rest]
+  const own = groups.map(({ clusterIds, label, devices, machines, needs }): ProvisionRow => ({
     role: 'snmp',
-    label: `${ROLE_LABELS.snmp} · ${cluster.name}`,
+    label: `${ROLE_LABELS.snmp} · ${label}`,
     load: countOf(devices, 'device'),
     takes,
-    machines: formatCount(machines),
-    clusters: [cluster.id],
+    machines:
+      clusterIds.length > 1 ? `${formatCount(machines.length)}, shared` : formatCount(needs),
+    clusters: clusterIds,
   }))
   return [...own, { ...rest, label: `${ROLE_LABELS.snmp} · Devices in no cluster` }]
 }
@@ -245,10 +252,11 @@ function dataRows(
 }
 
 // The table by role, in the order roles are given out: SNMP polling, then ping only when a device is
-// only pinged, then flow, then syslog when they are on, then failover. With clusters, SNMP polling,
-// flow and syslog have a row for each cluster that has work of that kind, ahead of the setup's own.
-// There is no table until discovery is done, because the devices are not all found before that and so
-// the machines the plan needs are not known.
+// only pinged, then flow, then syslog when they are on, then failover. With clusters, SNMP polling
+// has a row for each group of clusters, one row for clusters that share machines, and flow and
+// syslog a row for each cluster that keeps the kind, ahead of the setup's own. There is no table
+// until discovery is done, because the devices are not all found before that and so the machines
+// the plan needs are not known.
 export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
   if (s.discovery.status !== 'done') return []
   const loads = roleLoads(s)

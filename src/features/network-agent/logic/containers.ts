@@ -1,5 +1,5 @@
 import type { MachineRole, NetworkAgentState } from '../types'
-import { keepsKind } from './clusterPlan'
+import { clusterPlans, clusterShareAt, clusterShares, keepsKind } from './clusterPlan'
 import { clustersInForce, keptVolume } from './clusters'
 import { takeAnswersInForce } from './discovery'
 import { placeClusters, placesOf } from './places'
@@ -71,10 +71,10 @@ export function containerStatus(s: NetworkAgentState, name: string): ContainerSt
 // What a machine takes of the work, for the screen to say and the diagrams to draw. `role` and
 // `slot` are where it stands, as roleOf gives them, so the slot is its place in the role's list,
 // the setup's and the clusters' together (places.ts). An SNMP machine has `devices` and the
-// `ranges` they sit in, as the plan gives them. A Ping only machine has `devices` and no ranges, as
-// the devices that are only pinged are shared out whole. A flow or syslog machine has `perSecond`,
-// the records or messages a second it takes. `text` says it in words. The failover machine takes
-// none.
+// `ranges` they sit in, as the setup's plan or its clusters' plans give them (snmpShare). A Ping
+// only machine has `devices` and no ranges, as the devices that are only pinged are shared out
+// whole. A flow or syslog machine has `perSecond`, the records or messages a second it takes.
+// `text` says it in words. The failover machine takes none.
 export interface MachineShare {
   role: MachineRole
   slot: number
@@ -93,15 +93,25 @@ function blockAt(s: NetworkAgentState, slot: number): Readonly<PlannedCollector>
   return slot < collectors.length ? collectors[slot] : null
 }
 
-// The share of the SNMP machine at a place of the role: a place of the setup's takes the block of
-// its slot (blockAt), its devices and its ranges. The plan is the setup's own, so a place of a
-// cluster's takes none of its blocks.
-function snmpShare(s: NetworkAgentState, place: number): MachineShare {
+// What a place of the setup's SNMP polling takes: the block of its slot (blockAt), its devices and
+// its ranges, and nothing at a place that is not the setup's or a slot the plan has no block for.
+function setupShareAt(
+  s: NetworkAgentState, place: number,
+): { devices: number; ranges: readonly string[] } {
   const slot = placesOf(s, 'snmp', null).indexOf(place)
   const block = slot === -1 ? null : blockAt(s, slot)
-  const devices = block === null ? 0 : block.devices
-  const ranges = block === null ? [] : block.ranges.map(({ cidr }) => cidr)
-  return { role: 'snmp', slot: place, devices, ranges, text: countOf(devices, 'device') }
+  if (block === null) return { devices: 0, ranges: [] }
+  return { devices: block.devices, ranges: block.ranges.map(({ cidr }) => cidr) }
+}
+
+// The share of the SNMP machine at a place of the role: a place of a cluster's takes the blocks of
+// its clusters' plans at its slots (clusterShareAt, clusterPlan.ts), "868 devices" for West's
+// machine and West's and North's together for a machine they share, which is its clusterShares
+// entry, and a place of the setup's takes the block of its slot of the setup's plan (setupShareAt).
+function snmpShare(s: NetworkAgentState, place: number): MachineShare {
+  const { devices, ranges } = clusterShareAt(s, place) ?? setupShareAt(s, place)
+  const text = countOf(devices, 'device')
+  return { role: 'snmp', slot: place, devices, ranges: [...ranges], text }
 }
 
 // The share of a Ping only machine: the devices that are only pinged (roleLoads), shared out over
@@ -172,18 +182,25 @@ export function machineShare(s: NetworkAgentState, name: string): MachineShare |
 
 // How many devices the machines that are in can take now: the blocks of the plan held by the SNMP
 // machines that are connected, each the block of its slot of the setup's (blockAt), 710 with only
-// the first, and the devices the connected Ping only machines share. A block with no machine yet
-// waits for one, and so do the devices that are only pinged until a Ping only machine joins.
+// the first; the shares of the clusters' SNMP machines that are connected (clusterShares), each the
+// blocks of its clusters' plans at its slots, 868 with West's one machine; and the devices the
+// connected Ping only machines share. A block with no machine yet waits for one, a cluster's for
+// one of the cluster's own, and the devices that are only pinged wait until a Ping only machine
+// joins.
 export function fitsNow(s: NetworkAgentState): number {
   const { snmp } = s.fleet.roles
   const polled = placesOf(s, 'snmp', null).reduce((total, place, slot) => {
     const block = isConnected(s, snmp[place]) ? blockAt(s, slot) : null
     return block === null ? total : total + block.devices
   }, 0)
+  const shares = clusterShares(s)
+  const inClusters = Object.keys(shares).reduce(
+    (total, name) => (isConnected(s, name) ? total + shares[name] : total), polled,
+  )
   return s.fleet.roles.ping.reduce((total, name, slot) => {
     const share = isConnected(s, name) ? pingShare(s, slot) : null
     return share === null ? total : total + (share.devices ?? 0)
-  }, polled)
+  }, inClusters)
 }
 
 // Whether every machine that does work is in: each slot the plan needs of SNMP polling, ping only,
@@ -203,12 +220,15 @@ function everyMachineIn(s: NetworkAgentState): boolean {
 
 // The label of the main button of step 6. While a machine that does work is still to join it says
 // that monitoring starts with what fits now, the devices of the machines that are in (710 with only
-// the first). Once every one is in it counts all the devices the plan monitors (9,870): the ones
-// polled with SNMP (the plan's) and the ones that are only pinged. The screen asks canStartRoles
-// first: until discovery is done the plan isn't known, so there is nothing true for this to say.
+// the first). Once every one is in, the clusters' too, it counts all the devices the plan monitors
+// (9,870): the ones the setup's plan polls with SNMP, the ones that are only pinged and the ones in
+// the clusters' plans (clusterPlans). The screen asks canStartRoles first: until discovery is done
+// the plan isn't known, so there is nothing true for this to say.
 export function startRolesLabel(s: NetworkAgentState): string {
   if (everyMachineIn(s)) {
-    return `Start monitoring (${countOf(collectorPlan(s).devices + roleLoads(s).ping, 'device')})`
+    const inClusters = clusterPlans(s).reduce((sum, { devices }) => sum + devices, 0)
+    const all = collectorPlan(s).devices + roleLoads(s).ping + inClusters
+    return `Start monitoring (${countOf(all, 'device')})`
   }
   return `Start monitoring what fits now (${countOf(fitsNow(s), 'device')})`
 }
