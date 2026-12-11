@@ -11,7 +11,7 @@ import {
   COLLECTOR_LIMIT, FILL, FLOW_PER_MACHINE, PER_CORE, PING_LOAD, SYSLOG_PER_MACHINE, capacityAtSettings,
   filledDevices, loadsOutsideClusters,
 } from './load'
-import { collectorPlan } from './plan'
+import { collectorPlan, pingedMeanwhile } from './plan'
 import { listOf } from './planText'
 import { countOf, formatCount } from './targets'
 
@@ -45,7 +45,9 @@ export const PING_PER_MACHINE = Math.floor(COLLECTOR_LIMIT / PING_LOAD)
 // the customer excluded is not counted. One in a cluster is not either: it counts on the cluster's own
 // machines, at PING_LOAD (clusterPlans), unless a cluster added or widened after go live has taken it
 // and its machine for the device's block is not in yet: the device stays on the Ping only machines
-// that pinged it, and counts here, until the machine connects (carriedPingOnlyCount).
+// that pinged it, and counts here, until the machine connects (carriedPingOnlyCount). A device the
+// customer moved to ping only after go live counts here from the move, though until a Ping only
+// machine connects the SNMP machines that polled it keep pinging it (pingedMeanwhile).
 export function pingOnlyCount(s: NetworkAgentState): number {
   const devices = loadsOutsideClusters(s).filter(({ mode }) => mode === 'ping').length
   const responders = monitoredPingResponders(s).filter((r) => deviceCluster(r, s) === null).length
@@ -85,7 +87,9 @@ export function volumeLeft(s: NetworkAgentState, kind: DataKind): number {
 
 // What each kind of work has to carry. SNMP polling carries the devices monitored that are polled
 // with SNMP: the ones found that no rule and no exclusion of the customer's removes, less the ones
-// that are only pinged. Ping only carries those (pingOnlyCount). The setup's own flow and syslog
+// that are only pinged. Ping only carries those (pingOnlyCount), and the devices moved to ping only
+// that the SNMP machines still ping until a Ping only machine connects are counted there and not as
+// SNMP devices, though the plan holds them (pingedMeanwhile). The setup's own flow and syslog
 // machines carry what no cluster keeps (volumeLeft): the volume expected each second as it was entered
 // in step 2 (expectedVolumes), and not what the Flow page drops (dropping flow cuts ingest, not
 // machines), less what the clusters in force keep, plus what their devices still send to the setup's
@@ -102,7 +106,7 @@ export function roleLoads(
   const flow = expected.flow === null ? null : volumeLeft(s, 'flow') + carriedVolume(s, 'flow')
   const raised = s.fleet.flowRaised && isOn(s, 'flow')
   return {
-    snmp: collectorPlan(s).devices,
+    snmp: collectorPlan(s).devices - pingedMeanwhile(s).length,
     ping: pingOnlyCount(s),
     flow: raised ? Math.max(flow ?? 0, RAISED_FLOW) : flow,
     syslog: expected.syslog === null ? null : volumeLeft(s, 'syslog') + carriedVolume(s, 'syslog'),

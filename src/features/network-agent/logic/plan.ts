@@ -1,5 +1,7 @@
-import type { NetworkAgentState } from '../types'
-import { carriedSnmpLoads } from './clusterPlan'
+import type { DiscoverySnapshot, NetworkAgentState } from '../types'
+import { carriedOver, carriedSnmpLoads } from './clusterPlan'
+import { deviceCluster } from './clusters'
+import { snapshotDevices } from './discovery'
 import { addressNumber } from './inventory'
 import {
   COLLECTOR_CAPACITY, COLLECTOR_LIMIT, capacityAtLoads, capacityAtSettings, monitoredLoads,
@@ -19,9 +21,10 @@ import type { PlanSplit, PlanUnit } from './packing'
 // setupSnmpLoads, so changing a polling interval or the metrics of a profile in step 4
 // changes them too, and a device that is only pinged or sits in a cluster is in none of them (a
 // cluster's devices are packed by clusterPlan.ts, with the same buildUnits and packUnits), unless a
-// cluster added or widened after go live carries it over until its machine connects. Every
-// function here is pure. The units of a state are worked out in one pass and kept for as long as
-// the state lives.
+// cluster added or widened after go live carries it over until its machine connects, or the device
+// was moved to ping only after go live and no Ping only machine is connected yet (pingedMeanwhile).
+// Every function here is pure. The units of a state are worked out in one pass and kept for as long
+// as the state lives.
 
 // The range a device with this address is kept in, as a CIDR: 10.64.21.14 is in the block of
 // stores "10.64.20.0/22", 10.10.25.3 in the HQ's "10.10.24.0/22", 10.10.3.9 in the data center's
@@ -33,17 +36,57 @@ export function unitCidrOf(ip: string): string {
   return homeOf(addressNumber(ip)).cidr
 }
 
-// What the setup's own SNMP machines carry: the devices polled with SNMP that sit in no cluster, and
-// the ones a cluster added or widened after go live has taken that are still carried over until its
-// machine for their block connects (carriedOver, clusterPlan.ts): the machines that polled them keep
-// polling them. In the order the devices were found, as the loads of the state are. The devices that
-// are only pinged are for the Ping only machines, and the ones in a cluster whose machine is in are
-// for its machines, so neither is here. Worked out once for each state and shared, so read-only.
+// The ids of the devices that the discovery over a snapshot finds by SNMP, read once for each snapshot.
+const foundByBaseline = new WeakMap<DiscoverySnapshot, ReadonlySet<string>>()
+
+function foundBy(snapshot: DiscoverySnapshot): ReadonlySet<string> {
+  let found = foundByBaseline.get(snapshot)
+  if (found === undefined) {
+    found = new Set(snapshotDevices(snapshot).map(({ id }) => id))
+    foundByBaseline.set(snapshot, found)
+  }
+  return found
+}
+
+// The devices moved to ping only after go live that the setup's SNMP machines still ping, at PING_LOAD,
+// until a Ping only machine connects (spec §4, "Editing later"): the devices the customer moved to ping
+// only that the discovery go live started with found by SNMP, so those machines polled them, while no
+// machine holds the Ping only role. The alert of that role, "has no machines yet", is about the same
+// machines. Once one holds it, the devices are on it and not here. They sit in no cluster, or in one
+// that carries them over until its machine is in (carriedOver): they stay on the setup's machines as
+// before the cluster took them. A device in a cluster whose machine is in is on that machine, and one
+// that answers only ping was never polled, so neither is here. The state keeps no record of when a
+// device was moved, so one moved before go live is here as well while no Ping only machine has joined,
+// as the carry of a cluster errs for a device the customer included by hand. In the order the devices
+// were found, as the loads of the state are. Worked out once for each state and shared, so read-only.
+export const pingedMeanwhile = oncePerState((s): ReadonlyArray<Readonly<LoadedDevice>> => {
+  const { baseline } = s.golive
+  const moved = new Set(s.review.pingOnly)
+  if (baseline === null || moved.size === 0 || s.fleet.roles.ping.length > 0) return []
+  const waiting = monitoredLoads(s).filter(({ mode, device }) => mode === 'ping' && moved.has(device.id))
+  if (waiting.length === 0) return []
+  const polled = foundBy(baseline)
+  const carried = new Set(carriedOver(s))
+  return waiting.filter(
+    ({ device }) =>
+      polled.has(device.id) && (deviceCluster(device, s) === null || carried.has(device.id)),
+  )
+})
+
+// What the setup's own SNMP machines carry: the devices polled with SNMP that sit in no cluster, the
+// ones a cluster added or widened after go live has taken that are still carried over until its machine
+// for their block connects (carriedOver, clusterPlan.ts): the machines that polled them keep polling
+// them, and the devices moved to ping only after go live that they ping until a Ping only machine
+// connects (pingedMeanwhile). In the order the devices were found, as the loads of the state are. The
+// devices that are only pinged are for the Ping only machines, and the ones in a cluster whose machine
+// is in are for its machines, so neither is here. Worked out once for each state and shared, so
+// read-only.
 const setupSnmpLoads = oncePerState((s): ReadonlyArray<Readonly<LoadedDevice>> => {
   const outside = snmpLoadsOutsideClusters(s)
   const carried = carriedSnmpLoads(s)
-  if (carried.length === 0) return outside
-  const taken = new Set([...outside, ...carried])
+  const waiting = pingedMeanwhile(s)
+  if (carried.length === 0 && waiting.length === 0) return outside
+  const taken = new Set([...outside, ...carried, ...waiting])
   return monitoredLoads(s).filter((entry) => taken.has(entry))
 })
 
@@ -80,7 +123,8 @@ export interface PlannedCollector {
 // The plan for the SNMP devices of a state.
 export interface CollectorPlan {
   // How many devices the plan covers (the monitored ones among those found that are polled with
-  // SNMP, not the ones only pinged), and what they load together.
+  // SNMP, not the ones only pinged, except the ones its machines ping until a Ping only machine
+  // connects, which are counted here and load PING_LOAD each), and what they load together.
   readonly devices: number
   readonly load: number
   // How many devices one collector can take at the settings now.
@@ -109,24 +153,29 @@ function collectorOf(ranges: PlanUnit[], place: number): PlannedCollector {
 }
 
 // What the plan would be if every device were polled half as often. An SNMP device then loads half
-// as much, so a collector could take twice the devices and fewer of them would be needed. It takes
-// the loads of the SNMP devices only: a device that is only pinged is on no collector, and its load
-// does not follow its interval (PING_LOAD) in any case. The units are made again from the new loads
-// before they are packed, so a range that was too big for one collector and no longer is stays
+// as much, so a collector could take twice the devices and fewer of them would be needed. A device
+// that is only pinged does not follow its interval (PING_LOAD), so the ones the SNMP machines ping
+// meanwhile (pingedMeanwhile) stay as they are, and the capacity is of the SNMP devices only: it is
+// the average of their loads, as capacityAtSettings has it. The units are made again from the new
+// loads before they are packed, so a range that was too big for one collector and no longer is stays
 // whole, and nothing is split that no longer needs to be. With no devices, or none that loads
 // anything, capacityAtLoads has no load to divide by and gives the plain capacity, so the what-if
 // gives twice that, as it does in every other state.
 function whatIfOf(loads: ReadonlyArray<Readonly<LoadedDevice>>): CollectorPlan['whatIf'] {
-  const slowed = loads.map((entry) => ({ ...entry, load: entry.load / 2 }))
-  const anythingLoads = totalLoad(slowed) > 0
+  const slowed = loads.map(
+    (entry) => (entry.mode === 'snmp' ? { ...entry, load: entry.load / 2 } : entry),
+  )
+  const polled = slowed.filter(({ mode }) => mode === 'snmp')
+  const anythingLoads = totalLoad(polled) > 0
   return {
-    capacity: anythingLoads ? capacityAtLoads(slowed) : 2 * COLLECTOR_CAPACITY,
+    capacity: anythingLoads ? capacityAtLoads(polled) : 2 * COLLECTOR_CAPACITY,
     collectors: packUnits(buildUnits(slowed, COLLECTOR_LIMIT), COLLECTOR_LIMIT).length,
   }
 }
 
-// The plan for the SNMP devices of a state that sit in no cluster, and the ones carried over from a
-// cluster whose machine is not in yet: its units packed into collectors.
+// The plan for the SNMP devices of a state that sit in no cluster, the ones carried over from a
+// cluster whose machine is not in yet, and the devices moved to ping only that these machines ping
+// until a Ping only machine connects: its units packed into collectors.
 function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
   const loads = setupSnmpLoads(s)
   const units = planUnits(s)
@@ -143,6 +192,7 @@ function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
 // The plan of a state. It is worked out once for each state, so a screen that asks on every render
 // does not pack the devices again. The plan and everything in it is shared by everyone who asks
 // about the state, so it is read-only. With no device polled with SNMP there are no collectors, and
-// no splits. It covers the devices in no cluster, and those carried over from a cluster (carriedOver)
-// until its machine connects: each cluster has its plan for all its devices (clusterPlans).
+// no splits. It covers the devices in no cluster, those carried over from a cluster (carriedOver)
+// until its machine connects, and those moved to ping only that its machines ping until a Ping only
+// machine connects (pingedMeanwhile): each cluster has its plan for all its devices (clusterPlans).
 export const collectorPlan = oncePerState(buildCollectorPlan)

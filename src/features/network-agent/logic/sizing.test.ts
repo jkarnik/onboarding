@@ -5,10 +5,10 @@ import {
   addCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate, setClusterTargets,
 } from './clusterEdits'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { excludeDevices, moveToPingOnly } from './exclusions'
+import { excludeDevices, moveToPingOnly, snmpAgain } from './exclusions'
 import { flowDevices, setDeviceKept } from './flowSources'
 import { joinMachine } from './joining'
-import { monitoredLoads } from './load'
+import { PING_LOAD, monitoredLoads } from './load'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
 import { collectorPlan } from './plan'
 import { deviceCluster } from './clusters'
@@ -24,8 +24,9 @@ import type { ProvisionRow } from './sizing'
 import { formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import { carriedOver, clusterPlans } from './clusterPlan'
 import {
-  DATA_CENTER_ONLY, HQ_ONLY, changeCluster, discovered, idsOf, live, liveOver, pollEvery, raised, sampleReady,
-  savedAs, startedFleet, testCluster, withCluster, withClusters, withDataCenter, withDataCenterLive,
+  DATA_CENTER_ONLY, HQ_ONLY, changeCluster, discovered, idsOf, lastMachine, live, liveOver, pollEvery,
+  raised, sampleReady, savedAs, startedFleet, testCluster, withCluster, withClusters, withDataCenter,
+  withDataCenterLive, withPingOnly as withPdusPingOnly,
 } from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
@@ -737,4 +738,104 @@ test('a row with none of its own left still says its carried part', () => {
     .map(({ device }) => device.id)
   const s = westAddedLive(moveToPingOnly(startedFleet(), moving))
   expect(rowOf(s, 'Ping only').load).toBe("0 devices, and 5 of West's until its machine is in")
+})
+
+// Devices moved to ping only after go live (spec §4, "Editing later"): until a Ping only machine
+// connects, the SNMP machines that polled them keep pinging them, at PING_LOAD, and they move to the
+// Ping only machine once it holds the role. `startedFleet()` has no Ping only machine, as `live()`
+// has (it moved its 542 devices before go live), so the 58 PDUs are moved here, after it.
+
+// The fleet as started, and the same with its 58 PDUs moved to ping only after go live. The ids are
+// the ones withPingOnly picks first.
+const movedAfterGoLive = (): { started: NetworkAgentState; moved: NetworkAgentState; ids: string[] } => {
+  const started = startedFleet()
+  const ids = withPdusPingOnly(started, 58).review.pingOnly
+  expect(ids).toHaveLength(58)
+  const moved = moveToPingOnly(started, ids)
+  // No Ping only machine is connected, and monitoring has started: the interim these tests are about.
+  expect(moved.golive.started).toBe(true)
+  expect(moved.fleet.roles.ping).toEqual([])
+  return { started, moved, ids }
+}
+
+test('devices moved to ping only after go live stay on their SNMP machines, at a lighter load', () => {
+  const { started, moved } = movedAfterGoLive()
+  const [before, now] = [collectorPlan(started), collectorPlan(moved)]
+  // The devices are still in the plan's units, on the machines that polled them, and each loads
+  // PING_LOAD in place of an SNMP poll's 1: the machines' load falls by the difference.
+  expect(now.devices).toBe(before.devices)
+  expect(now.load).toBeCloseTo(before.load - 58 * (1 - PING_LOAD), 6)
+  expect(now.collectors.map(({ id }) => id)).toEqual(before.collectors.map(({ id }) => id))
+  // No machine takes more, and together they take less by that difference.
+  const falls = now.collectors.map(({ load }, i) => before.collectors[i].load - load)
+  expect(Math.min(...falls)).toBeGreaterThanOrEqual(0)
+  expect(falls.reduce((sum, fall) => sum + fall, 0)).toBeCloseTo(58 * (1 - PING_LOAD), 6)
+  // What a machine can take is the average of the devices polled with SNMP, and those are the same, as
+  // are the machines polling half as often would take: a ping does not follow the interval.
+  expect(now.capacity).toBe(before.capacity)
+  expect(now.whatIf).toEqual(before.whatIf)
+})
+
+test('while they wait, the Ping only role still counts them and asks for its machine', () => {
+  const { started, moved } = movedAfterGoLive()
+  expect(pingOnlyCount(moved)).toBe(58)
+  expect(roleNeeds(moved).ping).toBe(1)
+  expect(roleLoads(moved).ping).toBe(58)
+  expect(rowOf(moved, 'Ping only')).toMatchObject({ load: '58 devices', machines: '1' })
+  // The SNMP machines still carry the 58 in their plan, so they are not counted twice: the SNMP row
+  // is the 9,812 SNMP devices, and the plan still asks for the machines it did.
+  expect(collectorPlan(moved).devices).toBe(collectorPlan(started).devices)
+  expect(roleLoads(moved).snmp).toBe(collectorPlan(started).devices - 58)
+  expect(rowOf(moved, 'SNMP polling').load).toBe('9,812 devices')
+  expect(roleNeeds(moved).snmp).toBe(roleNeeds(started).snmp)
+})
+
+test('once a Ping only machine takes the ping role, the 58 are on it and leave the SNMP machines', () => {
+  const { started, moved } = movedAfterGoLive()
+  // Waiting: the SNMP machines carry all 9,870.
+  expect(collectorPlan(moved).devices).toBe(collectorPlan(started).devices)
+  const joined = joinMachine(moved)
+  expect(joined.fleet.roles.ping).toEqual([lastMachine(joined).name])
+  // On the Ping only machine: the plan holds the SNMP devices only, so their load is 58 lighter.
+  const [before, now] = [collectorPlan(started), collectorPlan(joined)]
+  expect(now.devices).toBe(before.devices - 58)
+  expect(now.load).toBeCloseTo(before.load - 58, 6)
+  expect(roleLoads(joined)).toMatchObject({ snmp: before.devices - 58, ping: 58 })
+  expect(roleNeeds(joined).ping).toBe(1)
+})
+
+test('SNMP again puts a device back as revision 2 polls it', () => {
+  const { started, moved, ids } = movedAfterGoLive()
+  const back = snmpAgain(moved, ids[0])
+  // Polled with SNMP again, it loads 1 on the machines that poll it and is no longer ping only.
+  expect(pingOnlyCount(back)).toBe(57)
+  expect(collectorPlan(back).devices).toBe(collectorPlan(started).devices)
+  expect(collectorPlan(back).load).toBeCloseTo(collectorPlan(moved).load + (1 - PING_LOAD), 6)
+  expect(roleLoads(back).snmp).toBe(roleLoads(moved).snmp + 1)
+  // All of them back is the fleet as it started, and it stays so once a Ping only machine is in.
+  const every = ids.reduce(snmpAgain, moved)
+  expect(collectorPlan(every).load).toBeCloseTo(collectorPlan(started).load, 6)
+  expect(roleNeeds(every).ping).toBe(0)
+  const joinedBack = joinMachine(back)
+  expect(collectorPlan(joinedBack).devices).toBe(collectorPlan(started).devices - 57)
+})
+
+test("a moved device on a cluster's machine, or not found before go live, isn't held on the setup's", () => {
+  const { started, ids } = movedAfterGoLive()
+  // Five devices in West's /22 are moved to ping only, and then West takes its range. West's machine is
+  // not in yet: they stay on the machines that pinged them, as West's other devices do (the plan holds
+  // all the same). Once it is in they are on it, and the setup's machines hold none of them.
+  const west = parseTargets('10.64.0.0/22').entries
+  const inWest = monitoredLoads(started).filter(({ device }) => inTargets(west, ipToNumber(device.ip)!))
+  const moving = inWest.slice(0, 5).map(({ device }) => device.id)
+  const [kept, moved] = [westAddedLive(started), westAddedLive(moveToPingOnly(started, moving))]
+  expect(collectorPlan(moved).devices).toBe(collectorPlan(kept).devices)
+  const westIn = (s: NetworkAgentState): NetworkAgentState => joinMachine(s, { clusters: ['west'] })
+  expect(collectorPlan(westIn(kept)).devices).toBe(9002)
+  expect(collectorPlan(westIn(moved)).devices).toBe(9002)
+  // The discovery go live started with found the other two ranges and not the PDUs' (10.10.0.0/16): they
+  // were never polled by these machines, so moving them leaves the plan, as one moved before go live does.
+  const baseline = { ...started.golive.baseline!, targetsText: '10.64.0.0/16\n10.200.0.0/16' }
+  const narrow = { ...started, golive: { ...started.golive, baseline } }
+  expect(collectorPlan(moveToPingOnly(narrow, ids)).devices).toBe(collectorPlan(narrow).devices - ids.length)
 })
