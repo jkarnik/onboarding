@@ -5,15 +5,25 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../components/notes/notesStore'
 import { updateState } from './data/networkAgentStore'
 import { startRoles } from './logic/containers'
+import { changeDeviceCredentials } from './logic/credentialAlerts'
+import { stopSnmpOnDevices, takeDevicesOffline } from './logic/deviceStatus'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { draftedProfilePath } from './logic/draftedProfile'
 import { mergeDraftPr } from './logic/drafts'
+import { refuseFailoverSample } from './logic/fleetAlerts'
 import { addEveryMachine } from './logic/joining'
 import { saveCustomizedProfile } from './logic/profileEditor'
-import { SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, setupPath } from './logic/setup'
+import {
+  FLOW_PATH, OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, setupPath,
+} from './logic/setup'
+import type { Change } from './logic/testStates'
 import { COMPANY_REGISTRY, customizedOf, dcJoined, sampleReady, settle } from './logic/testStates'
+import { sendTraps } from './logic/traps'
+import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
+import { OverviewPage } from './overview/OverviewPage'
 import { SetupSummaryPage } from './overview/SetupSummaryPage'
 import { DraftedProfilePage } from './review/DraftedProfilePage'
+import { FlowPage } from './review/FlowPage'
 import { ProfilesPage } from './review/ProfilesPage'
 import { SetupPage } from './setup/SetupPage'
 import type { Cluster, NetworkAgentState } from './types'
@@ -21,9 +31,9 @@ import type { Cluster, NetworkAgentState } from './types'
 // Spec §10: a simple setup shows none of advanced's parts, not even folded away, and an advanced setup
 // with a cluster and the company's registry shows them. This walks the screens of the sample in each
 // kind of setup: the six setup steps, the Profiles page, the screen of a drafted profile and, once the
-// setup is live, its summary. Each screen is read as the text it shows with the notes off, the words of
-// an advanced part are looked for in it, and the buttons and lists that are not words are looked for in
-// the DOM.
+// setup is live, its summary, its Overview and its Flow page, the last two with the Demo's events
+// applied. Each screen is read as the text it shows with the notes off, the words of an advanced part
+// are looked for in it, and the buttons and lists that are not words are looked for in the DOM.
 
 // With the notes off a screen has only its own words, and the Notes switch says so.
 beforeEach(() => {
@@ -48,15 +58,24 @@ function open(state: NetworkAgentState, path: string) {
         <Route path={SETUP_SUMMARY_PATH} element={<SetupSummaryPage />} />
         <Route path={PROFILES} element={<ProfilesPage />} />
         <Route path="/network-agent/profiles/:profileId/draft" element={<DraftedProfilePage />} />
+        <Route path={OVERVIEW_PATH} element={<OverviewPage />} />
+        <Route path={FLOW_PATH} element={<FlowPage />} />
       </Routes>
     </MemoryRouter>,
   )
 }
 
-// Everything a screen says: its text and the names its parts carry for a reader that doesn't see them.
+// What a part can say besides its text: the names and hints it carries for a reader that doesn't see
+// them, and what a field holds.
+const NAMING = ['aria-label', 'title', 'placeholder', 'alt']
+const FIELDS = 'input, textarea, select'
+
+// Everything a screen says: its text, those names and hints, and the values of its fields.
 function wordsOf(container: HTMLElement): string {
-  const names = [...container.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label'))
-  return [container.textContent, ...names].join('\n')
+  const named = [...container.querySelectorAll(NAMING.map((name) => `[${name}]`).join(', '))]
+    .flatMap((e) => NAMING.map((name) => e.getAttribute(name)))
+  const held = [...container.querySelectorAll<HTMLInputElement>(FIELDS)].map((field) => field.value)
+  return [container.textContent, ...named, ...held].join('\n')
 }
 
 // Both setups are the sample with its traps on, discovery run to the end and every draft in use, with
@@ -135,6 +154,11 @@ const ADVANCED_WORDS: Array<[string, RegExp]> = [
   ["a cluster's line in the summary", /Cluster [^:\n]+:/],
   ['an Images line', /Images:/],
   ['Edit in profile builder', /Edit in profile builder/],
+  // Customize and Reset to standard are the buttons of a profile's row. "Review and customize", the
+  // saved setup's "Customized Ruckus ICX switches" and "customizing" are not them: the capital C and the
+  // missing d tell them apart. The text of a page runs its parts together, so no word boundary is asked.
+  ['Customize', /Customize(?!d)/],
+  ['Reset to standard', /Reset to standard/],
   ['a word about a cluster', /cluster/i],
 ]
 
@@ -354,4 +378,127 @@ test("a simple setup's drafted profile screen has View pull request and no Edit 
   expect(screen.getByRole('button', { name: 'View pull request' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Edit in profile builder' })).not.toBeInTheDocument()
   expect(screen.queryByText('Edit in profile builder')).not.toBeInTheDocument()
+})
+
+// ---- The live Overview and Flow page, with the Demo's events applied
+
+// The Demo's events that a simple setup can reach (07's), each with the words it puts on the Overview.
+// The cluster events, "Grow the small store clusters", "Put a cluster in
+// another network" and "Connect a cluster's machine", have nothing to act on in a simple setup, and the
+// test further down checks that they are off. Offline devices and devices that stopped answering SNMP are
+// the first store's and the head office's, the credential alerts are the head office's two, and the
+// devices that refuse the failover machine are the first 12 that the setup polls with SNMP.
+const EVENTS: Array<{ label: string; apply: Change; shows: RegExp }> = [
+  { label: 'Take some devices offline', apply: takeDevicesOffline, shows: /32 devices are offline/ },
+  {
+    label: 'Stop SNMP on a device that still answers ping', apply: stopSnmpOnDevices,
+    shows: /1 device is online but stopped answering SNMP/,
+  },
+  { label: 'Send traps', apply: sendTraps, shows: /Traps · 1,204 today/ },
+  {
+    label: 'Change a credential on the devices', apply: changeDeviceCredentials,
+    shows: /NY-NYC-HQ01-SW1 stopped answering to SNMPv3 user/,
+  },
+  {
+    label: 'Make some devices refuse the failover machine', apply: refuseFailoverSample,
+    shows: /12 devices don't accept SNMP from the failover machine/,
+  },
+]
+
+// The simple setup live and the advanced one, each built once.
+const liveSimple = once(() => live(simple()))
+const liveAdvanced = once(() => live(advanced()))
+
+// The simple setup live, with the first `count` of the events applied, one on top of the other. An event
+// that changes nothing fails the test: a state that quietly lacks its event would pass for the page it
+// was meant to try.
+function afterEvents(count: number): NetworkAgentState {
+  return EVENTS.slice(0, count).reduce((now, { label, apply }) => {
+    const next = apply(now)
+    if (next === now) throw new Error(`"${label}" changed nothing in the live simple setup`)
+    return next
+  }, liveSimple())
+}
+
+// The page after each event in turn, so that a leak is named for the first event that brings it.
+const LIVE_STEPS: Array<[string, number]> = [
+  ['monitoring started', 0], ...EVENTS.map(({ label }, i): [string, number] => [label, i + 1]),
+]
+
+// What a live page of a simple setup must not have, over the words of an advanced part: no button or
+// link that says only Edit (the page's own are "Edit setup" and "Edit credentials"), and no list of
+// profile settings, as the profiles table's Ping and SNMP lists are.
+function expectNoAdvancedPart(container: HTMLElement) {
+  expect(advancedIn(wordsOf(container))).toEqual([])
+  const edit = [...container.querySelectorAll('button, a')].filter((e) => e.textContent === 'Edit')
+  expect(edit).toHaveLength(0)
+  expect(listsIn(container)).toBe(0)
+}
+
+// The Overview is the fleet's page once monitoring has started: the heading and the machines are what
+// say the page that opened is the one asked for, and each event so far shows in an alert.
+test.each(LIVE_STEPS)(
+  "a live simple setup's Overview shows no part of an advanced one: %s", (_name, count) => {
+    const view = open(afterEvents(count), OVERVIEW_PATH)
+    expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Machines' })).toBeInTheDocument()
+    for (const { shows } of EVENTS.slice(0, count)) {
+      expect(screen.getAllByText(shows)[0]).toBeInTheDocument()
+    }
+    expectNoAdvancedPart(view.container)
+  },
+)
+
+// The Flow page has the senders of flow, each a card named for its device, and the setup's own addresses.
+// The events change what the Overview says about devices, and the page is read after each of them too.
+test.each(LIVE_STEPS)(
+  "a live simple setup's Flow page shows no part of an advanced one: %s", (_name, count) => {
+    const view = open(afterEvents(count), FLOW_PATH)
+    expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
+    expect(screen.getByText(/arrives at 8 flow machines: 10\.20\.0\.31 to 10\.20\.0\.38 UDP 9995/))
+      .toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'NY-NYC-HQ01-RTR1' })).toBeInTheDocument()
+    expectNoAdvancedPart(view.container)
+  },
+)
+
+// The Demo's cluster events are off in a simple setup, whatever else has happened to it: there is no
+// cluster to grow, to put in another network or to connect a machine for. "Put a cluster in another
+// network" is on in the advanced setup (Data center keeps flow and syslog on its own machines), so
+// the button is off for want of a cluster and not for want of anything the test did.
+const CLUSTER_EVENTS = [
+  'Grow the small store clusters', 'Put a cluster in another network', "Connect a cluster's machine",
+]
+
+test("the Demo's cluster events are off in a live simple setup", () => {
+  updateState(() => afterEvents(EVENTS.length))
+  render(<NetworkAgentDemoControls />)
+  for (const name of CLUSTER_EVENTS) {
+    expect(screen.getByRole('button', { name }), name).toBeDisabled()
+  }
+})
+
+test("the Demo's cluster events can be on in a live advanced setup", () => {
+  updateState(() => liveAdvanced())
+  render(<NetworkAgentDemoControls />)
+  expect(screen.getByRole('button', { name: 'Put a cluster in another network' })).toBeEnabled()
+})
+
+// The same pages in an advanced setup show Data center, so the words and the checks above can see
+// what a simple setup's pages must not have: Data center's flow addresses on both pages, and on the
+// Overview its diagrams and the word cluster itself.
+test("an advanced setup's live Overview shows Data center's parts", () => {
+  const view = open(liveAdvanced(), OVERVIEW_PATH)
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(screen.getAllByText(/10\.30\.1\.31/)[0]).toBeInTheDocument()
+  expect(advancedIn(wordsOf(view.container))).toEqual(
+    expect.arrayContaining(['a cluster address', 'a word about a cluster']),
+  )
+})
+
+test("an advanced setup's live Flow page shows Data center's flow addresses", () => {
+  const view = open(liveAdvanced(), FLOW_PATH)
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
+  expect(screen.getByText(/and Data center's 10\.30\.1\.31 to 10\.30\.1\.33 UDP 9995/)).toBeInTheDocument()
+  expect(advancedIn(wordsOf(view.container))).toEqual(['a cluster address'])
 })
