@@ -218,11 +218,11 @@ function unitsOf({ home, members }: Whole, limit: number): PlanUnit[] {
 }
 
 // The units for some monitored devices, when a collector takes at most `limit` load. The devices
-// are grouped by the range unitCidrOf gives their address, and each group is a unit, which shows
-// the range of the devices in it (a block of stores shows only the stores it holds). A unit that
-// loads more than the limit is halved until every part fits, so a subnet is split across
-// collectors only when it alone is bigger than one collector can handle. The units come back in
-// address order.
+// are grouped by the range homeOf gives their address (the one unitCidrOf, plan.ts, names), and each
+// group is a unit, which shows the range of the devices in it (a block of stores shows only the stores
+// it holds). A unit that loads more than the limit is halved until every part fits, so a subnet is
+// split across collectors only when it alone is bigger than one collector can handle. The units come
+// back in address order.
 export function buildUnits(
   loads: ReadonlyArray<Readonly<PlacedLoad>>,
   limit: number,

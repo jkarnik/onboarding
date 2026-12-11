@@ -86,11 +86,11 @@ const GROWN_LOAD = 4
 // often would lighten it.
 type ClusterLoad = PlacedLoad & { readonly mode: 'snmp' | 'ping' }
 
-// What a cluster's SNMP polling machines carry: the monitored devices in it (loadsInCluster), which are
-// polled with SNMP or only pinged, and the devices that answer only ping that the customer chose in it
-// (respondersIn), which load PING_LOAD each. A device in a cluster is on the cluster's machines
-// whatever way it is monitored, so none of these is in the setup's Ping only count (pingOnlyCount,
-// sizing.ts), except a device carried over, which the setup's machines still poll (carriedOver).
+// The devices that answer only ping that the customer chose in a cluster, each loading PING_LOAD. A
+// cluster's SNMP polling machines carry them with the monitored devices in it (loadsInCluster), which
+// are polled with SNMP or only pinged: a device in a cluster is on the cluster's machines whatever way
+// it is monitored, so none of these is in the setup's Ping only count (pingOnlyCount, sizing.ts),
+// except a device carried over, which the setup's machines still poll (carriedOver).
 function respondersIn(s: NetworkAgentState, c: Cluster): ClusterLoad[] {
   return monitoredPingResponders(s)
     .filter((responder) => deviceCluster(responder, s)?.id === c.id)
