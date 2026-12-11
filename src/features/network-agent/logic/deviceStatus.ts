@@ -7,6 +7,7 @@ import { monitoredPingResponders } from './exclusions'
 import type { Device } from './inventory'
 import { monitoredLoads } from './load'
 import { oncePerState } from './memo'
+import { pingedMeanwhile } from './plan'
 import { roleOf, waitingWork } from './roles'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 
@@ -73,16 +74,25 @@ const inClusters = oncePerState((s): ReadonlyArray<MonitoredDevice> => {
   return monitoredDevices(s).filter((device) => deviceCluster(device, s) !== null && !carried.has(device.id))
 })
 
+// The ids of the devices moved to ping only after go live that the setup's SNMP machines still ping until
+// a Ping only machine connects (pingedMeanwhile, plan.ts). None once a machine holds the ping role.
+// Shared, so read-only.
+const pingedMeanwhileIds = oncePerState((s): ReadonlySet<string> =>
+  new Set(pingedMeanwhile(s).map(({ device }) => device.id)))
+
 // The monitored devices that are on the setup's machines: those in no cluster and the carried ones,
-// split into the ones polled with SNMP, which SNMP polling machines share out (clusterPlan.ts and
-// plan.ts), and the ones only pinged, which the Ping only machines share (pingOnlyCount, sizing.ts)
-// in address order. Shared, so read-only.
+// split into the ones the SNMP polling machines share out (clusterPlan.ts and plan.ts), which are the
+// ones polled with SNMP and those moved to ping only that they still ping meanwhile, and the ones only
+// pinged, which the Ping only machines share (pingOnlyCount, sizing.ts) in address order. Shared, so
+// read-only.
 const onSetup = oncePerState((s): ReadonlyArray<MonitoredDevice> => {
   const carried = carriedIds(s)
   return monitoredDevices(s).filter((device) => deviceCluster(device, s) === null || carried.has(device.id))
 })
-const setupSnmp = oncePerState((s): ReadonlyArray<MonitoredDevice> =>
-  onSetup(s).filter((device) => !device.pingOnly))
+const setupSnmp = oncePerState((s): ReadonlyArray<MonitoredDevice> => {
+  const meanwhile = pingedMeanwhileIds(s)
+  return onSetup(s).filter((device) => !device.pingOnly || meanwhile.has(device.id))
+})
 const setupPingOnly = oncePerState((s): ReadonlyArray<MonitoredDevice> =>
   onSetup(s)
     .filter((device) => device.pingOnly)
@@ -90,8 +100,9 @@ const setupPingOnly = oncePerState((s): ReadonlyArray<MonitoredDevice> =>
 
 // The ids of the devices an SNMP polling machine polls: the monitored devices whose address is in a
 // range of its share (machineShare). A machine of the setup's takes the devices in no cluster that
-// are polled with SNMP and the ones carried over from a cluster whose machine for their block is not
-// in yet (setupSnmp), and one that works for clusters takes the devices in clusters, since a device in
+// are polled with SNMP, the ones carried over from a cluster whose machine for their block is not
+// in yet and the ones moved to ping only after go live that it pings until a Ping only machine
+// connects (setupSnmp), and one that works for clusters takes the devices in clusters, since a device in
 // a cluster is on the cluster's machines whatever way it is monitored (clusterPlan.ts), except one
 // carried over, which a cluster's machine never takes.
 function snmpPolled(s: NetworkAgentState, name: string, place: number): string[] {
@@ -121,8 +132,9 @@ function pingPolled(s: NetworkAgentState, name: string, slot: number): string[] 
 // has failed and whose work waits still holds its slot, so it still has its devices; once a failover
 // machine takes the work over, the slot and the devices are the failover machine's. The devices a
 // cluster added or widened after go live has taken (carriedOver) are the setup's machines' until the
-// cluster's machine for their block connects, and then that machine's alone: so a failure of a machine
-// that carries them leaves them unknown, and not online.
+// cluster's machine for their block connects, and then that machine's alone, as the devices moved to ping
+// only after go live (pingedMeanwhile) are the setup's SNMP machines' until a Ping only machine connects:
+// so a failure of a machine that carries either leaves them unknown, and not online.
 export function devicesPolledBy(s: NetworkAgentState, name: string): string[] {
   const held = roleOf(s, name)
   if (held === null) return []

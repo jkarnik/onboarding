@@ -8,7 +8,7 @@ import { clusterPlans, clusterWaiting } from './clusterPlan'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containers'
 import { NO_PING_HOSTNAMES, devicesPolledBy } from './deviceStatus'
 import { applyLiveMonitor, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
-import { includeDevice } from './exclusions'
+import { includeDevice, moveToPingOnly, snmpAgain } from './exclusions'
 import { failMachine } from './failover'
 import { problems, refuseFailoverSample } from './fleetAlerts'
 import { buildInventory } from './inventory'
@@ -21,8 +21,9 @@ import { roleOf } from './roles'
 import { advance } from './simulation'
 import { roleLoads } from './sizing'
 import {
-  changeCluster, dcLive, discovered, live, named, nameOf, running, sampleReady, settle, startedFleet,
-  startedWithoutFailover, upgrading, withClusters, withClustersLive, withDataCenter, withDataCenterLive,
+  changeCluster, dcLive, discovered, lastMachine, live, named, nameOf, running, sampleReady, settle,
+  startedFleet, startedWithoutFailover, upgrading, withClusters, withClustersLive, withDataCenter,
+  withDataCenterLive, withPingOnly,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
 
@@ -892,4 +893,64 @@ test("the failover machine that stood in for a removed cluster's machine stands 
   expect(placeClusters(after, 'snmp', held?.slot ?? -1)).toEqual([])
   expect(roleOf(after, west)).toBeNull()
   expect(noWork(after)).toEqual([])
+})
+
+// Devices moved to ping only after go live (spec §4, "Editing later"): until a Ping only machine connects
+// their SNMP machines keep pinging them (pingedMeanwhile, plan.ts), and the Overview says so, with the
+// setup's own command to run on the machine that takes them. The fleet is the started one, which has no
+// Ping only machine, so the PDUs are moved here, after go live.
+const MOVED_TEXT = (devices: string, be: string, their: string) =>
+  `${devices} moved to ping only ${be} pinged by ${their} SNMP machines until a Ping only machine connects.`
+const movedProblems = (s: NetworkAgentState) =>
+  problems(s).filter(({ text }) => text.includes('moved to ping only'))
+// The started fleet with `count` PDUs moved to ping only after go live, and the ids of those.
+function movedAfterGoLive(count: number): { moved: NetworkAgentState; ids: string[] } {
+  const ids = withPingOnly(up(), count).review.pingOnly
+  expect(ids).toHaveLength(count)
+  const moved = moveToPingOnly(up(), ids)
+  expect(moved.golive.started).toBe(true)
+  expect(moved.fleet.roles.ping).toEqual([])
+  return { moved, ids }
+}
+
+test('58 devices moved to ping only after go live are an agent issue until a Ping only machine connects', () => {
+  const { moved } = movedAfterGoLive(58)
+  // After the other agent and machine issues' place in the list, with the setup's own command.
+  expect(problems(moved)).toEqual([
+    STORE, NO_PING,
+    { ...agent(MOVED_TEXT('58 devices', 'are', 'their')), clusters: [] },
+  ])
+  // None before they are moved.
+  expect(movedProblems(up())).toEqual([])
+})
+
+test('one device moved is said in the singular', () => {
+  const { moved } = movedAfterGoLive(1)
+  expect(movedProblems(moved)).toEqual([
+    { ...agent(MOVED_TEXT('1 device', 'is', 'its')), clusters: [] },
+  ])
+})
+
+test('once a machine joins and takes the ping role the problem is gone and the 58 are on it', () => {
+  const { moved, ids } = movedAfterGoLive(58)
+  const joined = joinMachine(moved)
+  const machine = lastMachine(joined).name
+  expect(joined.fleet.roles.ping).toEqual([machine])
+  expect(movedProblems(joined)).toEqual([])
+  expect([...devicesPolledBy(joined, machine)].sort()).toEqual([...ids].sort())
+  expect(problems(joined)).toEqual([STORE, NO_PING])
+})
+
+test('devices put back to SNMP leave the count, and the last one leaves no problem', () => {
+  const { moved, ids } = movedAfterGoLive(58)
+  expect(textsOf(snmpAgain(moved, ids[0]))).toContain(MOVED_TEXT('57 devices', 'are', 'their'))
+  expect(movedProblems(ids.slice(0, 57).reduce(snmpAgain, moved))).toEqual([
+    { ...agent(MOVED_TEXT('1 device', 'is', 'its')), clusters: [] },
+  ])
+  expect(movedProblems(ids.reduce(snmpAgain, moved))).toEqual([])
+})
+
+test('nothing is said of them before monitoring has started', () => {
+  const { moved } = movedAfterGoLive(58)
+  expect(problems(notStarted(moved))).toEqual([])
 })

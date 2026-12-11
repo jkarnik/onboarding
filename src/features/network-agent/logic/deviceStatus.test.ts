@@ -5,6 +5,7 @@ import { addCluster, setClusterTargets } from './clusterEdits'
 import { carriedOver } from './clusterPlan'
 import { startRoles } from './containers'
 import { applyLiveMonitor, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
+import { moveToPingOnly } from './exclusions'
 import { failMachine } from './failover'
 import { fillSampleMonitor } from './monitor'
 import { startSetup } from './setup'
@@ -14,7 +15,7 @@ import {
 import { buildInventory } from './inventory'
 import { addEveryMachine, joinMachine } from './joining'
 import { monitoredLoads } from './load'
-import { collectorPlan } from './plan'
+import { collectorPlan, pingedMeanwhile } from './plan'
 import { joinReplacement, startReplacement } from './recovery'
 import { settleRoles } from './roles'
 import { pingOnlyCount } from './sizing'
@@ -288,4 +289,66 @@ test("carried devices that are only pinged are on the setup's Ping only machines
   expect(left.size).toBe(pingOnlyCount(joined))
   expect(responders.some(({ id }) => left.has(id))).toBe(false)
   expect(devicesPolledBy(joined, lastMachine(joined).name)).toHaveLength(868 + 32)
+})
+
+// Devices moved to ping only after go live (pingedMeanwhile, plan.ts): until a Ping only machine connects
+// the SNMP machines that polled them keep pinging them, so they are in those machines' lists, and a
+// machine's failure leaves them unknown. The fleets have no Ping only machine, so the 58 PDUs are moved
+// here, after go live.
+const pdusMoved = (s: NetworkAgentState): NetworkAgentState => {
+  const moved = moveToPingOnly(s, withPingOnly(s, 58).review.pingOnly)
+  expect(moved.golive.started).toBe(true)
+  expect(moved.fleet.roles.ping).toEqual([])
+  return moved
+}
+
+test("the SNMP machines that ping the 58 devices moved after go live have them in their lists, once", () => {
+  const started = startedOnce(), moved = pdusMoved(started)
+  const held = pingedMeanwhile(moved).map(({ device }) => device.id)
+  expect(held).toHaveLength(58)
+  const polled = polledBySetup(moved), polledSet = new Set(polled)
+  expect(polledSet.size).toBe(polled.length)
+  expect(held.every((id) => polledSet.has(id))).toBe(true)
+  // The same machines poll the same devices as before, 9,870 in all, and all are monitored.
+  expect(polled).toHaveLength(collectorPlan(started).devices)
+  expect(polled).toHaveLength(deviceStatusCounts(moved).monitored)
+  expect(deviceStatusCounts(moved)).toMatchObject({ unknown: 0, offline: 0 })
+})
+
+test("when the machine that pings them fails, with no failover machine free, they are unknown, not online", () => {
+  const moved = pdusMoved(bareOnce()), held = new Set(pingedMeanwhile(moved).map(({ device }) => device.id))
+  const holder = moved.fleet.roles.snmp.find((name) => devicesPolledBy(moved, name).some((id) => held.has(id)))
+  expect(holder).toBeDefined()
+  const polled = devicesPolledBy(moved, holder!)
+  const mine = polled.filter((id) => held.has(id))
+  expect(mine.length).toBeGreaterThan(0)
+  expect(mine.every((id) => deviceStatus(id, moved) === 'online')).toBe(true)
+  const failed = failMachine(moved, holder!)
+  expect(failed.recovery.takeovers).toEqual([])
+  expect(mine.every((id) => deviceStatus(id, failed) === 'unknown')).toBe(true)
+  expect(deviceStatusCounts(failed).unknown).toBe(polled.length)
+})
+
+test("a failover machine that stands in for the machine pings them, and they stay online", () => {
+  const moved = pdusMoved(startedOnce()), held = new Set(pingedMeanwhile(moved).map(({ device }) => device.id))
+  const holder = moved.fleet.roles.snmp.find((name) => devicesPolledBy(moved, name).some((id) => held.has(id)))!
+  const polled = devicesPolledBy(moved, holder)
+  const failed = failMachine(moved, holder)
+  const [takeover] = failed.recovery.takeovers
+  expect(takeover.failed).toBe(holder)
+  expect(devicesPolledBy(failed, takeover.by)).toEqual(polled)
+  expect(polled.filter((id) => held.has(id)).every((id) => deviceStatus(id, failed) === 'online')).toBe(true)
+  expect(deviceStatusCounts(failed).unknown).toBe(0)
+})
+
+test("once a Ping only machine takes the ping role, the 58 are its devices and none of the SNMP machines'", () => {
+  const started = startedOnce(), moved = pdusMoved(started)
+  const held = pingedMeanwhile(moved).map(({ device }) => device.id)
+  const joined = joinMachine(moved), pinger = lastMachine(joined).name
+  expect(joined.fleet.roles.ping).toEqual([pinger])
+  expect(pingedMeanwhile(joined)).toEqual([])
+  expect([...devicesPolledBy(joined, pinger)].sort()).toEqual([...held].sort())
+  const left = new Set(polledBySetup(joined))
+  expect(held.some((id) => left.has(id))).toBe(false)
+  expect(left.size + held.length).toBe(deviceStatusCounts(joined).monitored)
 })

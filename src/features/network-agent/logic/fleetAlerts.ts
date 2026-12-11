@@ -9,6 +9,7 @@ import { loadsInCluster, loadsOutsideClusters } from './load'
 import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
 import { clusterMachines } from './places'
+import { pingedMeanwhile } from './plan'
 import { listOf } from './planText'
 import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
 import type { DataKind } from './sizing'
@@ -185,6 +186,20 @@ function carriedProblems(s: NetworkAgentState): Problem[] {
   })
 }
 
+// The devices moved to ping only after go live that the setup's SNMP machines still ping, once monitoring
+// has started (pingedMeanwhile, plan.ts): one agent or machine issue that says so while no Ping only
+// machine is connected ("58 devices moved to ping only are pinged by their SNMP machines until a Ping only
+// machine connects."). It lists no cluster (`clusters: []`), so the Overview shows the setup's own
+// command, the one a machine takes the Ping only role with. It goes once a machine holds that role, and a
+// device that SNMP polls again leaves its count.
+function pingedMeanwhileProblems(s: NetworkAgentState): Problem[] {
+  const n = s.golive.started ? pingedMeanwhile(s).length : 0
+  if (n === 0) return []
+  const text = `${countOf(n, 'device')} moved to ping only ${n === 1 ? 'is' : 'are'} pinged by ` +
+    `${n === 1 ? 'its' : 'their'} SNMP machines until a Ping only machine connects.`
+  return [{ ...agentProblem(text), clusters: [] }]
+}
+
 // The kinds of data the cluster's devices may still send to the machines it had for them: those it kept
 // on machines of its own when monitoring started (`golive.baseline`) and doesn't keep now while the
 // setup still collects them, in the order flow, syslog. Like the carry (carriedClusters) it is worked
@@ -335,12 +350,13 @@ export function refuseFailoverSample(s: NetworkAgentState): NetworkAgentState {
 }
 
 // The agent and machine issues: the machines upgrading, then the clusters waiting for their machines,
-// then those whose flow or syslog the setup's machines carry until their own are in, then the clusters'
+// then those whose flow or syslog the setup's machines carry until their own are in, then the devices
+// moved to ping only that their SNMP machines ping until a Ping only machine connects, then the clusters'
 // machines that have no work, and last the machines whose clusters were removed.
 function agentProblems(s: NetworkAgentState): Problem[] {
   return [
-    ...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s), ...idleProblems(s),
-    ...removedProblems(s),
+    ...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s), ...pingedMeanwhileProblems(s),
+    ...idleProblems(s), ...removedProblems(s),
   ]
 }
 
