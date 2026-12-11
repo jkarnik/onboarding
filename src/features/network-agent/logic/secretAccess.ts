@@ -1,7 +1,9 @@
-import type { NetworkAgentState } from '../types'
+import type { Cluster, NetworkAgentState } from '../types'
 import { isConnected } from './containers'
-import { inSecretManager } from './credentials'
-import { answeredTo, answeredToWithout, listFor, type AnsweredTo } from './deviceCredentials'
+import { inSecretManager, type SecretCredential } from './credentials'
+import {
+  answeredTo, answeredToLabel, answeredToWithout, listFor, matchKey, type AnsweredTo,
+} from './deviceCredentials'
 import { devicesPolledBy } from './deviceStatus'
 import { managerParts } from './discovery'
 import type { Device } from './inventory'
@@ -9,15 +11,16 @@ import { monitoredLoads } from './load'
 import { isMachineFailed } from './machines'
 import { oncePerState } from './memo'
 import { listOf } from './planText'
-import { commandSecrets } from './secretManagers'
+import { commandSecrets, managerWords } from './secretManagers'
+import { formatCount } from './targets'
 
 // The machines that were installed before the install command carried the setup's secret manager's
 // access settings, or carried other ones, and so must run their command again. A machine that joined
 // after the change ran the new command, and one that joined before is told apart by the settings of
 // the command it ran, which `fleet.commandRerun` keeps for it. Further down, a machine that can't read
 // the secret (`fleet.secretUnreadable`): which devices it polls (pollingMachine), what they answer to
-// then (answeredToNow) and the Demo's way to cut a machine off (cutSecretAccess). Every function here
-// is pure.
+// then (answeredToNow), the Demo's way to cut a machine off (cutSecretAccess) and the alert it raises
+// (secretAlerts). Every function here is pure.
 
 // The settings key of a command that carries no secret manager's access settings.
 const NO_SETTINGS = 'none'
@@ -168,7 +171,7 @@ export function pollingMachine(device: Readonly<Pick<Device, 'id'>>, s: NetworkA
 // secret, the Demo's cut (cutSecretAccess): then the credentials kept in a secret manager are not tried
 // for it, and it answers to the next credential it accepts, or to none. The per-device alerts of the
 // Overview (07's, 09's) read answeredTo, which this leaves as it was, so a device the cut alone moved
-// raises nothing of its own: the machine's alert says it once (secretAlerts, Task 10).
+// raises nothing of its own: the machine's alert says it once (secretAlerts, below).
 export function answeredToNow(device: Device, s: NetworkAgentState): AnsweredTo | null {
   const { secretUnreadable } = s.fleet
   if (secretUnreadable.length === 0) return answeredTo(device, s)
@@ -177,19 +180,26 @@ export function answeredToNow(device: Device, s: NetworkAgentState): AnsweredTo 
   return answeredToWithout(device, s, inSecretManager)
 }
 
-// Whether the device answers to a credential kept in a secret manager, as the credentials are tried
-// for it (answeredTo), the credential found in the list the device is tried with (listFor).
-function answersToSecret(device: Device, s: NetworkAgentState): boolean {
+// A device's answer, and the credential kept in a secret manager that it names.
+interface SecretAnswer {
+  answered: AnsweredTo
+  credential: SecretCredential
+}
+
+// The credential kept in a secret manager that the device answers to, as the credentials are tried for it
+// (answeredTo), with the answer: the credential is found in the list the device is tried with (listFor).
+// Null when the device answers to none, or to a credential kept in New Relic.
+function secretAnswer(device: Device, s: NetworkAgentState): SecretAnswer | null {
   const answered = answeredTo(device, s)
-  if (answered === null) return false
+  if (answered === null) return null
   const credential = listFor(device, s).all.find(({ id }) => id === answered.credentialId)
-  return credential !== undefined && inSecretManager(credential)
+  return credential !== undefined && inSecretManager(credential) ? { answered, credential } : null
 }
 
 // Whether the machine polls a device that answers to a credential kept in a secret manager.
 function pollsSecretAnswerer(s: NetworkAgentState, name: string): boolean {
   return monitoredLoads(s).some(({ device, mode }) =>
-    mode === 'snmp' && pollingMachine(device, s) === name && answersToSecret(device, s))
+    mode === 'snmp' && pollingMachine(device, s) === name && secretAnswer(device, s) !== null)
 }
 
 // The Demo's "A machine can't read a secret": while the setup is live and advanced, keeps a credential
@@ -206,3 +216,118 @@ export function cutSecretAccess(s: NetworkAgentState): NetworkAgentState {
   if (name === undefined) return s
   return { ...s, fleet: { ...s.fleet, secretUnreadable: [name] } }
 }
+
+// The alert of the machines that can't read a credential's secret, one for each credential kept in a
+// secret manager that their devices answered to: the lines the Overview shows, the first of which is
+// also the problem of the fleet. `credentialId` is the credential's id in its list, `machines` are the
+// machines cut off that poll such devices, in the order they were cut off.
+export interface SecretAlert {
+  credentialId: string
+  machines: string[]
+  lines: string[]
+}
+
+// What the devices of the cut-off machines that answered to one secret do now: those that answer to no
+// other credential, and those that moved to another, one count for each, with the place it has in the
+// list so the lines follow the order step 2 lists them in. `cluster` is whose own list the secret is in.
+interface SecretGroup {
+  secret: SecretCredential
+  position: number
+  cluster: Cluster | null
+  machines: Set<string>
+  none: number
+  moved: Map<string, { label: string; position: number; count: number }>
+}
+
+// The group of the credential `a` names, made on first use. A cluster's own credentials are numbered
+// within it, so the group is told apart by the cluster as well as the id (matchKey).
+function groupOf(groups: Map<string, SecretGroup>, { answered, credential }: SecretAnswer): SecretGroup {
+  const key = matchKey(answered.cluster?.id ?? null, credential.id)
+  let group = groups.get(key)
+  if (group === undefined) {
+    group = {
+      secret: credential, position: answered.position, cluster: answered.cluster,
+      machines: new Set(), none: 0, moved: new Map(),
+    }
+    groups.set(key, group)
+  }
+  return group
+}
+
+// One device's part in its group: the machine that polls it can't read the secret, so it answers to the
+// first other credential it accepts (answeredToNow), counted under that credential's label, or to none.
+function countDevice(group: SecretGroup, device: Device, s: NetworkAgentState): void {
+  const now = answeredToNow(device, s)
+  if (now === null) {
+    group.none += 1
+    return
+  }
+  const credential = listFor(device, s).all.find(({ id }) => id === now.credentialId)
+  if (credential === undefined) return
+  const seen = group.moved.get(credential.id)
+  if (seen !== undefined) seen.count += 1
+  else {
+    const label = answeredToLabel(now, credential)
+    group.moved.set(credential.id, { label, position: now.position, count: 1 })
+  }
+}
+
+// The lines of one group, for the machines that were cut off: the headline, a line for each credential
+// the devices moved to in the order of the list, the line for those that answer none, which no other
+// credential replaces, and what to check. A count of 0 has no line, and "its" and "their" follow the
+// machines.
+function linesOf(group: SecretGroup, machines: readonly string[], manager: string): string[] {
+  const many = machines.length > 1
+  const whose = many ? 'their' : 'its'
+  const moved = [...group.moved.values()].sort((a, b) => a.position - b.position).map(({ label, count }) => {
+    const verb = count === 1 ? 'answers' : 'answer'
+    return `${formatCount(count)} of ${whose} devices now ${verb} to ${label}, which polling uses.`
+  })
+  const count = `${formatCount(group.none)} of ${whose} devices`
+  const stopped = group.none === 0 ? [] : [group.none === 1
+    ? `${count} answers to none of its other credentials: SNMP polling has stopped for it, ` +
+      "and ping still shows whether it's online."
+    : `${count} answer to none of their other credentials: SNMP polling has stopped for them, ` +
+      "and ping still shows whether they're online."]
+  return [
+    `${listOf(machines)} can't read ${group.secret.secretName.trim()} from ${manager}.`,
+    ...moved, ...stopped,
+    `Check that the ${many ? 'machines' : 'machine'} can reach ${manager} and may read the secret, ` +
+      'and that the secret still exists.',
+  ]
+}
+
+// The alerts of a state: one for each credential kept in a secret manager that devices of a machine cut
+// off (`fleet.secretUnreadable`, not failed) answered to, the setup's own credentials before a cluster's
+// and each in the order of the list. The devices are those the machine polls with SNMP (pollingMachine),
+// counted by what they answered to (answeredTo) and what they answer to now (answeredToNow). A machine
+// that has failed is the banner's to tell of (failureBanners, failover.ts) and its work is somebody
+// else's, so it has no alert, and nothing is wrong before monitoring has started. The 07 and 09 alerts of
+// a device read answeredTo, so what the cut alone moved raises nothing of its own, and one cause raises
+// one alert.
+function buildSecretAlerts(s: NetworkAgentState): ReadonlyArray<Readonly<SecretAlert>> {
+  const manager = commandSecrets(s)
+  const cut = s.fleet.secretUnreadable.filter((name) => !isMachineFailed(s, name))
+  if (!s.golive.started || manager === null || cut.length === 0) return []
+  const groups = new Map<string, SecretGroup>()
+  for (const { device, mode } of monitoredLoads(s)) {
+    const machine = mode === 'snmp' ? pollingMachine(device, s) : null
+    const answer = machine !== null && cut.includes(machine) ? secretAnswer(device, s) : null
+    if (machine === null || answer === null) continue
+    const group = groupOf(groups, answer)
+    group.machines.add(machine)
+    countDevice(group, device, s)
+  }
+  return [...groups.values()]
+    .sort((a, b) => Number(a.cluster !== null) - Number(b.cluster !== null) || a.position - b.position)
+    .map((group) => {
+      const machines = cut.filter((name) => group.machines.has(name))
+      return {
+        credentialId: group.secret.id, machines, lines: linesOf(group, machines, managerWords(manager)),
+      }
+    })
+}
+
+// The alerts of a state, worked out once and kept for as long as the state lives, and shared by whoever
+// asks, so read-only.
+export const secretAlerts = oncePerState(buildSecretAlerts)

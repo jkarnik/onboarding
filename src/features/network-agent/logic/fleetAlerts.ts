@@ -9,6 +9,7 @@ import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
 import { listOf } from './planText'
 import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
+import { secretAlerts } from './secretAccess'
 import { countOf } from './targets'
 
 // Step 7, "Fleet view": what the Overview warns about. The problems the fleet has, each labeled as
@@ -200,9 +201,19 @@ export function refuseFailoverSample(s: NetworkAgentState): NetworkAgentState {
   return { ...s, devices: { ...s.devices, refuseFailover: [...s.devices.refuseFailover, ...added] } }
 }
 
-// The agent and machine issues: the machines upgrading, then the clusters waiting for their machines.
+// The machines that can't read a secret, once monitoring has started: one problem for each secret, its
+// alert's headline ("nyc-netagent-01 can't read snmp/acme-retail-v3 from AWS Secrets Manager."), and the
+// alert's other lines are for the Overview's alert to say (secretAlerts, secretAccess.ts). The devices
+// the cut moved raise no problem of their own (credentialProblems read answeredTo), so one cause is
+// one problem.
+function secretProblems(s: NetworkAgentState): Problem[] {
+  return secretAlerts(s).map(({ lines }) => agentProblem(lines[0]))
+}
+
+// The agent and machine issues: the machines upgrading, the clusters waiting for their machines, then the
+// machines that can't read a secret.
 function agentProblems(s: NetworkAgentState): Problem[] {
-  return [...upgradeProblems(s), ...waitingProblems(s)]
+  return [...upgradeProblems(s), ...waitingProblems(s), ...secretProblems(s)]
 }
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent

@@ -9,7 +9,8 @@ import { pingRespondersFound } from './discovery'
 import { problems } from './fleetAlerts'
 import { buildInventory } from './inventory'
 import { monitoredLoads } from './load'
-import { changeCluster, live, withClustersLive, withPingOnly } from './testStates'
+import { cutSecretAccess } from './secretAccess'
+import { changeCluster, live, secretLive, withClustersLive, withPingOnly } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -62,6 +63,19 @@ test('the device that switched is no device problem, and nothing is said before 
 test('the alerts of a state are worked out once and kept', () => {
   const s = changeDeviceCredentials(lived())
   expect(credentialAlerts(s)).toBe(credentialAlerts(s))
+})
+
+// One cause, one alert: the machine's own (secretAlerts, secretAccess.ts) says the devices moved on, so the
+// per-device alerts and problems, which read what each device answered to before, say nothing of them.
+test('a machine cut off from its secret raises no credential alert or device problem of its own', () => {
+  const s = secretLive()
+  const cut = cutSecretAccess(s)
+  expect(cut.fleet.secretUnreadable).toHaveLength(1)
+  expect(credentialAlerts(cut)).toEqual(credentialAlerts(s))
+  expect(credentialAlerts(cut)).toEqual([])
+  expect(problems(cut).filter(({ kind }) => kind === 'device')).toEqual(
+    problems(s).filter(({ kind }) => kind === 'device'),
+  )
 })
 
 test('the Demo records one device as switched and one as answering none, and keeps the others', () => {

@@ -7,6 +7,7 @@ import { answeredTo } from './deviceCredentials'
 import { devicesPolledBy } from './deviceStatus'
 import { monitoredPingResponders } from './exclusions'
 import { failMachine } from './failover'
+import { problems } from './fleetAlerts'
 import { joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { fillSampleMonitor, replaceCredential } from './monitor'
@@ -15,12 +16,13 @@ import { REPLACEMENT_TOKEN, joinReplacement } from './recovery'
 import { roleOf } from './roles'
 import {
   answeredToNow, cutSecretAccess, pollingMachine, rerunCommands, rerunGroups, rerunLine, rerunMachines,
-  secretSettingsKey, settleSecretAccess,
+  secretAlerts, secretSettingsKey, settleSecretAccess,
 } from './secretAccess'
 import {
   setSecretManagerKind, setSecretProjectId, setSecretVaultName,
 } from './secretManagers'
 import { startSetup } from './setup'
+import { formatCount } from './targets'
 import { connectInRegion, dcLive, live, nameOf, secretLive, startedPingingFleet } from './testStates'
 
 // Machines installed before the commands carried a secret manager's access settings (or carried other
@@ -376,4 +378,121 @@ test('it skips a machine that has failed, or is not connected, and cuts the next
   const machines = s.machines.map((m) => (m.name === nameOf(1) ? { ...m, status: 'offline' as const } : m))
   const offline = { ...s, machines }
   expect(cutSecretAccess(offline).fleet.secretUnreadable).toEqual([nameOf(2)])
+})
+
+// The alert of a machine that can't read the secret: one for the secret, whatever its devices do next.
+// The sample's three lines for -01, whose devices answer cred-2 (the secret) and have no other credential
+// they accept, so they answer none once it is cut off.
+
+const HEADLINE = "nyc-netagent-01 can't read snmp/acme-retail-v3 from AWS Secrets Manager."
+const CHECK = 'Check that the machine can reach AWS Secrets Manager and may read the secret, ' +
+  'and that the secret still exists.'
+const noneLine = (n: string) => `${n} of its devices answer to none of their other credentials: ` +
+  "SNMP polling has stopped for them, and ping still shows whether they're online."
+
+// The devices a machine polls that answer to the secret, cred-2, before any cut.
+const secretDevices = (s: NetworkAgentState, name: string) =>
+  polledBy(s, name).filter((device) => answeredTo(device, s)?.credentialId === 'cred-2')
+
+test('a machine cut off from the secret raises one alert: the machine, the devices and what to check', () => {
+  const s = secretLive()
+  const n = secretDevices(s, nameOf(1)).length
+  expect(n).toBeGreaterThan(0)
+  expect(secretAlerts(s)).toEqual([])
+  const cut = cutSecretAccess(s)
+  expect(secretAlerts(cut)).toEqual([{
+    credentialId: 'cred-2', machines: [nameOf(1)],
+    lines: [HEADLINE, noneLine(String(n)), CHECK],
+  }])
+  // Worked out once for each state and kept.
+  expect(secretAlerts(cut)).toBe(secretAlerts(cut))
+})
+
+test('the alert is one agent or machine problem, its headline, and nothing else changes', () => {
+  const cut = cutSecretAccess(secretLive())
+  const headline = {
+    kind: 'agent', label: 'Agent or machine issue', text: HEADLINE,
+  }
+  // The same cause raises nothing from 07's or 09's per-device alerts: answeredTo is what it was.
+  expect(problems(cut)).toEqual([...problems(secretLive()), headline])
+  expect(problems(cut).filter((p) => p.label === 'Agent or machine issue')).toEqual([headline])
+  for (const device of polledBy(cut, nameOf(1))) {
+    expect(answeredTo(device, cut)?.credentialId).toBe('cred-2')
+    expect(answeredToNow(device, cut)).toBeNull()
+  }
+})
+
+test('with dc-poller kept in New Relic too, the devices switch to it and there is no none line', () => {
+  const s = secretLive({ dcPoller: true })
+  const n = secretDevices(s, nameOf(1)).length
+  const [alert] = secretAlerts(cutSecretAccess(s))
+  expect(alert.lines).toEqual([
+    HEADLINE, `${n} of its devices now answer to SNMPv3 user dc-poller, which polling uses.`, CHECK,
+  ])
+  const agent = problems(cutSecretAccess(s)).filter((p) => p.kind === 'agent')
+  expect(agent.map((p) => p.text)).toEqual([HEADLINE])
+})
+
+// The state with every device of `name` that answers to the secret but `keep` of them answering none, as
+// the Demo's change to a device's credential leaves it, so one machine's alert counts few devices.
+function leavingDevices(s: NetworkAgentState, name: string, keep: number): NetworkAgentState {
+  const credentialChanged = { ...s.devices.credentialChanged }
+  for (const device of secretDevices(s, name).slice(keep)) credentialChanged[device.id] = 'none'
+  return { ...s, devices: { ...s.devices, credentialChanged } }
+}
+
+test('one device is counted as "1 of its devices", with the verb and pronoun that go with it', () => {
+  const [alert] = secretAlerts(cutSecretAccess(leavingDevices(secretLive(), nameOf(1), 1)))
+  expect(alert.lines).toEqual([
+    HEADLINE,
+    "1 of its devices answers to none of its other credentials: SNMP polling has stopped for it, " +
+      "and ping still shows whether it's online.",
+    CHECK,
+  ])
+  const withDc = leavingDevices(secretLive({ dcPoller: true }), nameOf(1), 1)
+  const [switched] = secretAlerts(cutSecretAccess(withDc))
+  expect(switched.lines[1]).toBe('1 of its devices now answers to SNMPv3 user dc-poller, which polling uses.')
+  expect(switched.lines).toHaveLength(3)
+})
+
+test('several machines are named together, and their devices counted together', () => {
+  const s = secretLive()
+  const two = { ...s, fleet: { ...s.fleet, secretUnreadable: [nameOf(1), nameOf(2)] } }
+  const n = secretDevices(s, nameOf(1)).length + secretDevices(s, nameOf(2)).length
+  expect(secretDevices(s, nameOf(2)).length).toBeGreaterThan(0)
+  // Over a thousand, so the count is read with its separator, as every count is.
+  expect(n).toBeGreaterThan(999)
+  expect(secretAlerts(two)).toEqual([{
+    credentialId: 'cred-2', machines: [nameOf(1), nameOf(2)],
+    lines: [
+      "nyc-netagent-01 and nyc-netagent-02 can't read snmp/acme-retail-v3 from AWS Secrets Manager.",
+      `${formatCount(n)} of their devices answer to none of their other credentials: SNMP polling has ` +
+        "stopped for them, and ping still shows whether they're online.",
+      CHECK.replace('the machine can', 'the machines can'),
+    ],
+  }])
+  // Only the machines that poll a device answering to the secret are named.
+  const idle = s.fleet.roles.snmp.find((name) => secretDevices(s, name).length === 0)!
+  const mixed = { ...s, fleet: { ...s.fleet, secretUnreadable: [idle, nameOf(1)] } }
+  expect(secretAlerts(mixed)[0].machines).toEqual([nameOf(1)])
+})
+
+test('a machine that has failed, or whose devices answer to nothing kept there, raises no alert', () => {
+  const cut = cutSecretAccess(secretLive())
+  // The failover machine that took its place reads the secret, so its devices answer as they did.
+  const taken = failMachine(cut, nameOf(1))
+  expect(taken.recovery.takeovers).toHaveLength(1)
+  expect(secretAlerts(taken)).toEqual([])
+  // With no failover machine -01's work waits and it still holds its slot, but it has failed: the
+  // banner about it says so, and one cause is not two alerts.
+  const lone = cutSecretAccess(live({ failover: false, advanced: true }))
+  expect(secretAlerts(lone)).toHaveLength(1)
+  const waiting = failMachine(lone, nameOf(1))
+  expect(waiting.fleet.secretUnreadable).toEqual([nameOf(1)])
+  expect(secretAlerts(waiting)).toEqual([])
+  expect(problems(waiting).some((p) => p.text.includes("can't read"))).toBe(false)
+  // A machine none of whose devices answer to the secret has nothing to say.
+  const s = secretLive()
+  const idle = s.fleet.roles.snmp.find((name) => secretDevices(s, name).length === 0)!
+  expect(secretAlerts({ ...s, fleet: { ...s.fleet, secretUnreadable: [idle] } })).toEqual([])
 })
