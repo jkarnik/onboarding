@@ -4,8 +4,10 @@ import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
 import { newClusterDraft, removeCluster, renameCluster, saveCluster } from './clusterEdits'
 import { startRoles } from './containers'
 import {
-  applyLiveMonitor, liveMonitorAction, skipDiscovery, snapshotOfStep2, startDiscovery,
+  applyLiveMonitor, devicesInForce, extraScanView, liveMonitorAction, skipDiscovery, snapshotOfStep2,
+  startDiscovery,
 } from './discovery'
+import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { liveSaveLine, setupHistory } from './history'
 import { setInstallProxy, setRegistryAddress, setRegistrySource } from './install'
 import {
@@ -15,6 +17,7 @@ import {
 import { setDefault, setOfflineAfter } from './polling'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { setSetupMode } from './setup'
+import { inTargets, ipToNumber, parseTargets } from './targets'
 import {
   ALL_DEVICES, SAMPLE_RULE_VERSIONS, fullJourney, liveOver, readyToStart, recorded, settleRecorded,
   withPingOnly,
@@ -388,6 +391,49 @@ test('the ticks after a save, and the scan of the added range ending, add no ver
   expect(saved.discovery.extraScan).not.toBeNull()
   expect(ticked.discovery.extraScan?.ticks).toBeGreaterThan(0)
   expect(ticked.history.versions).toEqual(saved.history.versions)
+})
+
+// A scan of added ranges holds back the devices inside them until it ends (devicesInForce, discovery.ts),
+// and a rule is named for the devices in force (kindsRemoved, history.ts), so while the scan runs a rule
+// that only those devices match is named as one that removes none, "devices". A save made meanwhile that
+// removes no device tells nothing of them either, and the scan ending adds no version. The stores' range
+// holds the Polycom phones, which the first discovery, over the other two ranges, did not reach.
+const STORES_RANGE = '10.64.0.0/16'
+const inStores = (device: { ip: string }): boolean =>
+  inTargets(parseTargets(STORES_RANGE).entries, ipToNumber(device.ip) ?? -1)
+// The Polycom rule taken out and made again, which names it for the devices in force at that moment.
+const renewPolycom: Change = (s) => {
+  const rule = s.review.rules.find(({ value }) => value === 'Polycom')
+  if (rule === undefined) throw new Error('the demo has no Polycom rule')
+  return addExclusionRule(removeExclusionRule(s, rule.id), 'mac-vendor', 'Polycom')
+}
+
+test('the devices a running scan of added ranges holds back are not in force, so no rule or save names them', () => {
+  const live = startedWith((s) => setTargetsText(s, '10.10.0.0/16\n10.200.0.0/16'))
+  const scanning = recorded(live, save(addRange(STORES_RANGE)))
+  const ids = (s: NetworkAgentState) => devicesInForce(s).map(({ id }) => id)
+
+  // The scan runs, and the devices inside it are out of force, as they were before the save.
+  expect(extraScanView(scanning)?.running).toBe(true)
+  expect(devicesInForce(live).some(inStores)).toBe(false)
+  expect(ids(scanning)).toEqual(ids(live))
+  expect(afterStart(scanning)).toEqual([`Added ${STORES_RANGE} to what's monitored`])
+  // A save made while it runs that removes no device says only what it changed.
+  const saved = recorded(scanning, save(syslog(false)))
+  expect(ids(saved)).toEqual(ids(live))
+  expect(after(saved, scanning)).toEqual(['Stopped collecting syslog'])
+  // The Polycom rule made again meanwhile removes no phone yet: it is named for "devices".
+  expect(after(recorded(scanning, renewPolycom), scanning)).toEqual([
+    'Stopped excluding devices by MAC vendor Polycom', 'Excluded devices by MAC vendor Polycom',
+  ])
+  // The scan ending adds no version, and the same rule made again then removes the phones.
+  const ended = settleRecorded(scanning)
+  expect(extraScanView(ended)?.running).toBe(false)
+  expect(ended.history.versions).toEqual(scanning.history.versions)
+  expect(devicesInForce(ended).some(inStores)).toBe(true)
+  expect(after(recorded(ended, renewPolycom), ended)).toEqual([
+    'Stopped excluding phones by MAC vendor Polycom', 'Excluded phones by MAC vendor Polycom',
+  ])
 })
 
 test('a live demo with no log starts it from the versions worked out, and the edit follows', () => {
@@ -844,6 +890,97 @@ test('the setup\'s credentials edited in place are still "Changed the SNMP crede
   const rotatedSetup = recorded(live, save(rotateCommunity('rotated-setup-1Zq7')))
 
   expect(afterStart(rotatedSetup)).toEqual(['Changed the SNMP credentials'])
+})
+
+// One save that does a cluster's own change and edits a list in place tells both: the credentials
+// version, which comes before the clusters', and the cluster's own. The credentials the setup tries are
+// compared apart from each cluster's own list, so a cluster that switches, comes or goes with a list
+// does not hide an edit made beside it. The setup's list is edited in place here, as the other test above.
+const ROTATED_SETUP = 'rotated-setup-1Zq7'
+const CHANGED = 'Changed the SNMP credentials'
+const LINE = 'Applies at once, with no restarts.'
+
+test('a save that switches a cluster to its own credentials, or back, and edits the setup\'s list tells both', () => {
+  const toOwn = startedWithClusters(addWest)
+  const toSetup = startedWithClusters((s) => edited(westOwn)(addWest(s)))
+  const [own, setup] = [edited(westOwn), edited({ credentials: 'setup' })]
+
+  expect(afterStart(recorded(toOwn, save(own, rotateCommunity(ROTATED_SETUP))))).toEqual([
+    CHANGED, 'Switched West stores to its own credentials',
+  ])
+  expect(afterStart(recorded(toSetup, save(setup, rotateCommunity(ROTATED_SETUP))))).toEqual([
+    CHANGED, "Switched West stores to the setup's credentials",
+  ])
+  // The line under the button says the same.
+  expect(lineAfter(toOwn, own, rotateCommunity(ROTATED_SETUP))).toBe(
+    `${LINE} Changes the SNMP credentials; switches West stores to its own credentials.`,
+  )
+})
+
+test('a save that removes a cluster with its own list and rotates the setup\'s community tells the rotation', () => {
+  const live = startedWithClusters((s) => edited(westOwn)(addWest(s)))
+  // The removal acts at once and the snapshot keeps the cluster, so the save that follows has both.
+  const removed = recorded(live, dropCluster('west-stores'))
+  const saved = recorded(removed, save(rotateCommunity(ROTATED_SETUP)))
+
+  expect(afterStart(removed)).toEqual(['Removed the cluster West stores'])
+  expect(lineAfter(removed, rotateCommunity(ROTATED_SETUP))).toBe(`${LINE} Changes the SNMP credentials.`)
+  expect(after(saved, removed)).toEqual([CHANGED])
+  // The same as one change, and with the removal alone saving nothing more.
+  expect(afterStart(recorded(live, save(dropCluster('west-stores'), rotateCommunity(ROTATED_SETUP))))).toEqual([
+    CHANGED, 'Removed the cluster West stores',
+  ])
+  expect(afterStart(recorded(live, save(dropCluster('west-stores'))))).toEqual(['Removed the cluster West stores'])
+})
+
+test('a save that adds a cluster with a list of its own and rotates the setup\'s community tells both', () => {
+  const live = startedWithClusters(addDataCenter)
+  const addOwn: Change = (s) => saveCluster(s, {
+    ...newClusterDraft(), name: 'West stores', targetsText: '10.20.0.0/16', ...westOwn,
+  })
+
+  expect(afterStart(recorded(live, save(addOwn, rotateCommunity(ROTATED_SETUP))))).toEqual([
+    CHANGED, 'Added the cluster West stores',
+  ])
+  expect(lineAfter(live, addOwn, rotateCommunity(ROTATED_SETUP))).toBe(
+    `${LINE} Changes the SNMP credentials; adds the cluster West stores.`,
+  )
+  // Without the rotation the cluster's list is the cluster's own version alone.
+  expect(afterStart(recorded(live, save(addOwn)))).toEqual(['Added the cluster West stores'])
+})
+
+// Another cluster's own list edited in place is the same: a switch beside it does not hide it.
+const dataCenterOwn: Partial<Cluster> = {
+  credentials: 'own', ownCredentials: [{ ...SAMPLE_CREDENTIALS[0], id: 'data-center-cred-1' }], nextCredentialSeq: 2,
+}
+const dataCenterRotated: Partial<Cluster> = {
+  ownCredentials: [{ id: 'data-center-cred-1', version: 'v2c', community: 'dc-rotated-5Qw1' }],
+}
+
+test('a switch of one cluster and an own list of another edited in place in one save tells both', () => {
+  const live = startedWithClusters((s) => editCluster(dataCenterOwn)(addDataCenter(addWest(s))))
+  const saved = recorded(live, save(edited(westOwn), editCluster(dataCenterRotated)))
+
+  expect(afterStart(saved)).toEqual([CHANGED, 'Switched West stores to its own credentials'])
+  // Each alone says what it did, and the switch alone is no edit.
+  expect(afterStart(recorded(live, save(edited(westOwn))))).toEqual(['Switched West stores to its own credentials'])
+  expect(afterStart(recorded(live, save(editCluster(dataCenterRotated))))).toEqual([CHANGED])
+})
+
+// A snapshot made before the credentials were kept one by one has only the fingerprint of them all, which
+// can't tell a switch from an edit beside it, so there the switch is told alone, as it was.
+test('a snapshot with no fingerprint for each credential tells a switch beside an edit as the switch alone', () => {
+  const live = startedWithClusters(addWest)
+  if (live.discovery.snapshot === null) throw new Error('the demo has no snapshot in force')
+  const snapshot = { ...live.discovery.snapshot, credentialFingerprints: undefined }
+  const oldInForce = withBaseline(
+    { ...live, discovery: { ...live.discovery, snapshot } }, { credentialFingerprints: undefined },
+  )
+
+  expect(afterStart(recorded(oldInForce, save(edited(westOwn), rotateCommunity(ROTATED_SETUP))))).toEqual([
+    'Switched West stores to its own credentials',
+  ])
+  expect(afterStart(recorded(oldInForce, save(rotateCommunity(ROTATED_SETUP))))).toEqual([CHANGED])
 })
 
 // Every change that step 2 can save has words in the history, bar one: a cluster removed. It acts at once

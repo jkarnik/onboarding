@@ -338,6 +338,9 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       syslogRate: '3,000',
       clusters: [],
       credentialMatches: { 'cred-1': 'acme-community', 'cred-2': 'nr-poller' },
+      credentialFingerprints: {
+        'cred-1': expect.stringMatching(/^[0-9a-f]{1,8}$/), 'cred-2': expect.stringMatching(/^[0-9a-f]{1,8}$/),
+      },
     },
     extraScan: null,
   }

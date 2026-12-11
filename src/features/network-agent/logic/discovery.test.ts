@@ -93,6 +93,9 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       syslogRate: '3,000',
       clusters: [],
       credentialMatches: { 'cred-1': 'acme-community', 'cred-2': 'nr-poller' },
+      credentialFingerprints: {
+        'cred-1': expect.stringMatching(/^[0-9a-f]{1,8}$/), 'cred-2': expect.stringMatching(/^[0-9a-f]{1,8}$/),
+      },
     },
     extraScan: null,
   })
@@ -1197,6 +1200,27 @@ test('the fingerprint covers the credentials a cluster keeps of its own, and onl
   expect(fingerprint(dc(ownList))).not.toBe(fingerprint(sample()))
   expect(fingerprint(dc({ ...ownList, ownCredentials: [{ ...own, authPassphrase: 'rotated-auth-2027' }] })))
     .not.toBe(fingerprint(dc(ownList)))
+})
+
+// Each complete credential has a fingerprint of its own, by the key its match has, so the history can
+// tell which list was edited in place: the setup's apart from a cluster's own.
+test('the snapshot keeps a fingerprint of each complete credential, the setup\'s and each cluster\'s own', () => {
+  const prints = (s: NetworkAgentState) => snapshotOfStep2(s).credentialFingerprints
+  const ownList = { credentials: 'own' as const, ownCredentials: [own], nextCredentialSeq: 2 }
+  const dc = (more: Partial<ReturnType<typeof testCluster>>) =>
+    withCluster(sample(), testCluster('data-center', 'Data center', '10.10.0.0/20', more))
+
+  expect(Object.keys(prints(sample()) ?? {})).toEqual(['cred-1', 'cred-2'])
+  expect(Object.keys(prints(dc(ownList)) ?? {})).toEqual(['cred-1', 'cred-2', 'data-center:data-center-cred-1'])
+  // A cluster on the setup's list, or one holding credentials it doesn't use, keeps none.
+  expect(prints(dc({}))).toEqual(prints(sample()))
+  expect(prints(dc({ ownCredentials: [own], nextCredentialSeq: 2 }))).toEqual(prints(sample()))
+  // One credential edited in place moves its own fingerprint only.
+  const rotated = prints(dc({ ...ownList, ownCredentials: [{ ...own, authPassphrase: 'rotated-auth-2027' }] }))
+  const before = prints(dc(ownList))
+  expect(rotated?.['data-center:data-center-cred-1']).not.toBe(before?.['data-center:data-center-cred-1'])
+  expect(rotated?.['cred-1']).toBe(before?.['cred-1'])
+  expect(rotated?.['cred-2']).toBe(before?.['cred-2'])
 })
 
 // While the first discovery runs, a cluster's ranges and the list of its own credentials are what it

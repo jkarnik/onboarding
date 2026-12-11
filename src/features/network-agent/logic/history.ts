@@ -6,6 +6,7 @@ import type {
   Cluster, DiscoverySnapshot, ExclusionRule, NetworkAgentState, PollKind, PollSetting, SavedVersion,
 } from '../types'
 import { clustersInForce, possessive } from './clusters'
+import { matchKey } from './deviceCredentials'
 import {
   devicesInForce, discoveryView, foundDevices, isMerged, liveMonitorAction, pingRespondersFound,
   scannedBySave, snapshotOfStep2, standardNameOf,
@@ -653,23 +654,53 @@ function ownListIds(snapshot: DiscoverySnapshot): string {
   return own.map(({ id }) => id).sort().join('\n')
 }
 
-// Whether two snapshots try different credentials: other ids, the same ids in another order (they are
-// tried in order), or one edited in place, which only the fingerprint tells. A snapshot made before the
-// fingerprint was kept has none, and then only the ids can tell. The fingerprint holds the lists of the
-// clusters that try their own too (04 Task 1), so it changes when a cluster switches between the setup's
-// list and its own, or comes or goes with one, though no credential was edited: each of those is told as
-// the cluster's own version (clusterChanges), so the fingerprint speaks only when the same clusters have
-// lists of their own on both sides. Then it tells the setup's list edited in place, and a cluster's own
-// list edited in place or given another credential, while it stays on its own: "Changed the SNMP
-// credentials". A save that does a switch and edits a list in place tells the switch alone, as the
-// fingerprint can't tell the two apart.
+// Whether two lists of credential ids are the same ids in the same order (they are tried in order).
+const sameIdList = (ids: readonly string[], others: readonly string[]): boolean =>
+  ids.length === others.length && ids.every((id, i) => id === others[i])
+
+// Whether a credential of a list that has the same ids in both snapshots was edited in place: it has
+// another fingerprint of its own in the second. The list is the setup's (`owner` null) or a cluster's own.
+// A credential that has no fingerprint on either side can't tell, and is no difference.
+function editedInPlace(
+  a: DiscoverySnapshot, b: DiscoverySnapshot, owner: string | null, ids: readonly string[],
+): boolean {
+  return ids.some((id) => {
+    const key = matchKey(owner, id)
+    const [was, now] = [a.credentialFingerprints?.[key], b.credentialFingerprints?.[key]]
+    return was !== undefined && now !== undefined && was !== now
+  })
+}
+
+// Whether a cluster that tries its own list in both snapshots has another list in the second: other ids,
+// or one of them edited in place.
+function ownListChanged(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
+  return (a.clusters ?? []).some((was) => {
+    const now = (b.clusters ?? []).find(({ id }) => id === was.id)
+    if (was.credentialIds === null || now === undefined || now.credentialIds === null) return false
+    return !sameIdList(was.credentialIds, now.credentialIds) || editedInPlace(a, b, was.id, was.credentialIds)
+  })
+}
+
+// Whether two snapshots try different credentials. The setup's list is compared apart from each
+// cluster's own, so what a cluster does with its list (it switches between the setup's and its own, or
+// comes or goes with one) is told as the cluster's own version (clusterChanges), and never hides a change
+// to a list beside it in the same save. The setup's list differs when it has other ids, or the same ones
+// in another order, or a credential edited in place, which only the fingerprint of each credential tells.
+// A cluster's own list differs the same way, for a cluster that tries its own on both sides, and is
+// told as "Changed the SNMP credentials" too. A snapshot made before the credentials were kept one by one
+// has only the fingerprint of them all, and one made before that, none, so then only the ids can tell.
+// The fingerprint of them all holds the clusters' own lists as well, so it changes when a cluster
+// switches or comes or goes with a list, though no credential was edited, and speaks only when the same
+// clusters have lists of their own on both sides: there, a save that does a switch and edits a list in
+// place tells the switch alone.
 function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
-  const sameIds =
-    a.credentialIds.length === b.credentialIds.length &&
-    a.credentialIds.every((id, i) => id === b.credentialIds[i])
-  if (!sameIds) return true
+  if (!sameIdList(a.credentialIds, b.credentialIds)) return true
   const [x, y] = [a.credentialsFingerprint, b.credentialsFingerprint]
-  return x !== undefined && y !== undefined && x !== y && ownListIds(a) === ownListIds(b)
+  if (x === undefined || y === undefined || x === y) return false
+  if (a.credentialFingerprints === undefined || b.credentialFingerprints === undefined) {
+    return ownListIds(a) === ownListIds(b)
+  }
+  return editedInPlace(a, b, null, a.credentialIds) || ownListChanged(a, b)
 }
 
 // What a volume of flow or syslog counts, and the kinds' answers a volume goes with: a snapshot's, or a

@@ -62,6 +62,24 @@ test('a snapshot saved before the matches were kept has none, and so does one wh
   }
 })
 
+// The fingerprint of each credential is kept as the discovery writes it: an entry that isn't one is
+// dropped, and a snapshot saved before they were kept, or with something else in their place, has none.
+test('the fingerprints a snapshot kept for each credential are kept, and an entry that isn\'t one is dropped', () => {
+  const credentialFingerprints = {
+    'cred-1': '1a2b3c4d', 'dc:dc-cred-1': 'ff', 'cred-3': 4, 'cred-4': null,
+    'cred-5': 'not a fingerprint', 'cred-6': '1a2b3c4d5',
+  }
+  expect(normalizeSnapshot({ ...SNAPSHOT, credentialFingerprints })?.credentialFingerprints)
+    .toEqual({ 'cred-1': '1a2b3c4d', 'dc:dc-cred-1': 'ff' })
+})
+
+test('a snapshot saved before each credential\'s fingerprint was kept has none, nor one that isn\'t a record', () => {
+  expect(normalizeSnapshot(SNAPSHOT)).toStrictEqual(SNAPSHOT)
+  for (const credentialFingerprints of ['1a2b3c4d', ['1a2b3c4d'], null, 3]) {
+    expect(normalizeSnapshot({ ...SNAPSHOT, credentialFingerprints })?.credentialFingerprints).toBeUndefined()
+  }
+})
+
 // What is saved loads back whole: the clusters keep the number their addresses were built from, and the
 // credentials' matches are kept.
 test('a snapshot with clusters and matches loads back as it was saved', () => {

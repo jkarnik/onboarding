@@ -347,17 +347,23 @@ function credentialsFingerprintOf(complete: readonly SnmpCredential[], clusters:
   return fingerprintOf(JSON.stringify(own.length === 0 ? setup : [setup, own]))
 }
 
-// Which of the sample's credentials each complete credential is, for the snapshot's `credentialMatches`.
-function credentialMatchesOf(
-  complete: readonly SnmpCredential[], clusters: readonly Cluster[],
+// What `of` makes of each complete credential, the setup's and each cluster's own, by the key matchKey
+// makes from the credential's id and its cluster: the snapshot's `credentialMatches` (the sample's
+// credential each one is) and its `credentialFingerprints` (each one alone, so an edit in place can be
+// told from a cluster that comes, goes or switches).
+function byCredential(
+  complete: readonly SnmpCredential[], clusters: readonly Cluster[], of: (c: SnmpCredential) => string,
 ): Record<string, string> {
-  const matches: Record<string, string> = {}
-  for (const c of complete) matches[matchKey(null, c.id)] = credentialMatch(c)
+  const kept: Record<string, string> = {}
+  for (const c of complete) kept[matchKey(null, c.id)] = of(c)
   for (const cluster of clusters) {
-    for (const c of completeOwn(cluster)) matches[matchKey(cluster.id, c.id)] = credentialMatch(c)
+    for (const c of completeOwn(cluster)) kept[matchKey(cluster.id, c.id)] = of(c)
   }
-  return matches
+  return kept
 }
+
+// A credential's fingerprint on its own.
+const credentialFingerprintOf = (c: SnmpCredential): string => fingerprintOf(JSON.stringify(credentialParts(c)))
 
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
 // credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
@@ -365,7 +371,8 @@ function credentialMatchesOf(
 // and each cluster's answers (snapshotCluster, which keeps only the ids of a cluster's own complete
 // credentials, whose own complete credentials the fingerprint covers as well as the setup's). The
 // secrets are kept nowhere: what the credentials found is kept as the match each one is
-// (credentialMatches, types.ts), which is what the devices found and each device's answer come from.
+// (credentialMatches, types.ts), which is what the devices found and each device's answer come from,
+// and what tells one edited in place as a fingerprint of each one alone (credentialFingerprints).
 // It is what a discovery runs over (startDiscovery), and what saving step 2 after the first discovery
 // takes as the one in force (applyLiveMonitor). From then on, the difference between it and the
 // snapshot in force is what step 2's button would save (liveSaveLine in history.ts words it once
@@ -383,7 +390,8 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     flowRate,
     syslogRate,
     clusters: clusters.map(snapshotCluster),
-    credentialMatches: credentialMatchesOf(complete, clusters),
+    credentialMatches: byCredential(complete, clusters, credentialMatch),
+    credentialFingerprints: byCredential(complete, clusters, credentialFingerprintOf),
   }
 }
 
@@ -437,17 +445,19 @@ function takeClusterAnswers(
 
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
 // `current`, the snapshot in force: the flow and syslog answers, the fingerprint of the credentials,
-// with the matches they have (they change together, so a credential edited in place is taken whole)
-// and the expected volumes as typed, and each cluster's IP exclusions, flow and syslog answers and
-// volumes (takeClusterAnswers). What `snapshot` scans is not read: Start discovery calls this only when
-// it scans what `current` does (sameScan), and takeAnswersInForce whatever it scans. If `current` has
-// them already, the same state comes back.
+// with the matches and the fingerprints of each one they have (they change together, so a credential
+// edited in place is taken whole) and the expected volumes as typed, and each cluster's IP exclusions,
+// flow and syslog answers and volumes (takeClusterAnswers). What `snapshot` scans is not read: Start
+// discovery calls this only when it scans what `current` does (sameScan), and takeAnswersInForce
+// whatever it scans. If `current` has them already, the same state comes back.
 function takeUnscanned(
   s: NetworkAgentState,
   current: DiscoverySnapshot,
   snapshot: DiscoverySnapshot,
 ): NetworkAgentState {
-  const { flow, syslog, credentialsFingerprint, credentialMatches, flowRate, syslogRate } = snapshot
+  const {
+    flow, syslog, credentialsFingerprint, credentialMatches, credentialFingerprints, flowRate, syslogRate,
+  } = snapshot
   const clusters = takeClusterAnswers(current.clusters, snapshot.clusters)
   const same =
     current.flow === flow &&
@@ -461,7 +471,7 @@ function takeUnscanned(
   const taken = {
     ...current, flow, syslog, credentialsFingerprint, flowRate, syslogRate,
     ...(clusters === current.clusters ? {} : { clusters }),
-    ...(edited ? { credentialMatches } : {}),
+    ...(edited ? { credentialMatches, credentialFingerprints } : {}),
   }
   return { ...s, discovery: { ...s.discovery, snapshot: taken } }
 }
@@ -485,8 +495,8 @@ export function takeAnswersInForce(s: NetworkAgentState): NetworkAgentState {
   if (current === null || savedMonitor(s) !== null) return s
   const inForce = snapshotOfStep2(s)
   const sameCredentials = sameCredentialLists(current, inForce)
-  const { credentialsFingerprint, credentialMatches } = sameCredentials ? inForce : current
-  return takeUnscanned(s, current, { ...inForce, credentialsFingerprint, credentialMatches })
+  const { credentialsFingerprint, credentialMatches, credentialFingerprints } = sameCredentials ? inForce : current
+  return takeUnscanned(s, current, { ...inForce, credentialsFingerprint, credentialMatches, credentialFingerprints })
 }
 
 // One tick of a discovery that is running: it is done on the tick that makes the last one it needs.
