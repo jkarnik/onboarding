@@ -2,15 +2,18 @@ import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
-import { failMachine } from './failover'
+import { failMachine, putInOtherNetwork } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
 import { PAUSED_FOR_UPGRADE, fleetMachineRows, pollFigures, rateText } from './machineRows'
 import type { FleetMachineRow } from './machineRows'
 import { setNeverScanText } from './monitor'
-import { raiseFlowVolume, roleCapacityAlerts, takesOne } from './roleCapacity'
+import { clusterMachines } from './places'
 import {
-  discovered, named, nameOf, sampleReady, savedAs, settle, startedFleet, startedPingingFleet,
-  startedWithoutFailover, withPingOnly, withStatus,
+  clusterCapacityAlerts, growSmallClusters, raiseFlowVolume, roleCapacityAlerts, takesOne,
+} from './roleCapacity'
+import {
+  dcFlow, dcLive, discovered, named, nameOf, sampleReady, savedAs, settle, smallClusters, startedFleet,
+  startedPingingFleet, startedWithoutFailover, withPingOnly, withStatus,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
 
@@ -85,7 +88,8 @@ test('each flow and syslog machine holds its own address', () => {
   // its network in is 0.1 kB/s for each record a second, and out is 15% of in, 23 kB/s: a rate under
   // 0.1 MB/s is written in kB/s, so a machine that sends flow on does not read as sending none.
   expect(rows[THIRTEEN]).toEqual({
-    name: THIRTEEN, role: 'Flow · holds 10.20.0.31 UDP 9995', status: 'Online', version: '2.4.0',
+    name: THIRTEEN, role: 'Flow · holds 10.20.0.31 UDP 9995',
+    clusters: [], status: 'Online', version: '2.4.0',
     share: '1,500 records a second', paused: false, load: 75,
     cpu: 60, memory: 68, disk: 20, networkIn: '0.2 MB/s', networkOut: '23 kB/s',
     successRate: null, timeouts: null, responseMs: null,
@@ -118,7 +122,7 @@ test('the failover row', () => {
   // Nothing is asked of the failover machine until another fails, so its share is none, it has no
   // load to be full, and its host is idle: only the system and the agent are on it.
   expect(byName(up())[FAILOVER]).toEqual({
-    name: FAILOVER, role: 'Failover', status: 'Online', version: '2.4.0',
+    name: FAILOVER, role: 'Failover', clusters: [], status: 'Online', version: '2.4.0',
     share: 'none; stands in for any machine', paused: false, load: null,
     cpu: 0, memory: 0, disk: 18, networkIn: '0 kB/s', networkOut: '0 kB/s',
     successRate: null, timeouts: null, responseMs: null,
@@ -130,7 +134,7 @@ test('an SNMP row has poll figures, a data row has none', () => {
   // -01 answers every poll in 18 ms. Its host: 710 devices are 69% of a core, so 55% CPU and 62%
   // memory, with 0.8 kB/s of network in for each device.
   expect(rows[ONE]).toEqual({
-    name: ONE, role: 'SNMP polling', status: 'Online', version: '2.4.0',
+    name: ONE, role: 'SNMP polling', clusters: [], status: 'Online', version: '2.4.0',
     share: '710 devices · 10.10.0.0/21', paused: false, load: 69,
     cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '85 kB/s',
     successRate: '100.0%', timeouts: 0, responseMs: 18,
@@ -176,7 +180,7 @@ test("a failed machine reads Offline with no figures, and the failover machine's
   const taken = failMachine(up(), nameOf(2))
   const rows = byName(taken)
   expect(rows[TWO]).toEqual({
-    name: TWO, role: 'Failover', status: 'Offline', version: '2.4.0',
+    name: TWO, role: 'Failover', clusters: [], status: 'Offline', version: '2.4.0',
     share: 'none', paused: false, ...NO_FIGURES,
   })
   // -23 holds the slot now, with its share. Its container starts as the slot's, so it has no poll
@@ -219,7 +223,7 @@ test("a syslog takeover has the same short gap: no load until its container runs
 
 test('the failover machine itself, failed, stands in for nothing', () => {
   expect(byName(failMachine(up(), FAILOVER))[FAILOVER]).toEqual({
-    name: FAILOVER, role: 'Failover', status: 'Offline', version: '2.4.0',
+    name: FAILOVER, role: 'Failover', clusters: [], status: 'Offline', version: '2.4.0',
     share: 'none', paused: false, ...NO_FIGURES,
   })
 })
@@ -229,7 +233,7 @@ test('a failed machine with no failover machine keeps its role, and its work wai
   // what the work is, and nothing is reported.
   const waiting = byName(failMachine(startedWithoutFailover(), nameOf(5)))
   expect(waiting[nameOf(5)]).toEqual({
-    name: nameOf(5), role: 'SNMP polling', status: 'Offline', version: '2.4.0',
+    name: nameOf(5), role: 'SNMP polling', clusters: [], status: 'Offline', version: '2.4.0',
     share: '868 devices · 10.64.0.0/22', paused: false, ...NO_FIGURES,
   })
   // Nobody else takes it up: the other machines keep their shares and loads.
@@ -249,7 +253,7 @@ test('upgrading and standing in', () => {
   // Its work is not paused, though: -23 does it, and -01's share says where.
   const turn = byName(tickUpgrade(all, UPGRADE_TICKS))
   expect(turn[ONE]).toEqual({
-    name: ONE, role: 'SNMP polling', status: 'Upgrading to 2.4.1', version: '2.4.0',
+    name: ONE, role: 'SNMP polling', clusters: [], status: 'Upgrading to 2.4.1', version: '2.4.0',
     share: `710 devices · 10.10.0.0/21; running on ${FAILOVER}`, paused: false, load: 0,
     cpu: 0, memory: 0, disk: 18, networkIn: '0 kB/s', networkOut: '0 kB/s',
     successRate: null, timeouts: null, responseMs: null,
@@ -257,7 +261,7 @@ test('upgrading and standing in', () => {
   // -23's row carries -01's share, load, host figures and polls, as -01's row did, and its share
   // says whom it stands in for.
   expect(turn[FAILOVER]).toEqual({
-    name: FAILOVER, role: 'Failover', status: `Standing in for ${ONE}`, version: '2.4.1',
+    name: FAILOVER, role: 'Failover', clusters: [], status: `Standing in for ${ONE}`, version: '2.4.1',
     share: `710 devices · 10.10.0.0/21; stands in for ${ONE}`, paused: false, load: 69,
     cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '85 kB/s',
     successRate: '100.0%', timeouts: 0, responseMs: 18,
@@ -310,7 +314,7 @@ test("without a failover machine the upgrading machine's work pauses", () => {
   const all = upgradeAll(offerUpgrade(startedWithoutFailover()))
   expect(all.upgrade.current).toBe(ONE)
   expect(byName(all)[ONE]).toEqual({
-    name: ONE, role: 'SNMP polling', status: 'Upgrading to 2.4.1', version: '2.4.0',
+    name: ONE, role: 'SNMP polling', clusters: [], status: 'Upgrading to 2.4.1', version: '2.4.0',
     share: PAUSED_FOR_UPGRADE, paused: true, load: 0,
     cpu: 0, memory: 0, disk: 18, networkIn: '0 kB/s', networkOut: '0 kB/s',
     successRate: null, timeouts: null, responseMs: null,
@@ -399,7 +403,7 @@ test('either sign of a machine that has stopped responding is enough', () => {
   const listed = { ...s, recovery: { ...s.recovery, failed: [nameOf(5)] } }
   for (const state of [status, listed]) {
     expect(byName(state)[nameOf(5)]).toEqual({
-      name: nameOf(5), role: 'SNMP polling', status: 'Offline', version: '2.4.0',
+      name: nameOf(5), role: 'SNMP polling', clusters: [], status: 'Offline', version: '2.4.0',
       share: '868 devices · 10.64.0.0/22', paused: false, ...NO_FIGURES,
     })
   }
@@ -428,7 +432,7 @@ test('a Ping only row says the role and its devices, with the load of its core',
   // its container. A pinged device brings in a tenth of what a polled one does (0.08 kB/s), so the
   // 58 bring in 4.6 kB/s, with 15% of that going out.
   expect(rows[PING]).toEqual({
-    name: PING, role: 'Ping only', status: 'Online', version: '2.4.0', share: '58 devices',
+    name: PING, role: 'Ping only', clusters: [], status: 'Online', version: '2.4.0', share: '58 devices',
     paused: false, load: 1, cpu: 0, memory: 1, disk: 20, networkIn: '5 kB/s', networkOut: '1 kB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
@@ -453,7 +457,7 @@ test("a Ping only machine's load is the figure of its role's capacity alert", ()
 test('a failed Ping only machine reads Offline, and the failover machine takes its devices', () => {
   const taken = byName(failMachine(startedPingingFleet(), PING))
   expect(taken[PING]).toEqual({
-    name: PING, role: 'Failover', status: 'Offline', version: '2.4.0',
+    name: PING, role: 'Failover', clusters: [], status: 'Offline', version: '2.4.0',
     share: 'none', paused: false, ...NO_FIGURES,
   })
   // The standing-in machine reads the failed one's figures, network included.
@@ -490,4 +494,121 @@ test('a Ping only machine upgrades with the failover machine standing in for it'
   expect(byName(tickUpgrade(bare, 12 * UPGRADE_TICKS))[PING]).toMatchObject({
     role: 'Ping only', status: 'Upgrading to 2.4.1', share: PAUSED_FOR_UPGRADE, paused: true, load: 0,
   })
+})
+
+// The rows of a setup with a cluster (Task 5b), on Data center's setup, live (dcLive): Data center keeps
+// 4,000 flow records and 800 syslog messages a second on machines of its own, 3 for flow and 1 for syslog,
+// at their own addresses (10.30.1.31 to .33, 10.30.1.41) and with a trap address of their own, 10.30.1.23.
+// The setup's machines keep the setup's (10.20.0.x). Built once: no test changes a state in place.
+let dcBuilt: NetworkAgentState | undefined
+function dc(): NetworkAgentState {
+  if (dcBuilt === undefined) dcBuilt = dcLive()
+  return dcBuilt
+}
+
+test("a cluster's flow and syslog machines hold the cluster's addresses and take its live share", () => {
+  const rows = byName(dc())
+  const [first, second, third] = dcFlow(dc())
+  expect(rows[first]).toMatchObject({
+    role: 'Flow · holds 10.30.1.31 UDP 9995', share: '1,333 records a second', load: 67,
+    clusters: ['Data center'],
+  })
+  expect(rows[second].role).toBe('Flow · holds 10.30.1.32 UDP 9995')
+  expect(rows[third].role).toBe('Flow · holds 10.30.1.33 UDP 9995')
+  // Its syslog machine is the one after its flow machines: 800 messages a second on one machine.
+  const syslog = fleetMachineRows(dc()).find(({ role }) => role.startsWith('Syslog'))
+  expect(syslog).toMatchObject({
+    role: 'Syslog · holds 10.30.1.41 UDP 514', share: '800 messages a second', load: 40,
+    clusters: ['Data center'],
+  })
+})
+
+test("the setup's own machines keep the setup's addresses, with no cluster", () => {
+  const rows = fleetMachineRows(dc()).filter(({ clusters }) => clusters.length === 0)
+  expect(rows.map(({ role }) => role)).toEqual([
+    'SNMP polling · holds 10.20.0.23 UDP 162', ...Array(8).fill('SNMP polling'),
+    ...Array.from({ length: 5 }, (_, i) => `Flow · holds 10.20.0.${31 + i} UDP 9995`),
+    'Syslog · holds 10.20.0.41 UDP 514', 'Syslog · holds 10.20.0.42 UDP 514', 'Failover',
+  ])
+})
+
+test('the machine that holds a trap address says so in its role, the setup\'s and a cluster\'s', () => {
+  const rows = byName(dc())
+  const [first, second] = clusterMachines(dc(), 'data-center')
+  expect(rows[nameOf(1)].role).toBe('SNMP polling · holds 10.20.0.23 UDP 162')
+  expect(rows[first].role).toBe('SNMP polling · holds 10.30.1.23 UDP 162')
+  // Another machine of Data center's polls its devices and holds no address.
+  expect(rows[second].role).toBe('SNMP polling')
+})
+
+test("once the machine holding a cluster's trap address has failed, the failover machine holds it", () => {
+  const [first] = clusterMachines(dc(), 'data-center'), [standIn] = dc().fleet.roles.failover
+  const rows = byName(failMachine(dc(), first))
+  expect(rows[standIn]).toMatchObject({
+    role: 'SNMP polling · holds 10.30.1.23 UDP 162', clusters: ['Data center'],
+  })
+  // The failed machine keeps the role it had, and no address: it went with the work.
+  expect(rows[first]).toMatchObject({ role: 'SNMP polling', status: 'Offline', clusters: ['Data center'] })
+})
+
+test("a cluster's failed machine keeps the role it had, and the failover machine in its place says it stands in", () => {
+  const [flow] = dcFlow(dc()), [standIn] = dc().fleet.roles.failover
+  const rows = byName(failMachine(dc(), flow))
+  // The failed machine holds no role in the lists (a cluster's machine never waits as a failover machine),
+  // but its row still says what it was: Flow, with the address gone to the machine in its place.
+  expect(rows[flow]).toMatchObject({
+    role: 'Flow', status: 'Offline', share: 'none', clusters: ['Data center'], ...NO_FIGURES,
+  })
+  // The failover machine holds the slot and its address, for Data center, until the cluster has a machine again.
+  expect(rows[standIn]).toMatchObject({
+    role: 'Flow · holds 10.30.1.31 UDP 9995', status: `Standing in for ${flow}`,
+    share: '1,333 records a second', clusters: ['Data center'],
+  })
+  // The cluster's other machines are as they were.
+  expect(rows[dcFlow(dc())[1]]).toMatchObject({ role: 'Flow · holds 10.30.1.32 UDP 9995', status: 'Online' })
+})
+
+test("the setup's failed machine is a failover machine, and the machine in its place is online", () => {
+  // Only a cluster's place is stood in at: the setup's own work moves to the failover machine for good.
+  const rows = byName(failMachine(up(), THIRTEEN))
+  expect(rows[THIRTEEN]).toMatchObject({ role: 'Failover', status: 'Offline' })
+  expect(rows[FAILOVER]).toMatchObject({ role: 'Flow · holds 10.20.0.31 UDP 9995', status: 'Online' })
+})
+
+test("in another network a cluster's failed machine keeps its trap address, and the failover machine has none", () => {
+  const away = putInOtherNetwork(dc(), 'data-center')
+  const [first] = clusterMachines(away, 'data-center'), [standIn] = away.fleet.roles.failover
+  const rows = byName(failMachine(away, first))
+  expect(rows[first]).toMatchObject({ role: 'SNMP polling · holds 10.30.1.23 UDP 162', status: 'Offline' })
+  expect(rows[standIn]).toMatchObject({ role: 'SNMP polling', status: `Standing in for ${first}` })
+})
+
+// Stores north and Stores south, 232 devices together, on the one machine named for both (-02; the first
+// machine, -01, polls for the setup), monitoring started: 23% of what the machine takes. The Demo's "Grow the
+// small store clusters" has their devices send four times as much, which fills it (Q25b): the alert says 90%.
+const PAIR = ['stores-north', 'stores-south']
+const sharingPair = (): NetworkAgentState =>
+  joinMachine(settle(startRoles(smallClusters())), { clusters: PAIR })
+const [SHARED, OWN] = [nameOf(2), nameOf(3)]
+
+test('the machine two clusters share names both, and its load is what they load, the alert\'s figure', () => {
+  const small = byName(sharingPair())[SHARED]
+  expect(small).toMatchObject({ clusters: ['Stores north', 'Stores south'], load: 23 })
+  // Grown, the same 232 devices load 928 of the 1,030 the machine takes, which is the alert's 90%, and
+  // the row says so, with the same share of the machine's CPU and memory.
+  const grown = growSmallClusters(sharingPair())
+  const [alert] = clusterCapacityAlerts(grown)
+  expect(alert.percent).toBe(90)
+  expect(byName(grown)[SHARED]).toMatchObject({
+    share: small.share, load: alert.percent, cpu: 72, memory: 81, clusters: ['Stores north', 'Stores south'],
+  })
+})
+
+test('a shared machine names only the clusters it polls, and reads the load of those', () => {
+  // A machine named for Stores south alone takes its place, so the shared machine polls Stores north and
+  // names it alone, at 45% of what it takes, the alert's old figure for it. The new machine names the other.
+  const s = joinMachine(growSmallClusters(sharingPair()), { clusters: ['stores-south'] })
+  const rows = byName(s)
+  expect(rows[SHARED]).toMatchObject({ clusters: ['Stores north'], load: 45 })
+  expect(rows[OWN]).toMatchObject({ clusters: ['Stores south'], load: 45 })
 })

@@ -370,14 +370,23 @@ test('the fades are not read out and take no clicks', () => {
 // A machine named for clusters says which in its first cell, under its name (Q17): there is no column
 // for them, as the table has no room for one.
 test("a cluster's machine names its cluster under its name, and the setup's machines name none", () => {
-  // West's machine and then one named for West and North together, the first machine being the setup's.
+  // A machine named for West and North together, the first machine being the setup's: it polls both.
+  updateState(() => settle(joinMachine(withClustersLive(), { clusters: ['west', 'north'] })))
+  render(<FleetMachinesTable />)
+
+  expect(rowOf(nameOf(1)).Machine).toEqual([nameOf(1)])
+  expect(rowOf(nameOf(2)).Machine).toEqual([nameOf(2), 'West and North'])
+})
+
+// A machine two clusters share names only the ones it polls (Q25): West has a machine of its own, which
+// takes West's devices before the machine shared with North does.
+test("a machine named for two clusters names only the one it polls once the other has a machine of its own", () => {
   const west = settle(joinMachine(withClustersLive(), { clusters: ['west'] }))
   updateState(() => settle(joinMachine(west, { clusters: ['west', 'north'] })))
   render(<FleetMachinesTable />)
 
-  expect(rowOf(nameOf(1)).Machine).toEqual([nameOf(1)])
   expect(rowOf(nameOf(2)).Machine).toEqual([nameOf(2), 'West'])
-  expect(rowOf(nameOf(3)).Machine).toEqual([nameOf(3), 'West and North'])
+  expect(rowOf(nameOf(3)).Machine).toEqual([nameOf(3), 'North'])
 })
 
 test("the machines of a cluster's flow and syslog name it, and a failover machine standing in names it too", () => {
@@ -392,12 +401,17 @@ test("the machines of a cluster's flow and syslog name it, and a failover machin
   unmount()
 
   // The flow machine fails and the failover machine takes its place: it holds the cluster's flow slot
-  // and works for the cluster, and so says so, while the machine that failed keeps its own.
+  // and works for the cluster, and so says so, and that it stands in for the machine that failed, which
+  // keeps its own cluster and its role.
   updateState(() => failMachine(live, first))
   render(<FleetMachinesTable />)
-  expect(rowOf(failover)).toMatchObject({ Machine: [failover, 'Data center'], Status: ['Online'] })
+  expect(rowOf(failover)).toMatchObject({
+    Machine: [failover, 'Data center'], Status: [`Standing in for ${first}`],
+  })
   expect(rowOf(failover).Role[0]).toMatch(/^Flow/)
-  expect(rowOf(first)).toMatchObject({ Machine: [first, 'Data center'], Status: ['Offline'] })
+  expect(rowOf(first)).toMatchObject({
+    Machine: [first, 'Data center'], Role: ['Flow'], Status: ['Offline'],
+  })
 })
 
 test("a failover machine standing in while a cluster's machine upgrades names that cluster", () => {

@@ -7,7 +7,9 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { ClusterDiagrams } from '../golive/ClusterDiagrams'
 import { RoutingDiagram } from '../golive/RoutingDiagram'
+import { clustersInForce } from '../logic/clusters'
 import { fleetMachineRows } from '../logic/machineRows'
 import { clusterCapacityAlerts, roleCapacityAlerts } from '../logic/roleCapacity'
 import { routing } from '../logic/routing'
@@ -20,6 +22,7 @@ import { agentIntegration } from '../logic/summary'
 import { upgradeBanner } from '../logic/upgrade'
 import { LIVE_NOTES } from '../notes/liveNotes'
 import { SetupPicker } from '../SetupPicker'
+import type { NetworkAgentState } from '../types'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { CapacityAlerts } from './CapacityAlerts'
 import { CredentialAlerts } from './CredentialAlerts'
@@ -149,18 +152,30 @@ function Machines() {
   return <Noted note={LIVE_NOTES.overviewFailover}>{table}</Noted>
 }
 
+// Whether the setup, or with an id a cluster, has a diagram of flow or of syslog to draw: it has machines
+// planned for the kind, which is what a kind that is on has (routing, routing.ts).
+const hasDiagram = (s: NetworkAgentState, clusterId: string | null): boolean =>
+  (['flow', 'syslog'] as const).some((kind) => routing(s, kind, clusterId) !== null)
+
 // The diagrams of flow and of syslog, as step 6 draws them, with each machine at its own address, its
-// share as it is now, and the addresses listed with Copy. The section is left out when neither kind is
-// on, as step 6's row of diagrams is, because it would have nothing to show under its heading.
+// share as it is now, and the addresses listed with Copy: the setup's two, then those of each cluster
+// that keeps flow or syslog on machines of its own, at its own addresses (ClusterDiagrams). The section is
+// left out when neither the setup nor a cluster has either kind, as step 6's row of diagrams is, because
+// it would have nothing to show under its heading. A cluster that keeps all of a kind leaves the setup no
+// machine for it, so the setup's own diagram is left out then and the cluster's stands alone.
 function FlowAndSyslog() {
   const state = useNetworkAgent()
-  if (routing(state, 'flow') === null && routing(state, 'syslog') === null) return null
+  const setupHas = hasDiagram(state, null)
+  if (!setupHas && !clustersInForce(state).some(({ id }) => hasDiagram(state, id))) return null
   return (
     <Section title="Flow and syslog">
-      <div style={DIAGRAMS}>
-        <RoutingDiagram kind="flow" />
-        <RoutingDiagram kind="syslog" />
-      </div>
+      {setupHas && (
+        <div style={DIAGRAMS}>
+          <RoutingDiagram kind="flow" />
+          <RoutingDiagram kind="syslog" />
+        </div>
+      )}
+      <ClusterDiagrams />
     </Section>
   )
 }

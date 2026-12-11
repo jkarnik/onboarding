@@ -107,10 +107,12 @@ const machinesAtHalf = (loads: readonly ClusterLoad[]): number =>
   machinesFor(loads.map((entry) => (entry.mode === 'snmp' ? { ...entry, load: entry.load / 2 } : entry)))
 
 // What one of a cluster's SNMP polling machines takes of it, or several clusters' together: the
-// devices and the ranges they sit in, in the order of the clusters and then of the addresses.
+// devices and the ranges they sit in, in the order of the clusters and then of the addresses, and what
+// they load together, which a grown cluster's devices send more of than the count says (loadsOf).
 export interface ClusterShare {
   readonly devices: number
   readonly ranges: readonly string[]
+  readonly load: number
 }
 
 interface Detail {
@@ -139,6 +141,7 @@ const detailsOf = oncePerState((s): ReadonlyArray<Readonly<Detail>> =>
     const blocks = packed.map((ranges): ClusterShare => ({
       devices: ranges.reduce((sum, { devices }) => sum + devices, 0),
       ranges: ranges.map(({ cidr }) => cidr),
+      load: totalLoad(ranges),
     }))
     return { plan, splits: splitsOf(units), atHalf: machinesAtHalf(loads), blocks }
   }))
@@ -171,18 +174,21 @@ export function clusterWhatIf(s: NetworkAgentState): number {
 // waits for its machine. `clusters` are the ids of the clusters whose block the place takes, which
 // are the ones it polls for: a shared machine that takes none of a cluster's blocks does not poll for
 // it. Worked out once for each state and shared.
-interface PlaceShare extends ClusterShare {
+export interface PlaceShare extends ClusterShare {
   readonly clusters: readonly string[]
 }
 
 const sharesByPlace = oncePerState((s): ReadonlyMap<number, PlaceShare> => {
-  const shares = new Map<number, { devices: number; ranges: string[]; clusters: string[] }>()
+  const shares = new Map<
+    number, { devices: number; ranges: string[]; load: number; clusters: string[] }
+  >()
   for (const { plan, blocks } of detailsOf(s)) {
     placesOf(s, 'snmp', plan.cluster.id).forEach((place, slot) => {
-      const share = shares.get(place) ?? { devices: 0, ranges: [], clusters: [] }
+      const share = shares.get(place) ?? { devices: 0, ranges: [], load: 0, clusters: [] }
       if (slot < blocks.length) {
         share.devices += blocks[slot].devices
         share.ranges.push(...blocks[slot].ranges)
+        share.load += blocks[slot].load
         share.clusters.push(plan.cluster.id)
       }
       shares.set(place, share)
@@ -192,8 +198,10 @@ const sharesByPlace = oncePerState((s): ReadonlyMap<number, PlaceShare> => {
 })
 
 // The share of the place of SNMP polling at this index of the role's list (sharesByPlace), or null
-// for a place that works for no cluster in force, which takes a block of the setup's plan instead.
-export function clusterShareAt(s: NetworkAgentState, place: number): ClusterShare | null {
+// for a place that works for no cluster in force, which takes a block of the setup's plan instead. It
+// says which clusters the place polls for (`clusters`), and what they load there (`load`), which is the
+// figure the group's alert reads (groupUse), so a machine's row reads the same one.
+export function clusterShareAt(s: NetworkAgentState, place: number): PlaceShare | null {
   return sharesByPlace(s).get(place) ?? null
 }
 

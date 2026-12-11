@@ -2,15 +2,10 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { StatusPill } from '../../../components/ui/StatusPill'
 import { useNetworkAgent } from '../data/networkAgentStore'
-import { clustersInForce } from '../logic/clusters'
 import { fleetMachineRows } from '../logic/machineRows'
 import type { FleetMachineRow, FleetMachineStatus } from '../logic/machineRows'
-import { placeClusters } from '../logic/places'
 import { listOf } from '../logic/planText'
-import { isWorkRole, roleOf } from '../logic/roles'
 import { countOf } from '../logic/targets'
-import { standsInFor } from '../logic/upgrade'
-import type { NetworkAgentState } from '../types'
 import { HeaderRow } from './HeaderRow'
 import { namesKept } from './namesKept'
 import { CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
@@ -24,12 +19,12 @@ import { CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 // polls SNMP, how its polls go. Eight columns in one line would be 985 px wide, more than the room the
 // notes leave the table (581 px at 1,280 and 633 at 1,366), so the second line is what lets the table
 // fit them. It is one table in place of round 1's two, of machines and of collectors, as a machine now
-// runs one container. Beyond the names of its clusters, which the table reads from the machine and its
-// place (clusterNamesOf), it works nothing out. Every figure and word comes from the rows
-// (fleetMachineRows, machineRows.ts), so the table follows a machine that joins, the work that moves to
-// the failover machine when another fails or upgrades, and a machine that is replaced. A machine that
-// has stopped responding reports nothing, so a dash stands where its load, host and polls would be, and
-// a dash stands for any figure a machine has none of, like the polls of a machine that doesn't poll.
+// runs one container. It works nothing out: every figure and word comes from the rows (fleetMachineRows,
+// machineRows.ts), the clusters under a name included, so the table follows a machine that joins, the
+// work that moves to the failover machine when another fails or upgrades, and a machine that is
+// replaced. A machine that has stopped responding reports nothing, so a dash stands where its load, host
+// and polls would be, and a dash stands for any figure a machine has none of, like the polls of a
+// machine that doesn't poll.
 //
 // No row has a button or a link, as the table has no action for a machine. With nothing in it that
 // takes the focus, the box it scrolls in takes the focus itself, as a region of its own, or a keyboard
@@ -149,15 +144,13 @@ function Field({ name, children }: { name: string; children: ReactNode }) {
 // a dash where the row has no figure. The share of a machine that runs its work on another, and the
 // status of one that stands in for another, name that machine, and the name is kept whole (namesKept):
 // the columns are narrower than a name and a line could otherwise break it at its hyphen.
-function MachineRows({ row, machines, clusters }: {
-  row: Readonly<FleetMachineRow>; machines: string[]; clusters: string[]
-}) {
+function MachineRows({ row, machines }: { row: Readonly<FleetMachineRow>; machines: string[] }) {
   return (
     <tbody>
       <tr>
         <td style={FIRST_CELL}>
           <div>{row.name}</div>
-          {clusters.length > 0 && <div style={CLUSTERS}>{listOf(clusters)}</div>}
+          {row.clusters.length > 0 && <div style={CLUSTERS}>{listOf(row.clusters)}</div>}
         </td>
         <td style={FIRST_CELL}>{row.role}</td>
         <td style={FIRST_CELL}>
@@ -232,28 +225,12 @@ function ScrollBox({ children }: { children: ReactNode }) {
   )
 }
 
-// The names of the clusters a machine works for, in the order of step 2's list: the clusters its
-// command names (`-e NR_CLUSTERS=`), or none for a machine of no cluster. The machine that holds a
-// place of a role works for the clusters of the place (placeClusters, places.ts), which follow the place
-// after a takeover, so a failover machine that took over a cluster's machine names that cluster. One
-// that stands in for a machine while it upgrades holds no place, and names the clusters of the machine
-// it stands in for (standsInFor).
-function clusterNamesOf(
-  s: NetworkAgentState, name: string, standIn: ReturnType<typeof standsInFor>,
-): string[] {
-  const held = roleOf(s, standIn !== null && standIn.by === name ? standIn.for : name)
-  const named = s.machines.find((machine) => machine.name === name)?.clusters ?? []
-  const ids = held !== null && isWorkRole(held.role) ? placeClusters(s, held.role, held.slot) : named
-  return clustersInForce(s).filter(({ id }) => ids.includes(id)).map((cluster) => cluster.name)
-}
-
 // The table of machines, in a region that scrolls sideways where the page is too narrow for it and
 // that the keyboard can reach. With no machine to show, a line says so in place of the table.
 export function FleetMachinesTable() {
   const state = useNetworkAgent()
   const rows = fleetMachineRows(state)
   const machines = rows.map(({ name }) => name)
-  const standIn = standsInFor(state)
 
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
 
@@ -264,9 +241,7 @@ export function FleetMachinesTable() {
           <HeaderRow columns={COLUMNS} />
         </thead>
         {rows.map((row) => (
-          <MachineRows
-            key={row.name} row={row} machines={machines} clusters={clusterNamesOf(state, row.name, standIn)}
-          />
+          <MachineRows key={row.name} row={row} machines={machines} />
         ))}
       </table>
     </ScrollBox>
