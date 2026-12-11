@@ -1,5 +1,6 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
+import { commandAddress } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type {
   Cluster, DiscoverySnapshot, ExclusionRule, NetworkAgentState, PollKind, PollSetting, SavedVersion,
@@ -10,7 +11,6 @@ import {
   scannedBySave, snapshotOfStep2, standardNameOf,
 } from './discovery'
 import { excludingRule, monitoredPingResponders, ruleLabel } from './exclusions'
-import { commandAddress } from './install'
 import { oncePerState } from './memo'
 import { parseVolume } from './monitor'
 import { PING_RESPONDERS } from './pingResponders'
