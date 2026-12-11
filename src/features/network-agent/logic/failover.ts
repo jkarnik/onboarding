@@ -1,10 +1,16 @@
-import type { NetworkAgentState, RecoveryState } from '../types'
+import type { Cluster, NetworkAgentState, RecoveryState } from '../types'
+import { clustersInForce, possessive } from './clusters'
 import { isConnected, machineShare } from './containers'
+import { devicesPolledBy } from './deviceStatus'
 import { setupHistory } from './history'
 import { isMachineFailed } from './machines'
+import { placeClusters } from './places'
+import { listOf } from './planText'
 import { WORK_WORDS, isWorkRole, roleOf, waitingWork } from './roles'
 import type { WorkRole } from './roles'
 import { addressOfMachine } from './routing'
+import type { AddressKind } from './routing'
+import { trapAddressesHeld } from './trapAddresses'
 import { standsInFor } from './upgrade'
 
 // A machine that stops responding (step 8), on the roles. While a failover machine is free it takes
@@ -137,18 +143,37 @@ function workText(s: NetworkAgentState, role: WorkRole, slot: number): string {
 // slot with no address. `slot` is the place in the role's list, as roleOf and a takeover give it,
 // and the address is the one the machine at that place holds (addressOfMachine, routing.ts): the
 // setup and each cluster count their slots over their own places, so a place is not its slot once
-// a cluster has machines. The rule that makes the address is routing.ts's addressIp. The banners
-// give the address without its port.
+// a cluster has machines. The rule that makes the address is routing.ts's addressIp. The lead-in of
+// a replacement (replacementTakes) gives the address without its port; the banners name a place's
+// addresses with placeAddresses, a trap address included.
 function slotAddressIp(s: NetworkAgentState, role: WorkRole, slot: number): string | null {
   if (role === 'snmp' || role === 'ping') return null
   const holder = s.fleet.roles[role][slot]
   return holder === undefined ? null : addressOfMachine(s, holder)?.ip ?? null
 }
 
-// " and its flow address 10.20.0.31" for a slot that has an address, and nothing for one that has none.
+// What a banner calls the kind of an address: "flow", "syslog" or "trap".
+const kindWord = (kind: AddressKind): string => (kind === 'traps' ? 'trap' : kind)
+
+// The addresses the place holds, as a banner names them: "flow address 10.30.1.31", "trap address
+// 10.20.0.23". They are those of the machine at the place now (the failover machine, after a
+// takeover): its flow or syslog address (addressOfMachine), the setup's or a cluster's, and the trap
+// addresses it holds (trapAddressesHeld). An address goes with its place, so the same ones are named
+// before and after a takeover. A place with none, like one of ping only, has an empty list.
+function placeAddresses(s: NetworkAgentState, role: WorkRole, slot: number): string[] {
+  const holder = s.fleet.roles[role][slot]
+  if (holder === undefined) return []
+  const own = addressOfMachine(s, holder)
+  const held = [...(own === null ? [] : [own]), ...trapAddressesHeld(s, holder)]
+  return held.map(({ kind, ip }) => `${kindWord(kind)} address ${ip}`)
+}
+
+// " and its flow address 10.20.0.31" for a place that has an address, and nothing for one that has
+// none. A place with two, say a trap address of the setup's and one of a cluster's, names both:
+// " and its trap address 10.20.0.23 and trap address 10.30.1.23".
 function addressText(s: NetworkAgentState, role: WorkRole, slot: number): string {
-  const ip = slotAddressIp(s, role, slot)
-  return ip === null ? '' : ` and its ${role} address ${ip}`
+  const named = placeAddresses(s, role, slot)
+  return named.length === 0 ? '' : ` and its ${listOf(named)}`
 }
 
 // ", restored from your saved setup (version 26, saved 2 days ago)": the version the takeover kept,
@@ -161,32 +186,104 @@ function restoredFrom(s: NetworkAgentState, takeover: RecoveryState['takeovers']
   return `, restored from your saved setup (version ${saved.version}, saved ${saved.when})`
 }
 
-// The banner about a machine that has stopped responding. Taken over: "nyc-netagent-02 stopped
-// responding. nyc-netagent-23 took over its SNMP polling (710 devices), restored from your saved
-// setup (version 26, saved 2 days ago). No re-discovery needed.", with " and its flow address
-// 10.20.0.31" after the share for a slot that has an address. Waiting in its slot: "nyc-netagent-01
-// stopped responding. Its SNMP polling (710 devices) waits for a replacement." A flow or syslog
-// machine with no failover machine free has an address that waits too, and the banner names it with
-// "wait": "nyc-netagent-21 stopped responding. Its syslog processing (1,500 messages a second) and
-// its syslog address 10.20.0.41 wait for a replacement." A failed machine that holds no slot, which
-// is the failover machine itself or one whose slot the plan dropped, has nothing waiting:
-// "nyc-netagent-23 stopped responding. It had no work to move."
-function failureBanner(s: NetworkAgentState, name: string): string {
+// The place a failed machine's work is at: the role and slot, and the takeover when a failover machine
+// took it over, or null for a machine with no work to move, which is the failover machine itself or a
+// machine whose slot the plan dropped. A takeover names the slot the work was at, and a machine whose
+// work waits still holds its slot.
+interface FailedPlace {
+  role: WorkRole
+  slot: number
+  takeover: RecoveryState['takeovers'][number] | null
+}
+
+function failedPlace(s: NetworkAgentState, name: string): FailedPlace | null {
   const takeover = s.recovery.takeovers.find(({ failed }) => failed === name)
   if (takeover !== undefined && isWorkRole(takeover.role)) {
-    const { by, role, slot } = takeover
-    const work = `${workText(s, role, slot)}${addressText(s, role, slot)}${restoredFrom(s, takeover)}`
-    return `${name} stopped responding. ${by} took over its ${work}. No re-discovery needed.`
+    return { role: takeover.role, slot: takeover.slot, takeover }
   }
   const held = roleOf(s, name)
-  if (held === null || !isWorkRole(held.role)) {
-    return `${name} stopped responding. It had no work to move.`
-  }
-  const work = workText(s, held.role, held.slot)
-  const address = addressText(s, held.role, held.slot)
+  if (held === null || !isWorkRole(held.role)) return null
+  return { role: held.role, slot: held.slot, takeover: null }
+}
+
+// The clusters in force that the work at a place is for, in the order of the command of the machine
+// that does it (`-e NR_CLUSTERS=`), or none for work of no cluster. They are the clusters the place
+// works for (placeClusters, places.ts), which follow the place after a takeover.
+function placeOwners(s: NetworkAgentState, place: FailedPlace): Cluster[] {
+  const inForce = clustersInForce(s)
+  return placeClusters(s, place.role, place.slot).flatMap((id) => inForce.filter((c) => c.id === id))
+}
+
+// The clusters in force that a failed machine's work was for, or none for a machine of no cluster and
+// for one with no work to move. A cluster's machine has the cluster's name in its banner, and its
+// command under it (RecoveryPanel).
+export function failureClusters(s: NetworkAgentState, name: string): Cluster[] {
+  const place = failedPlace(s, name)
+  return place === null ? [] : placeOwners(s, place)
+}
+
+// What a banner adds of the devices the failed machine polled, when it polled any (devicesPolledBy):
+// they had no online or offline status while nobody polled them (deviceStatus). With a failover
+// machine that took over (`by`) it was unknown until then; with none, until a replacement joins.
+function statusText(s: NetworkAgentState, place: FailedPlace): string {
+  const holder = s.fleet.roles[place.role][place.slot]
+  if (holder === undefined || devicesPolledBy(s, holder).length === 0) return ''
+  return place.takeover === null
+    ? ' Their online or offline status is unknown until a replacement joins.'
+    : ` Their online or offline status was unknown until ${place.takeover.by} took over.`
+}
+
+// The banner for a machine whose work waits: "nyc-netagent-01 stopped responding. Its SNMP polling
+// (710 devices) waits for a replacement. Their online or offline status is unknown until a replacement
+// joins."
+function waitingBanner(s: NetworkAgentState, name: string, place: FailedPlace): string {
+  const work = workText(s, place.role, place.slot)
+  const address = addressText(s, place.role, place.slot)
   // The work and its address are two things that wait: "wait" with an address, "waits" without.
   const verb = address === '' ? 'waits' : 'wait'
-  return `${name} stopped responding. Its ${work}${address} ${verb} for a replacement.`
+  return `${name} stopped responding. Its ${work}${address} ${verb} for a replacement.${statusText(s, place)}`
+}
+
+// The banner for a cluster's machine, in spec §4's words: "Data center's machine nyc-netagent-05 is
+// down. The failover machine is standing in and took over its flow address 10.30.1.31. Bring
+// nyc-netagent-05 back, or set up another machine for Data center." Clusters named together read "West
+// and North's machine". It says nothing of the devices' status, which has no antecedent in it. With no
+// failover machine free it is the waiting banner with the same ending (Bring …), whose own words name
+// the work and its address and the devices, if it has any.
+function clusterBanner(
+  s: NetworkAgentState, name: string, place: FailedPlace, clusters: readonly Cluster[],
+): string {
+  const owners = listOf(clusters.map((cluster) => cluster.name))
+  const bring = `Bring ${name} back, or set up another machine for ${owners}.`
+  if (place.takeover === null) return `${waitingBanner(s, name, place)} ${bring}`
+  const named = placeAddresses(s, place.role, place.slot)
+  const took = named.length === 0 ? '' : ` and took over its ${listOf(named)}`
+  return `${possessive(owners)} machine ${name} is down. The failover machine is standing in${took}. ${bring}`
+}
+
+// The banner about a machine that has stopped responding. Taken over: "nyc-netagent-02 stopped
+// responding. nyc-netagent-23 took over its SNMP polling (710 devices), restored from your saved
+// setup (version 26, saved 2 days ago). No re-discovery needed. Their online or offline status was
+// unknown until nyc-netagent-23 took over.", with " and its flow address 10.20.0.31" after the share
+// for a place that has an address, a trap address included, and the last sentence only for a machine
+// that polled devices. Waiting in its slot: "nyc-netagent-01 stopped responding. Its SNMP polling (710
+// devices) waits for a replacement. Their online or offline status is unknown until a replacement
+// joins." A flow or syslog machine with no failover machine free has an address that waits too, and the
+// banner names it with "wait": "nyc-netagent-21 stopped responding. Its syslog processing (1,500
+// messages a second) and its syslog address 10.20.0.41 wait for a replacement." A failed machine that
+// holds no slot, which is the failover machine itself or one whose slot the plan dropped, has nothing
+// waiting: "nyc-netagent-23 stopped responding. It had no work to move." A cluster's machine has the
+// banner of clusterBanner.
+function failureBanner(s: NetworkAgentState, name: string): string {
+  const place = failedPlace(s, name)
+  if (place === null) return `${name} stopped responding. It had no work to move.`
+  const clusters = placeOwners(s, place)
+  if (clusters.length > 0) return clusterBanner(s, name, place, clusters)
+  const { takeover } = place
+  if (takeover === null) return waitingBanner(s, name, place)
+  const work = `${workText(s, place.role, place.slot)}${addressText(s, place.role, place.slot)}`
+  return `${name} stopped responding. ${takeover.by} took over its ${work}${restoredFrom(s, takeover)}. ` +
+    `No re-discovery needed.${statusText(s, place)}`
 }
 
 // What the replacement for a failed machine takes, as the lead-in of the command it runs (step 8):

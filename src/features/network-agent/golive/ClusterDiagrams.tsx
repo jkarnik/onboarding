@@ -1,16 +1,21 @@
 import type { CSSProperties } from 'react'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { keepsKind } from '../logic/clusterPlan'
-import { clustersInForce } from '../logic/clusters'
+import { clustersInForce, possessive } from '../logic/clusters'
 import type { DataKind } from '../logic/sizing'
-import { RoutingDiagram } from './RoutingDiagram'
+import { clusterTrapAddress } from '../logic/trapAddresses'
+import { RoutingDiagram, TrapAddress } from './RoutingDiagram'
 
 // The diagrams of the clusters that keep flow or syslog on machines of their own, under the setup's:
 // a row for each such cluster, in the order of step 2's list, with its flow and its syslog (the one it
 // keeps, when it keeps one). The component works nothing out: which clusters are in force and which
 // kinds each keeps are the logic's (clustersInForce, keepsKind), and each diagram is the cluster's
 // RoutingDiagram. It draws nothing when no cluster keeps either kind. Step 6 shows it right after the
-// setup's diagrams, and the component brings its own spacing so another page can show it the same way.
+// setup's diagrams and its trap address, and the component brings its own spacing so another page can
+// show it the same way.
+// With `withTraps` (step 6 gives it) a cluster's row has its trap address under it once that is live: the
+// cluster that keeps flow or syslog has an address of its own for its SNMP traps (clusterTrapAddress), in
+// its range with its other addresses.
 
 // The kinds a cluster may keep on machines of its own, flow first.
 const KINDS: readonly DataKind[] = ['flow', 'syslog']
@@ -29,7 +34,7 @@ const ROW: CSSProperties = {
   gap: '24px 16px',
 }
 
-export function ClusterDiagrams() {
+export function ClusterDiagrams({ withTraps = false }: { withTraps?: boolean }) {
   const state = useNetworkAgent()
   const keeping = clustersInForce(state).filter(
     (cluster) => KINDS.some((kind) => keepsKind(state, cluster, kind)),
@@ -37,9 +42,14 @@ export function ClusterDiagrams() {
   if (keeping.length === 0) return null
   return (
     <div style={ROWS}>
-      {keeping.map(({ id }) => (
-        <div key={id} style={ROW}>
-          {KINDS.map((kind) => <RoutingDiagram key={kind} kind={kind} clusterId={id} />)}
+      {keeping.map(({ id, name }) => (
+        <div key={id}>
+          <div style={ROW}>
+            {KINDS.map((kind) => <RoutingDiagram key={kind} kind={kind} clusterId={id} />)}
+          </div>
+          {withTraps && (
+            <TrapAddress whose={possessive(name)} address={clusterTrapAddress(state, id)} />
+          )}
         </div>
       ))}
     </div>

@@ -117,7 +117,9 @@ export type FleetMachineStatus =
 // work, is upgrading and no failover machine stands in for it; its `share` then says
 // PAUSED_FOR_UPGRADE. `load` is the share as a whole percent of what one core takes (takesOne,
 // roleCapacity.ts), null where there is none to measure: the failover machine when it stands in for
-// none, and a volume that can't be read. `cpu`, `memory` and `disk` are whole percents of what the
+// none, a volume that can't be read, and a flow or syslog machine whose container is still starting,
+// which takes no data in yet (the short gap before data goes on, as an SNMP machine's is its polls).
+// `cpu`, `memory` and `disk` are whole percents of what the
 // machine has, and `networkIn` and `networkOut` are written as "2.3 MB/s", or "25 kB/s" under 0.1
 // MB/s. A machine that has stopped responding reports nothing, so all its figures are null: no
 // figure, which a table shows as a dash, since a 0 would read as an idle machine that is up.
@@ -216,13 +218,21 @@ function pollsOf(
   return devices === 0 ? null : pollFigures(devices, share.ranges ?? [])
 }
 
+// Whether a container of flow or syslog is still starting, so the machine takes no data in yet. It is
+// the gap the Overview shows after a takeover, as an SNMP machine's is its polls (pollsOf): a flow or
+// syslog machine has no polls, so its load is what waits. Once the container runs, the data continues.
+function takesNoDataYet(s: NetworkAgentState, owner: string, work: Work | null): boolean {
+  return (work?.role === 'flow' || work?.role === 'syslog') && containerStatus(s, owner) === 'starting'
+}
+
 // The figures of a machine that responds, from what its container takes of its one core right now.
 // `share` is the share whose work the container does: the machine's own, or for the failover
 // machine that stands in, the share of the machine it stands in for, whose container (`owner`) the
 // polls are read from. `away` is whether the machine's own work has left it for its upgrade, to the
 // failover machine or to a pause: it then takes nothing of its core. The host counts for the
-// container as soon as the machine holds the slot, starting or running: only the polls wait for it
-// to run. A machine with nothing to do is idle, not dashed: the system and the agent are on it.
+// container as soon as the machine holds the slot, starting or running: only the polls, and the load
+// of a flow or syslog machine (takesNoDataYet), wait for it to run. A machine with nothing to do is
+// idle, not dashed: the system and the agent are on it.
 function figuresOf(
   s: NetworkAgentState, owner: string, share: MachineShare | null, away: boolean,
 ): Omit<FleetMachineRow, 'name' | 'role' | 'status' | 'version' | 'share' | 'paused'> {
@@ -232,7 +242,9 @@ function figuresOf(
   const kilobytesIn = (work === null ? 0 : KB_PER_UNIT[work.role]) * taken
   const polls = away ? null : pollsOf(s, owner, share)
   return {
-    load: work === null || work.amount === null ? null : percentOf(taken, core, 100),
+    load: work === null || work.amount === null || takesNoDataYet(s, owner, work)
+      ? null
+      : percentOf(taken, core, 100),
     cpu: percentOf(taken, core, CPU_WHEN_FULL),
     memory: percentOf(taken, core, MEMORY_WHEN_FULL),
     disk: DISK_BASE + (work === null || away ? 0 : DISK_PER_CONTAINER),

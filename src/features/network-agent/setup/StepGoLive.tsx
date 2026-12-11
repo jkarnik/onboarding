@@ -9,10 +9,11 @@ import { ClusterCommands } from '../golive/ClusterCommands'
 import { ClusterDiagrams } from '../golive/ClusterDiagrams'
 import { ProvisionTable } from '../golive/ProvisionTable'
 import { RoleMachineCards } from '../golive/RoleMachineCards'
-import { RoutingDiagram } from '../golive/RoutingDiagram'
+import { RoutingDiagram, TrapAddress } from '../golive/RoutingDiagram'
 import { clustersInForce } from '../logic/clusters'
 import { canStartRoles, startRoles, startRolesLabel } from '../logic/containers'
 import { routing } from '../logic/routing'
+import { trapAddress } from '../logic/trapAddresses'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { NetworkAgentState } from '../types'
 import { InstallCommand } from './InstallCommand'
@@ -139,16 +140,24 @@ function Diagrams() {
   )
 }
 
+// Where the setup's devices send their SNMP traps, under its diagrams, or in their place when flow and
+// syslog are both off. It is there once the machine that holds the address is connected, and not at all
+// while traps are off or no device is polled over SNMP (trapAddress).
+function SetupTraps() {
+  return <TrapAddress whose="your devices'" address={trapAddress(useNetworkAgent())} />
+}
+
 // Step 6, the last one: what to provision, how the plan reaches New Relic, the command that joins a
 // machine and the machines as they join. From the top: the table by role with how it was sized, the
-// two diagrams, a row of diagrams for each cluster that keeps flow or syslog on machines of its own,
-// the command, each cluster's command when the setup has clusters, the addresses the devices must
-// allow, the cards of the machines grouped by role, what is said once monitoring has started, and the
-// footer. The plan is not saved. The step works nothing out: the logic works the plan out from the
-// devices, how they are monitored and the machines that have joined, and the step lays out what the
-// logic says. So the page follows a machine that joins (its card turns Connected where it stands, and
-// its address joins the lists to allow), the start and the ticks that bring the containers up, and a
-// new polling interval or profile from step 5, which re-size the plan.
+// two diagrams, the trap address, a row of diagrams for each cluster that keeps flow or syslog on
+// machines of its own with its own trap address under it, the command, each cluster's command when the
+// setup has clusters, the addresses the devices must allow, the cards of the machines grouped by role,
+// what is said once monitoring has started, and the footer. The plan is not saved. The step works
+// nothing out: the logic works the plan out from the devices, how they are monitored and the machines
+// that have joined, and the step lays out what the logic says. So the page follows a machine that joins
+// (its card turns Connected where it stands, and its address joins the lists to allow), the start and
+// the ticks that bring the containers up, and a new polling interval or profile from step 5, which
+// re-size the plan.
 // The footer's Continue is the start, worded by the plan: what fits now while a machine that does work
 // is still to join, the whole plan once every one is in. It is off until something fits, with the
 // reason beside it (see `whyOff`). Pressing it starts monitoring and the step stays, and what the plan
@@ -166,7 +175,8 @@ export function StepGoLive({ onBack }: StepProps) {
         <ProvisionTable />
       </Noted>
       <Diagrams />
-      <ClusterDiagrams />
+      <SetupTraps />
+      <ClusterDiagrams withTraps />
       <Noted note={SETUP_NOTES.goLiveCommand}>
         <Command />
       </Noted>

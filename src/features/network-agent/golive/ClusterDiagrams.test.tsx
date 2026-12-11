@@ -208,3 +208,23 @@ test('draws nothing when no cluster keeps flow or syslog', () => {
     view.unmount()
   }
 })
+
+test("a cluster's trap address is under its row only with withTraps, and once it is live", () => {
+  const title = "Point Data center's SNMP traps here (UDP 162)"
+  updateState(() => dcJoined())
+  const plain = render(<ClusterDiagrams />)
+  expect(screen.queryByText(title)).not.toBeInTheDocument()
+  plain.unmount()
+
+  const view = render(<ClusterDiagrams withTraps />)
+  const trap = screen.getByRole('region', { name: title })
+  expect(within(trap).getByText('10.30.1.23 UDP 162')).toBeInTheDocument()
+  expect(diagramNamed(DC_SYSLOG).compareDocumentPosition(trap) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy()
+  view.unmount()
+
+  // Data center's machines have not joined, so nothing holds its address yet.
+  updateState(() => withDataCenter())
+  render(<ClusterDiagrams withTraps />)
+  expect(screen.queryByText(title)).not.toBeInTheDocument()
+})
