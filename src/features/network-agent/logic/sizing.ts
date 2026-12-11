@@ -1,8 +1,9 @@
 import type { MachineRole, NetworkAgentState } from '../types'
 import {
-  carriedPingOnlyCount, carriedVolume, clusterGroups, clusterPlans, clusterSplits, clusterWhatIf,
-  keepsKind,
+  carriedClusters, carriedDevices, carriedPingOnlyCount, carriedVolume, clusterGroups, clusterPlans,
+  clusterSplits, clusterWhatIf, keepsKind,
 } from './clusterPlan'
+import type { ClusterPlan } from './clusterPlan'
 import { clustersInForce, deviceCluster, keptVolume } from './clusters'
 import { expectedVolumes, listenersInForce } from './discovery'
 import { monitoredPingResponders } from './exclusions'
@@ -11,6 +12,7 @@ import {
   filledDevices, loadsOutsideClusters,
 } from './load'
 import { collectorPlan } from './plan'
+import { listOf } from './planText'
 import { countOf, formatCount } from './targets'
 
 // Step 6, "Go live": what the plan asks the customer to provision, by role. Every machine is the
@@ -205,6 +207,55 @@ function dataRow(
   }
 }
 
+// The part of a row's figure that the setup's machines carry for a cluster until the cluster's own
+// machines are in (clusterPlan.ts: carriedDevices, carriedClusters): how many, in the row's own unit,
+// and how many machines the cluster's plan needs of the row's kind.
+interface CarriedPart {
+  name: string
+  count: number
+  machines: number
+}
+
+const carriedIn = (parts: ReadonlyArray<CarriedPart>): number =>
+  parts.reduce((sum, { count }) => sum + count, 0)
+
+// A row's figure with the carried part named, in the clusters' order and as listOf joins names:
+// "8,000 records a second, and 4,000 of Data center's and 1,200 of West's until their machines are in".
+// A single cluster that needs one machine of the row's kind says "its machine is in", and one that
+// needs more "its machines are in". Nothing is named for a cluster with none carried, and nothing
+// carried leaves the figure as it was. The figure is the setup's own, without the carried part.
+function withCarried(figure: string, parts: ReadonlyArray<CarriedPart>): string {
+  const named = parts.filter(({ count }) => count > 0)
+  if (named.length === 0) return figure
+  const of = listOf(named.map(({ name, count }) => `${formatCount(count)} of ${name}'s`))
+  if (named.length > 1) return `${figure}, and ${of} until their machines are in`
+  const until = named[0].machines === 1 ? 'its machine is in' : 'its machines are in'
+  return `${figure}, and ${of} until ${until}`
+}
+
+// The plan of a cluster in force, by its id.
+const planOf = (s: NetworkAgentState, id: string): ClusterPlan | undefined =>
+  clusterPlans(s).find(({ cluster }) => cluster.id === id)
+
+// The devices of a row that the setup's machines still poll for clusters whose machines aren't in,
+// those polled with SNMP or those only pinged, by cluster. The machines the plan gives the cluster
+// for them are its SNMP polling machines.
+function carriedDeviceParts(s: NetworkAgentState, by: 'snmp' | 'ping'): CarriedPart[] {
+  return carriedDevices(s).map(({ cluster, snmp, ping }) => ({
+    name: cluster.name, count: by === 'snmp' ? snmp : ping, machines: planOf(s, cluster.id)?.machines ?? 0,
+  }))
+}
+
+// The flow or syslog that clusters' devices still send to the setup's machines, by cluster, and the
+// machines each cluster's plan has for the kind.
+function carriedVolumeParts(s: NetworkAgentState, kind: DataKind): CarriedPart[] {
+  return carriedClusters(s).map(({ cluster, volume }) => {
+    const plan = planOf(s, cluster.id)
+    const machines = (kind === 'flow' ? plan?.flowMachines : plan?.syslogMachines) ?? 0
+    return { name: cluster.name, count: volume[kind], machines }
+  })
+}
+
 // The SNMP polling rows: one for the setup's own, or, once clusters are in force, one for each
 // group of them (clusterGroups) and then one for the devices in no cluster, which is the setup's
 // own. A cluster alone is its own row ("SNMP polling · West", the machines its plan needs), and
@@ -214,10 +265,13 @@ function dataRow(
 // figure per machine.
 function snmpRows(s: NetworkAgentState, loads: ReturnType<typeof roleLoads>, snmp: number): ProvisionRow[] {
   const takes = `~${formatCount(snmpPerMachine(s))}`
+  // The setup's machines still poll the devices of clusters whose machines aren't in: the row says its
+  // own and names those, and the machines it asks for still count them.
+  const carried = carriedDeviceParts(s, 'snmp')
   const rest: ProvisionRow = {
     role: 'snmp',
     label: ROLE_LABELS.snmp,
-    load: countOf(loads.snmp, 'device'),
+    load: withCarried(countOf(loads.snmp - carriedIn(carried), 'device'), carried),
     takes,
     machines: formatCount(snmp),
     clusters: [],
@@ -248,32 +302,41 @@ function dataRows(
   const base = ROLE_LABELS[kind]
   const keeping = clusterPlans(s).filter(({ cluster }) => keepsKind(s, cluster, kind))
   const text = (volume: number | null): string => volumeText(volume, VOLUME_NOUN[kind])
-  if (keeping.length === 0) return [dataRow(kind, base, text(load), perMachine, machines)]
+  // The setup's own row says its own volume and names what the clusters' devices still send to its
+  // machines. A volume that can't be read has no figure to name it by.
+  const carried = carriedVolumeParts(s, kind)
+  const setupText = load === null
+    ? text(null)
+    : withCarried(text(Math.max(0, load - carriedIn(carried))), carried)
+  if (keeping.length === 0) return [dataRow(kind, base, setupText, perMachine, machines)]
   const own = keeping.map((plan): ProvisionRow => {
     const { cluster } = plan
     const volume = keptVolume(cluster, kind) || null
     const needed = kind === 'flow' ? plan.flowMachines : plan.syslogMachines
     return dataRow(kind, `${base} · ${cluster.name}`, text(volume), perMachine, needed, [cluster.id])
   })
-  return [...own, dataRow(kind, `${base} · Other devices`, text(load), perMachine, machines)]
+  return [...own, dataRow(kind, `${base} · Other devices`, setupText, perMachine, machines)]
 }
 
 // The table by role, in the order roles are given out: SNMP polling, then ping only when a device is
 // only pinged, then flow, then syslog when they are on, then failover. With clusters, SNMP polling
 // has a row for each group of clusters, one row for clusters that share machines, and flow and
-// syslog a row for each cluster that keeps the kind, ahead of the setup's own. There is no table
-// until discovery is done, because the devices are not all found before that and so the machines
-// the plan needs are not known.
+// syslog a row for each cluster that keeps the kind, ahead of the setup's own. While the setup's
+// machines carry a cluster's devices, flow or syslog until its own machines are in, the setup's rows
+// give their own figure and name the part carried (withCarried), and the machines they ask for still
+// count it. There is no table until discovery is done, because the devices are not all found before
+// that and so the machines the plan needs are not known.
 export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
   if (s.discovery.status !== 'done') return []
   const loads = roleLoads(s)
   const needs = roleNeeds(s)
   const rows = snmpRows(s, loads, needs.snmp)
   if (loads.ping > 0) {
+    const carried = carriedDeviceParts(s, 'ping')
     rows.push({
       role: 'ping',
       label: ROLE_LABELS.ping,
-      load: countOf(loads.ping, 'device'),
+      load: withCarried(countOf(loads.ping - carriedIn(carried), 'device'), carried),
       takes: `~${formatCount(PING_PER_MACHINE)}`,
       machines: formatCount(needs.ping),
       clusters: [],

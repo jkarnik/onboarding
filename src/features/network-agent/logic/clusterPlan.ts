@@ -243,6 +243,23 @@ export const carriedPingOnlyCount = oncePerState((s): number =>
     return sum + moved + awaiting.carriedResponders.length
   }, 0))
 
+// How many devices each cluster in force still has carried over, by how the setup's machines poll them
+// (carriedOver): `snmp` are polled with SNMP and `ping` are only pinged. Only a cluster with some
+// carried is here, in the order of the clusters. Step 6's rows say them (sizing.ts). Shared, so
+// read-only.
+export interface CarriedDevices {
+  readonly cluster: Cluster
+  readonly snmp: number
+  readonly ping: number
+}
+
+export const carriedDevices = oncePerState((s): ReadonlyArray<Readonly<CarriedDevices>> =>
+  detailsOf(s).flatMap(({ plan, awaiting }): CarriedDevices[] => {
+    const snmp = awaiting.carried.filter(({ mode }) => mode === 'snmp').length
+    const ping = awaiting.carried.length - snmp + awaiting.carriedResponders.length
+    return snmp + ping === 0 ? [] : [{ cluster: plan.cluster, snmp, ping }]
+  }))
+
 // The ids of the cluster's monitored devices that weren't monitored before and wait for the machine for
 // their block, which nobody polls until it connects, in the order carriedOver has them. None for an
 // id that is no cluster in force, and for a cluster whose blocks all have their machines. A device

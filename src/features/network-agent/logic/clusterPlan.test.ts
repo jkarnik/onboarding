@@ -5,8 +5,8 @@ import {
   setClusterTargets,
 } from './clusterEdits'
 import {
-  carriedClusters, carriedOver, carriedVolume, clusterGroups, clusterPlans, clusterShareAt, clusterShares,
-  clusterSplits, clusterWaiting, clusterWhatIf, keepsKind,
+  carriedClusters, carriedDevices, carriedOver, carriedVolume, clusterGroups, clusterPlans, clusterShareAt,
+  clusterShares, clusterSplits, clusterWaiting, clusterWhatIf, keepsKind,
 } from './clusterPlan'
 import { deviceCluster } from './clusters'
 import { applyLiveMonitor } from './discovery'
@@ -376,6 +376,17 @@ test('devices moved to ping only that a new cluster takes are carried as ping on
   expect(pingOnlyCount(added)).toBe(5)
   expect(collectorPlan(added).devices).toBe(collectorPlan(s).devices)
   expect(pingOnlyCount(withWestMachine(added))).toBe(0)
+})
+
+test('the devices carried to each cluster are counted by how the setup polls them', () => {
+  const added = westAdded(pingingFleet())
+  // 868 are polled with SNMP, and the 32 of the devices that answer only ping are pinged.
+  const [west, ...others] = carriedDevices(added)
+  expect([west.cluster.id, west.snmp, west.ping]).toEqual(['west', 868, 32])
+  expect(others).toEqual([])
+  expect(west.snmp + west.ping).toBe(carriedOver(added).length)
+  expect(carriedDevices(withWestMachine(added))).toEqual([])
+  expect(carriedDevices(fleet())).toEqual([])
 })
 
 // A cluster whose flow or syslog moves onto machines of its own after go live (spec §4, "Editing

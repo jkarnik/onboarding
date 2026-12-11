@@ -20,10 +20,12 @@ import {
   ROLE_LABELS, SYSLOG_PER_MACHINE, pingOnlyCount, provisionHeader, provisionRows, roleLoads, roleNeeds,
   sizingText, snmpPerMachine, totalNeeded, volumeLeft, volumeText,
 } from './sizing'
-import { clusterPlans } from './clusterPlan'
+import type { ProvisionRow } from './sizing'
+import { formatCount, inTargets, ipToNumber, parseTargets } from './targets'
+import { carriedOver, clusterPlans } from './clusterPlan'
 import {
-  DATA_CENTER_ONLY, HQ_ONLY, changeCluster, discovered, idsOf, liveOver, pollEvery, raised, sampleReady,
-  savedAs, startedFleet, testCluster, withCluster, withClusters, withDataCenter,
+  DATA_CENTER_ONLY, HQ_ONLY, changeCluster, discovered, idsOf, live, liveOver, pollEvery, raised, sampleReady,
+  savedAs, startedFleet, testCluster, withCluster, withClusters, withDataCenter, withDataCenterLive,
 } from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
@@ -615,4 +617,124 @@ test("the setup's flow and syslog loads keep a cluster's moved flow and syslog u
   for (let i = 0; i < 3; i++) joined = joinMachine(joined, { clusters: ['data-center'] })
   expect(roleLoads(joined)).toMatchObject({ flow: 8000, syslog: 2200 })
   expect(roleNeeds(joined).flow).toBe(Math.ceil(8000 / FLOW_PER_MACHINE))
+})
+
+// The rows while a cluster's flow, syslog or devices are carried by the setup's machines until its own
+// machines are in: each row says the setup's own figure and names the carried part, and the machines it
+// asks for keep counting the carried share (roleLoads).
+const rowOf = (s: NetworkAgentState, label: string): ProvisionRow => {
+  const row = provisionRows(s).find((r) => r.label === label)
+  if (row === undefined) throw new Error(`no row "${label}"`)
+  return row
+}
+
+test("the Flow row says its own flow and names Data center's carried part until its machines are in", () => {
+  const s = dataCenterAddedLive(startedFleet())
+  const other = rowOf(s, 'Flow · Other devices')
+  expect(other.load).toBe("8,000 records a second, and 4,000 of Data center's until its machines are in")
+  // The setup's machines still carry the 4,000, so the row still asks for the 8 machines of 12,000.
+  expect(other.machines).toBe('8')
+  expect(rowOf(s, 'Flow · Data center').load).toBe('4,000 records a second')
+  // Its syslog needs one machine, which the row says in the singular.
+  expect(rowOf(s, 'Syslog · Other devices').load)
+    .toBe("2,200 messages a second, and 800 of Data center's until its machine is in")
+  // One of its 3 flow machines is in (after its 3 for SNMP polling): the figures follow carriedVolume.
+  let joined = s
+  for (let i = 0; i < 4; i++) joined = joinMachine(joined, { clusters: ['data-center'] })
+  expect(rowOf(joined, 'Flow · Other devices').load)
+    .toBe("8,000 records a second, and 2,667 of Data center's until its machines are in")
+  // All of its machines are in: the rows read as they did before the carry.
+  for (let i = 0; i < 3; i++) joined = joinMachine(joined, { clusters: ['data-center'] })
+  expect(rowOf(joined, 'Flow · Other devices').load).toBe('8,000 records a second')
+  expect(rowOf(joined, 'Syslog · Other devices').load).toBe('2,200 messages a second')
+})
+
+// West (10.64.0.0/22: 868 devices, one SNMP polling machine) added to a started setup and saved as the
+// live Save changes saves it, with `flowRate` flow records a second kept on its own machine when given.
+function westAddedLive(base: NetworkAgentState, flowRate?: string): NetworkAgentState {
+  let s = setClusterTargets(addCluster(base, 'West'), 'west', '10.64.0.0/22')
+  if (flowRate !== undefined) s = setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', flowRate)
+  return applyLiveMonitor(s)
+}
+
+test("the SNMP polling row names the devices of a cluster whose machine isn't in", () => {
+  const s = westAddedLive(startedFleet())
+  const rest = rowOf(s, 'SNMP polling · Devices in no cluster')
+  expect(rest.load).toBe("9,002 devices, and 868 of West's until its machine is in")
+  // The setup's machines still poll them, so the row still asks for the 12 machines of 9,870.
+  expect(rest.machines).toBe('12')
+  expect(roleLoads(s).snmp).toBe(9870)
+  // West's own row is its 868, as it was.
+  expect(rowOf(s, 'SNMP polling · West').load).toBe('868 devices')
+  // Its machine is in: West polls them, and the row has only the setup's own.
+  const joined = joinMachine(s, { clusters: ['west'] })
+  expect(rowOf(joined, 'SNMP polling · Devices in no cluster').load).toBe('9,002 devices')
+})
+
+test('a cluster with several machines says "its machines", and the carried devices follow them', () => {
+  const s = dataCenterAddedLive(startedFleet())
+  expect(rowOf(s, 'SNMP polling · Devices in no cluster').load)
+    .toBe("7,590 devices, and 2,280 of Data center's until its machines are in")
+  // One of its 3 SNMP polling machines is in: its block is let go, and the rest are still carried.
+  const joined = joinMachine(s, { clusters: ['data-center'] })
+  const carried = carriedOver(joined).length
+  expect(carried).toBeLessThan(2280)
+  expect(rowOf(joined, 'SNMP polling · Devices in no cluster').load)
+    .toBe(`${formatCount(roleLoads(joined).snmp - carried)} devices, and ${formatCount(carried)} ` +
+      "of Data center's until its machines are in")
+})
+
+test("two clusters carried in one row are named in the clusters' order, joined as a list", () => {
+  // Data center (4,000 flow records a second) and then West (1,200), each keeping flow on its own machines.
+  const withDc = dataCenterAddedLive(startedFleet())
+  const s = westAddedLive(withDc, '1200')
+  const other = rowOf(s, 'Flow · Other devices')
+  expect(other.load).toBe(
+    "6,800 records a second, and 4,000 of Data center's and 1,200 of West's until their machines are in")
+  expect(other.machines).toBe('8')
+  // West alone says "its machine", as its one flow machine is all it needs.
+  expect(rowOf(westAddedLive(startedFleet(), '1200'), 'Flow · Other devices').load)
+    .toBe("10,800 records a second, and 1,200 of West's until its machine is in")
+})
+
+test("the Ping only row names the ping-only devices carried for a cluster whose machine isn't in", () => {
+  const fleet = live()
+  const s = westAddedLive(fleet)
+  // 32 of the 542 devices that answer only ping sit in West's /22, and are still pinged from the setup's
+  // machines, so the row still asks for what it did.
+  expect(roleLoads(s).ping).toBe(roleLoads(fleet).ping)
+  expect(rowOf(s, 'Ping only').load).toBe("510 devices, and 32 of West's until its machine is in")
+  expect(rowOf(s, 'Ping only').machines).toBe(rowOf(fleet, 'Ping only').machines)
+  expect(rowOf(joinMachine(s, { clusters: ['west'] }), 'Ping only').load).toBe('510 devices')
+})
+
+test('with nothing carried the rows read as they did', () => {
+  // Data center kept its flow and syslog from the start, so none is carried and none of its machines is in.
+  expect(provisionRows(withDataCenterLive())).toEqual([
+    { role: 'snmp', label: 'SNMP polling · Data center', load: '2,280 devices', takes: '~875', machines: '3',
+      clusters: ['data-center'] },
+    { role: 'snmp', label: 'SNMP polling · Devices in no cluster', load: '7,590 devices', takes: '~875',
+      machines: '9', clusters: [] },
+    { role: 'flow', label: 'Flow · Data center', load: '4,000 records a second', takes: '~1,700',
+      machines: '3', clusters: ['data-center'] },
+    { role: 'flow', label: 'Flow · Other devices', load: '8,000 records a second', takes: '~1,700',
+      machines: '5', clusters: [] },
+    { role: 'syslog', label: 'Syslog · Data center', load: '800 messages a second', takes: '~1,700',
+      machines: '1', clusters: ['data-center'] },
+    { role: 'syslog', label: 'Syslog · Other devices', load: '2,200 messages a second', takes: '~1,700',
+      machines: '2', clusters: [] },
+    { role: 'failover', label: 'Failover', load: 'stands in for any machine', takes: 'nothing until needed',
+      machines: '1', clusters: [] },
+  ])
+})
+
+test('a row with none of its own left still says its carried part', () => {
+  // Five devices moved to ping only that West takes: the setup has none of its own left to ping.
+  const west = parseTargets('10.64.0.0/22').entries
+  const moving = monitoredLoads(startedFleet())
+    .filter(({ device }) => inTargets(west, ipToNumber(device.ip)!))
+    .slice(0, 5)
+    .map(({ device }) => device.id)
+  const s = westAddedLive(moveToPingOnly(startedFleet(), moving))
+  expect(rowOf(s, 'Ping only').load).toBe("0 devices, and 5 of West's until its machine is in")
 })
