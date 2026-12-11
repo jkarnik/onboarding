@@ -5,8 +5,8 @@ import {
   setClusterTargets,
 } from './clusterEdits'
 import {
-  canShare, carriedClusters, carriedDevices, carriedOver, carriedVolume, clusterGroups, clusterPlans,
-  clusterShareAt, clusterShares, clusterSplits, clusterWaiting, clusterWhatIf, keepsKind,
+  canShare, carriedClusters, carriedDevices, carriedLoadIn, carriedOver, carriedVolume, clusterGroups,
+  clusterPlans, clusterShareAt, clusterShares, clusterSplits, clusterWaiting, clusterWhatIf, keepsKind,
 } from './clusterPlan'
 import { deviceCluster } from './clusters'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
@@ -316,6 +316,16 @@ test("a grown cluster's carried devices count at four times once its first machi
   expect(roleNeeds(grown).snmp).toBe(plan.collectors.length)
 })
 
+test("the load of a cluster's carried devices is theirs as the cluster loads them, and none for another id", () => {
+  const added = westAdded(fleet())
+  expect(carriedLoadIn(added, ['west'])).toBe(868)
+  expect(carriedLoadIn(added, ['north'])).toBe(0)
+  expect(carriedLoadIn(grownWest(added), ['west'])).toBe(4 * 868)
+  const joined = grownWest(withWestMachine(added))
+  expect(carriedLoadIn(joined, ['west'])).toBe(4 * carriedOver(joined).length)
+  expect(carriedLoadIn(withWestMachine(added), ['west'])).toBe(0)
+})
+
 test('a device monitored for the first time in a cluster waits for its machine', () => {
   const camera = buildInventory().find((d) => d.ip.startsWith('10.64.1.') && d.category === 'camera')!
   const added = includeDevice(westAdded(fleet()), camera.id)
@@ -489,6 +499,15 @@ test('carriedClusters says which kinds wait, and how many of the places are held
   ])
   expect([carriedVolume(flowIn, 'flow'), carriedVolume(flowIn, 'syslog')]).toEqual([0, 800])
   expect(carriedClusters(withDcMachines(flowIn, 1))).toEqual([])
+})
+
+test('a cluster that was in the baseline with the kind No carries it once it turns it on', () => {
+  // West and North were in force when monitoring started, saying No to flow and syslog.
+  const s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(withClustersLive(), 'west', true), 'west', '4000'))
+  expect(carriedClusters(s)).toMatchObject([
+    { kinds: ['flow'], held: 0, need: 3, volume: { flow: 4000, syslog: 0 } },
+  ])
+  expect(carriedClusters(s)[0].cluster.id).toBe('west')
 })
 
 test('nothing is carried before monitoring starts, or for a kind the setup did not collect then', () => {

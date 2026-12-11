@@ -86,11 +86,11 @@ const GROWN_LOAD = 4
 // often would lighten it.
 type ClusterLoad = PlacedLoad & { readonly mode: 'snmp' | 'ping' }
 
-// What a cluster's SNMP polling machines carry: the monitored devices in it (loadsInCluster), which are
-// polled with SNMP or only pinged, and the devices that answer only ping that the customer chose in it
-// (respondersIn), which load PING_LOAD each. A device in a cluster is on the cluster's machines
-// whatever way it is monitored, so none of these is in the setup's Ping only count (pingOnlyCount,
-// sizing.ts), except a device carried over, which the setup's machines still poll (carriedOver).
+// The devices that answer only ping that the customer chose in a cluster, each loading PING_LOAD. A
+// cluster's SNMP polling machines carry them with the monitored devices in it (loadsInCluster), which
+// are polled with SNMP or only pinged: a device in a cluster is on the cluster's machines whatever way
+// it is monitored, so none of these is in the setup's Ping only count (pingOnlyCount, sizing.ts),
+// except a device carried over, which the setup's machines still poll (carriedOver).
 function respondersIn(s: NetworkAgentState, c: Cluster): ClusterLoad[] {
   return monitoredPingResponders(s)
     .filter((responder) => deviceCluster(responder, s)?.id === c.id)
@@ -276,6 +276,16 @@ export const carriedSnmpLoads = oncePerState(
   (s): ReadonlyArray<Readonly<LoadedDevice>> =>
     detailsOf(s).flatMap(({ awaiting }) => awaiting.carried.filter(({ mode }) => mode === 'snmp')),
 )
+
+// What the carried devices of these clusters load together, the ones the setup's machines still poll
+// for them, as the clusters load them (a grown cluster's at four times, grownLoads): the part of
+// a group's load (clusterGroups) that none of the group's machines holds yet, which its alert leaves
+// out (roleCapacity.ts). An id that is no cluster in force counts for nothing.
+export function carriedLoadIn(s: NetworkAgentState, clusterIds: readonly string[]): number {
+  return totalLoad(detailsOf(s)
+    .filter(({ plan }) => clusterIds.includes(plan.cluster.id))
+    .flatMap(({ awaiting }) => [...awaiting.carried, ...awaiting.carriedResponders]))
+}
 
 // How many of the carried devices are only pinged, those moved to ping only or whose profile has SNMP
 // off and those that answer only ping: they stay on the setup's Ping only machines (pingOnlyCount,

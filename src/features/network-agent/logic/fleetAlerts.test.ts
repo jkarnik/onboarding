@@ -11,11 +11,11 @@ import { NO_PING_HOSTNAMES, devicesPolledBy } from './deviceStatus'
 import { applyLiveMonitor, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { includeDevice, moveToPingOnly, snmpAgain } from './exclusions'
 import { failMachine } from './failover'
-import { problems, refuseFailoverSample } from './fleetAlerts'
+import { AGAIN_OR_OTHER_LEAD, NEW_MACHINE_LEAD, problems, refuseFailoverSample } from './fleetAlerts'
 import { buildInventory } from './inventory'
 import { addEveryMachine, joinMachine } from './joining'
 import { loadsInCluster, loadsOutsideClusters, monitoredLoads } from './load'
-import { replaceCredential, setFlow, setTargetsText, setTraps } from './monitor'
+import { replaceCredential, setFlow, setFlowRate, setTargetsText, setTraps } from './monitor'
 import { clusterMachines, placeClusters } from './places'
 import { setOfflineAfter } from './polling'
 import { roleOf } from './roles'
@@ -591,6 +591,17 @@ test("a cluster that kept its syslog when monitoring started has its traps at it
   expect(carriedFlow(syslogKept)?.text).not.toContain('traps')
 })
 
+test("a cluster that was in the baseline and kept neither kind has its traps going to the setup's until pointed", () => {
+  // West said No to flow and syslog when monitoring started, so its devices' traps went to the setup's
+  // address then. It turns flow on at 4,000 after go live, and once its first machine is in, its own trap
+  // address is live.
+  let s = withClustersLive((t) => setTraps(t, true))
+  expect(s.golive.baseline?.clusters).toMatchObject([{ id: 'west', flow: false, syslog: false }, { id: 'north' }])
+  s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', '4000'))
+  const west = problems(joinMachine(s, { clusters: ['west'] })).find(({ text }) => text.startsWith("West's flow"))
+  expect(west?.text).toMatch(/ Its devices' SNMP traps keep going to 10\.20\.0\.\d+ until you point them at 10\.30\.\d+\.\d+\.$/)
+})
+
 // A cluster whose flow or syslog moves back to the setup's machines after go live (spec §4, "Editing
 // later", 09 Task 1c): the machines it had for that kind have no work, and the Overview names them. The
 // fixture is Data center's setup, live (dcLive): Data center kept flow and syslog from the start, with 3
@@ -607,13 +618,14 @@ const dcMovedBack = (s: NetworkAgentState, kinds: ReadonlyArray<'flow' | 'syslog
 const noWork = (s: NetworkAgentState) => problems(s).filter(({ clusters }) => clusters?.length === 0)
 
 const [FLOW_ONE, FLOW_TWO, FLOW_THREE, SYSLOG_ONE] = [5, 6, 7, 8].map(nameOf)
-const LAST = 'Run their command again without a cluster, or with another cluster\'s.'
+// The problems of machines with no work are `clusters: []` and carry the lead for running the command again.
+const noWorkOf = (text: string) => ({ ...agent(text), clusters: [], lead: AGAIN_OR_OTHER_LEAD })
 const NO_WORK_FLOW = `${FLOW_ONE}, ${FLOW_TWO} and ${FLOW_THREE} were set up for Data center and have no ` +
-  "work now. If Data center's devices still send flow to them, point them at your setup's flow machines. "
+  "work now. If Data center's devices still send flow to them, point them at your setup's flow machines."
 
 test("Data center's flow moved back leaves its flow machines with no work, and the Overview says so", () => {
   const s = dcMovedBack(dcLive(), ['flow'])
-  expect(noWork(s)).toEqual([{ ...agent(NO_WORK_FLOW + LAST), clusters: [] }])
+  expect(noWork(s)).toEqual([noWorkOf(NO_WORK_FLOW)])
   // The setup's flow machines take the moved volume back at once: 8,000 and Data center's 4,000.
   expect(roleLoads(dcLive()).flow).toBe(8000)
   expect(roleLoads(s).flow).toBe(12000)
@@ -626,14 +638,11 @@ test('no machine of a cluster that keeps all it kept has no work', () => {
 
 test("its syslog moved back too adds the syslog machine, and its traps go to the setup's address", () => {
   const s = dcMovedBack(dcLive(), ['flow', 'syslog'])
-  expect(noWork(s)).toEqual([{
-    ...agent(
-      `${FLOW_ONE}, ${FLOW_TWO}, ${FLOW_THREE} and ${SYSLOG_ONE} were set up for Data center and have no ` +
-      "work now. If Data center's devices still send flow and syslog to them, point them at your setup's " +
-      "flow and syslog machines. Point Data center's SNMP traps at your setup's trap address, " +
-      `10.20.0.23 UDP 162. ${LAST}`),
-    clusters: [],
-  }])
+  expect(noWork(s)).toEqual([noWorkOf(
+    `${FLOW_ONE}, ${FLOW_TWO}, ${FLOW_THREE} and ${SYSLOG_ONE} were set up for Data center and have no ` +
+    "work now. If Data center's devices still send flow and syslog to them, point them at your setup's " +
+    "flow and syslog machines. Point Data center's SNMP traps at your setup's trap address, " +
+    '10.20.0.23 UDP 162.')])
 })
 
 test('the syslog machine alone is named, with the syslog moved and the flow kept', () => {
@@ -641,8 +650,7 @@ test('the syslog machine alone is named, with the syslog moved and the flow kept
   // Data center still keeps flow on machines of its own, so its own trap address is in use.
   expect(noWork(s).map(({ text }) => text)).toEqual([
     `${SYSLOG_ONE} was set up for Data center and has no work now. If Data center's devices still send ` +
-    "syslog to it, point them at your setup's syslog machines. Run its command again without a cluster, " +
-    "or with another cluster's.",
+    "syslog to it, point them at your setup's syslog machines.",
   ])
 })
 
@@ -656,7 +664,7 @@ test('a name ending in s takes an apostrophe alone, and the last sentence follow
 test('the traps sentence needs traps in force', () => {
   // Traps are turned off and saved with the move: the setup has no trap address to point them at.
   const s = dcMovedBack(setTraps(dcLive(), false), ['flow', 'syslog'])
-  expect(noWork(s)[0].text).toContain("point them at your setup's flow and syslog machines. Run their")
+  expect(noWork(s)[0].text).toContain("point them at your setup's flow and syslog machines.")
   expect(noWork(s)[0].text).not.toContain('traps')
 })
 
@@ -672,11 +680,7 @@ test('a machine the cluster does not need says only where it can run its command
   // West kept no flow or syslog, so no device of West is sending to it.
   const s = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['west'] })
   const spare = s.machines[s.machines.length - 1].name
-  expect(noWork(s)).toEqual([{
-    ...agent(`${spare} was set up for West and has no work now. Run its command again without a cluster, ` +
-      "or with another cluster's."),
-    clusters: [],
-  }])
+  expect(noWork(s)).toEqual([noWorkOf(`${spare} was set up for West and has no work now.`)])
 })
 
 test("a kind the setup stopped collecting is not asked of the cluster's devices", () => {
@@ -684,7 +688,65 @@ test("a kind the setup stopped collecting is not asked of the cluster's devices"
   // setup's takes the flow: the devices have nowhere to point at.
   const s = settle(applyLiveMonitor(setFlow(dcLive(), false)))
   expect(noWork(s).map(({ text }) => text)).toEqual([
-    `${FLOW_ONE}, ${FLOW_TWO} and ${FLOW_THREE} were set up for Data center and have no work now. ${LAST}`,
+    `${FLOW_ONE}, ${FLOW_TWO} and ${FLOW_THREE} were set up for Data center and have no work now.`,
+  ])
+})
+
+// A cluster that kept a kind on machines of its own only after go live (09's phase-end review, I1): the
+// baseline doesn't say so, so what its machines held since is the fleet's own record (`heldKinds`, kept
+// by settleRoles), and a move back is said from that. Data center is added live keeping 4,000 flow, its 3
+// SNMP polling and 3 flow machines join, and its flow moves back and is saved. Traps are on.
+const DC_TRAPS = "Point Data center's SNMP traps at your setup's trap address, 10.20.0.23 UDP 162. "
+const dcAddedLiveMovedBack = (): NetworkAgentState => {
+  const joined = settle(withDcMachines(addDcLive(live({ traps: true }), '4000'), 6))
+  return settle(applyLiveMonitor(setClusterFlow(joined, 'data-center', false)))
+}
+
+test("a cluster added after go live that moves its flow back is told where to point its devices and traps", () => {
+  const s = dcAddedLiveMovedBack()
+  const [one, two, three] = s.machines.slice(-3).map(({ name }) => name)
+  expect(s.golive.baseline?.clusters).toEqual([])
+  expect(noWork(s)).toEqual([noWorkOf(
+    `${one}, ${two} and ${three} were set up for Data center and have no work now. If Data center's ` +
+    `devices still send flow to them, point them at your setup's flow machines. ${DC_TRAPS}`.trimEnd())])
+})
+
+test("and the sentence is kept once the cluster is removed", () => {
+  const s = removed(dcAddedLiveMovedBack(), 'data-center')
+  const names = s.machines.slice(-6).map(({ name }) => name)
+  expect(noWork(s)).toEqual([noWorkOf(
+    `${names.slice(0, 5).join(', ')} and ${names[5]} were set up for Data center, which no longer exists. ` +
+    "Point the devices it had at your setup's flow machines, and their SNMP traps at your setup's trap " +
+    'address, 10.20.0.23 UDP 162.')])
+})
+
+test("a cluster that was in the baseline with flow No and moved it on and back says it too", () => {
+  // West said No to flow when monitoring started, turns it on at 4,000 after go live, its 1 SNMP polling and
+  // 3 flow machines join, and it turns flow off again. Traps are off, so they have nothing to say.
+  let s = withClustersLive()
+  s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', '4000'))
+  for (let i = 0; i < 4; i++) s = joinMachine(s, { clusters: ['west'] })
+  const [one, two, three] = settle(s).machines.slice(-3).map(({ name }) => name)
+  const back = settle(applyLiveMonitor(setClusterFlow(settle(s), 'west', false)))
+  expect(noWork(back).map(({ text }) => text)).toEqual([
+    `${one}, ${two} and ${three} were set up for West and have no work now. If West's devices still send ` +
+    "flow to them, point them at your setup's flow machines.",
+  ])
+})
+
+test("a kind the cluster's machines never held is not said, though the cluster said Yes to it", () => {
+  // The setup collected no flow when monitoring started, so Data center's Yes to flow gave it no flow
+  // machine. A save that turns the setup's flow on and Data center's off moves nothing of Data center's.
+  let s = withDataCenter({ flow: false })
+  const [dc] = clusterPlans(s)
+  expect(dc.flowMachines).toBe(0)
+  for (let i = 0; i < dc.machines + dc.syslogMachines + 1; i++) s = joinMachine(s, { clusters: ['data-center'] })
+  s = settle(startRoles(settle(s)))
+  const spare = lastMachine(s).name
+  expect(roleOf(s, spare)).toBeNull()
+  s = setClusterFlow(setFlowRate(setFlow(s, true), '8000'), 'data-center', false)
+  expect(noWork(settle(applyLiveMonitor(s))).map(({ text }) => text)).toEqual([
+    `${spare} was set up for Data center and has no work now.`,
   ])
 })
 
@@ -836,18 +898,14 @@ test('the devices that refuse the failover machine stay a problem while it stand
 // that have no work (noWork, above). The fixtures are Data center's setup, live (dcLive), whose machines
 // are -02 to -04 (SNMP polling), -05 to -07 (flow) and -08 (syslog), and West and North, live.
 const removed = (s: NetworkAgentState, id: string) => settle(removeCluster(s, id))
-const ONCE_GONE = 'Run their command again without a cluster, or with another cluster\'s.'
 const DC_MACHINES = named(2, 7)
 
 test("Data center removed names every machine it had, and where its flow, syslog and traps go", () => {
   const s = removed(dcLive(), 'data-center')
-  expect(noWork(s)).toEqual([{
-    ...agent(
-      `${DC_MACHINES.join(', ')} and ${SYSLOG_ONE} were set up for Data center, which no longer exists. ` +
-      "Point the devices it had at your setup's flow and syslog machines, and their SNMP traps at " +
-      `your setup's trap address, 10.20.0.23 UDP 162. ${ONCE_GONE}`),
-    clusters: [],
-  }])
+  expect(noWork(s)).toEqual([noWorkOf(
+    `${DC_MACHINES.join(', ')} and ${SYSLOG_ONE} were set up for Data center, which no longer exists. ` +
+    "Point the devices it had at your setup's flow and syslog machines, and their SNMP traps at " +
+    "your setup's trap address, 10.20.0.23 UDP 162.")])
   // None of them holds a role, and the flow it kept is the setup's again at once.
   expect([...DC_MACHINES, SYSLOG_ONE].map((name) => roleOf(s, name))).toEqual(Array(7).fill(null))
   expect(roleLoads(s).flow).toBe(12000)
@@ -859,16 +917,17 @@ test("a removed cluster is said once, and the machines it had are not also said 
   expect(problems(s).filter(({ text }) => text.includes('Data center'))).toHaveLength(1)
 })
 
-test("the kinds the cluster kept in force are the ones said, and the traps need traps in force", () => {
-  // Syslog moved back and saved before the removal: Data center kept only flow on machines of its own.
+test("the kinds the cluster kept are the ones said, and the traps need traps in force", () => {
+  // Syslog moved back and saved before the removal: Data center keeps only flow on machines of its own
+  // now, and its devices may still send syslog to the machine it had for it, so both are said.
   const moved = dcMovedBack(dcLive(), ['syslog'])
   expect(noWork(removed(moved, 'data-center'))[0].text).toContain(
-    "Point the devices it had at your setup's flow machines, and their SNMP traps at your setup's trap address, ")
+    "Point the devices it had at your setup's flow and syslog machines, and their SNMP traps at your setup's trap address, ")
   // An edit step 2 hasn't saved yet changes nothing of what the cluster kept.
   const unsaved = setClusterFlow(dcLive(), 'data-center', false)
   expect(noWork(removed(unsaved, 'data-center'))[0].text).toContain("at your setup's flow and syslog machines, and ")
   const noTraps = removed(applyLiveMonitor(setTraps(dcLive(), false)), 'data-center')
-  expect(noWork(noTraps)[0].text).toContain("Point the devices it had at your setup's flow and syslog machines. Run their")
+  expect(noWork(noTraps)[0].text).toContain("Point the devices it had at your setup's flow and syslog machines.")
   expect(noWork(noTraps)[0].text).not.toContain('traps')
 })
 
@@ -876,7 +935,7 @@ test("a cluster that kept neither flow nor syslog has only its machines and the 
   const live = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['west'] })
   const [one, two] = live.machines.slice(-2).map(({ name }) => name)
   expect(noWork(removed(live, 'west')).map(({ text }) => text)).toEqual([
-    `${one} and ${two} were set up for West, which no longer exists. ${ONCE_GONE}`,
+    `${one} and ${two} were set up for West, which no longer exists.`,
   ])
 })
 
@@ -885,7 +944,7 @@ test("a machine named for several removed clusters says them all, and one still 
   const [shared, other] = live.machines.slice(-2).map(({ name }) => name)
   const both = removed(removed(live, 'west'), 'north')
   expect(noWork(both).map(({ text }) => text)).toEqual([
-    `${shared} and ${other} were set up for West and North, which no longer exist. ${ONCE_GONE}`,
+    `${shared} and ${other} were set up for West and North, which no longer exist.`,
   ])
   expect([shared, other].map((name) => roleOf(both, name))).toEqual([null, null])
   // North is still in force: its machines poll for it, and nothing is said of them.
@@ -895,8 +954,8 @@ test("a machine named for several removed clusters says them all, and one still 
   const apart = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['north'] })
   const [west, north] = apart.machines.slice(-2).map(({ name }) => name)
   expect(noWork(removed(removed(apart, 'west'), 'north')).map(({ text }) => text)).toEqual([
-    `${west} was set up for West, which no longer exists. Run its command again without a cluster, or with another cluster's.`,
-    `${north} was set up for North, which no longer exists. Run its command again without a cluster, or with another cluster's.`,
+    `${west} was set up for West, which no longer exists.`,
+    `${north} was set up for North, which no longer exists.`,
   ])
 })
 
@@ -930,14 +989,14 @@ test("the failover machine that stood in for a removed cluster's machine stands 
 // their SNMP machines keep pinging them (pingedMeanwhile, plan.ts), and the Overview says so, with the
 // setup's own command to run on the machine that takes them. The fleet is the started one, which has no
 // Ping only machine, so the PDUs are moved here, after go live.
-const MOVED_TEXT = (devices: string, be: string, their: string) =>
-  `${devices} moved to ping only ${be} pinged by ${their} SNMP machines until a Ping only machine connects.`
+const MOVED_TEXT = (devices: string, be: string, machines: string) =>
+  `${devices} moved to ping only ${be} pinged by ${machines} until a Ping only machine connects.`
+const [THEIR_MACHINES, ITS_MACHINE] = ['their SNMP machines', 'its SNMP machine']
 const movedProblems = (s: NetworkAgentState) =>
   problems(s).filter(({ text }) => text.includes('moved to ping only'))
 // The lead above its command: it is for a new Ping only machine, and not the again-on-each-machine lead
 // the problems of machines left over from a cluster have.
-const NEW_MACHINE = 'Run this command on a new machine.'
-const movedAgent = (text: string) => ({ ...agent(text), clusters: [], lead: NEW_MACHINE })
+const movedAgent = (text: string) => ({ ...agent(text), clusters: [], lead: NEW_MACHINE_LEAD })
 // The started fleet with `count` PDUs moved to ping only after go live, and the ids of those.
 function movedAfterGoLive(count: number): { moved: NetworkAgentState; ids: string[] } {
   const ids = withPingOnly(up(), count).review.pingOnly
@@ -953,17 +1012,19 @@ test('58 devices moved to ping only after go live are an agent issue until a Pin
   // After the other agent and machine issues' place in the list, with the setup's own command.
   expect(problems(moved)).toEqual([
     STORE, NO_PING,
-    movedAgent(MOVED_TEXT('58 devices', 'are', 'their')),
+    movedAgent(MOVED_TEXT('58 devices', 'are', THEIR_MACHINES)),
   ])
   // None before they are moved.
   expect(movedProblems(up())).toEqual([])
 })
 
-test('one device moved is said in the singular', () => {
+test('one device moved is said in the singular, and is pinged by the one SNMP machine whose range holds it', () => {
   const { moved } = movedAfterGoLive(1)
   expect(movedProblems(moved)).toEqual([
-    movedAgent(MOVED_TEXT('1 device', 'is', 'its')),
+    movedAgent(MOVED_TEXT('1 device', 'is', ITS_MACHINE)),
   ])
+  expect(movedProblems(moved)[0].text).toBe(
+    '1 device moved to ping only is pinged by its SNMP machine until a Ping only machine connects.')
 })
 
 test('once a machine joins and takes the ping role the problem is gone and the 58 are on it', () => {
@@ -978,9 +1039,9 @@ test('once a machine joins and takes the ping role the problem is gone and the 5
 
 test('devices put back to SNMP leave the count, and the last one leaves no problem', () => {
   const { moved, ids } = movedAfterGoLive(58)
-  expect(textsOf(snmpAgain(moved, ids[0]))).toContain(MOVED_TEXT('57 devices', 'are', 'their'))
+  expect(textsOf(snmpAgain(moved, ids[0]))).toContain(MOVED_TEXT('57 devices', 'are', THEIR_MACHINES))
   expect(movedProblems(ids.slice(0, 57).reduce(snmpAgain, moved))).toEqual([
-    movedAgent(MOVED_TEXT('1 device', 'is', 'its')),
+    movedAgent(MOVED_TEXT('1 device', 'is', ITS_MACHINE)),
   ])
   expect(movedProblems(ids.reduce(snmpAgain, moved))).toEqual([])
 })

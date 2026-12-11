@@ -56,9 +56,9 @@ function foundBy(snapshot: DiscoverySnapshot): ReadonlySet<string> {
 // that carries them over until its machine is in (carriedOver): they stay on the setup's machines as
 // before the cluster took them. A device in a cluster whose machine is in is on that machine, and one
 // that answers only ping was never polled, so neither is here. The state keeps no record of when a
-// device was moved, so one moved before go live is here as well while no Ping only machine has joined,
-// as the carry of a cluster errs for a device the customer included by hand. In the order the devices
-// were found, as the loads of the state are. Worked out once for each state and shared, so read-only.
+// device was moved, so one moved before go live is here as well while no Ping only machine has joined.
+// In the order the devices were found, as the loads of the state are. Worked out once for each state
+// and shared, so read-only.
 export const pingedMeanwhile = oncePerState((s): ReadonlyArray<Readonly<LoadedDevice>> => {
   const { baseline } = s.golive
   const moved = new Set(s.review.pingOnly)

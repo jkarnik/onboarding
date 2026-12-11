@@ -538,9 +538,13 @@ export type MachineRole = 'snmp' | 'ping' | 'flow' | 'syslog' | 'failover'
 // `secretUnreadable` are the machines the Demo has cut off from the secret manager, so that they can no
 // longer read their credentials. `removedClusters` are the clusters removed after go live while a
 // machine was still named for them, by id: what each was, so the machine can be told what it was set
-// up for, and so its id is never given to a new cluster. Nothing is held, joining, raised, grown, moved,
+// up for, and so its id is never given to a new cluster. `heldKinds` are, for each cluster in force, the
+// kinds of data (flow, syslog) that machines of its own have held since monitoring started, in that
+// order, which settling writes (settleRoles) and a removal clears with the cluster: the baseline says what
+// a cluster kept when monitoring started, and this says what it kept at any time after, so the Overview
+// can say where its devices point once a kind moves back. Nothing is held, joining, raised, grown, moved,
 // started, to run again, cut off or removed before the customer or the Demo does it, so a new setup has
-// empty lists, 0, false, no containers, no settings of any command and no removed cluster.
+// empty lists, 0, false, no containers, no settings of any command, no removed cluster and no kind held.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
@@ -551,6 +555,7 @@ export interface FleetState {
   commandRerun: Record<string, string>
   secretUnreadable: string[]
   removedClusters: Record<string, RemovedCluster>
+  heldKinds: Record<string, DataKind[]>
 }
 
 // A cluster removed after go live that a machine is still named for: its `name`, and the `kept` kinds
