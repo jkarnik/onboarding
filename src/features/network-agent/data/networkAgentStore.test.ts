@@ -120,6 +120,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       flowRaised: false,
       containers: {},
       grownClusters: [],
+      otherNetwork: [],
     },
     devices: {
       offline: [],
@@ -3267,8 +3268,8 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
 // The fleet: which machine holds which role (SNMP polling, ping only, flow, syslog or failover), how
 // many machines "Add every machine the plan needs" has still to join, whether the Demo's "Raise flow
 // volume" is on, how far each machine's container has got since monitoring started, and which
-// clusters the Demo has grown. `roles` lists machine names in slot order, and a name is in one list
-// only. The five fields are repaired on their own, and so is each name. That every name is a saved
+// clusters the Demo has grown or put in another network. `roles` lists machine names in slot order,
+// and a name is in one list only. The six fields are repaired on their own, and so is each name. That every name is a saved
 // machine is for the normalizer to decide after the slices (see the end of the cross-slice tests
 // below).
 const machineNamed = (name: string) => ({ ...FIRST_MACHINE, name })
@@ -3279,6 +3280,7 @@ const NO_FLEET: FleetState = {
   flowRaised: false,
   containers: {},
   grownClusters: [],
+  otherNetwork: [],
 }
 // These save the three machines beside the fleet, so that every name in it is a saved machine, and
 // say monitoring has started, so that the containers in it are kept (see the cross-slice tests
@@ -3343,6 +3345,7 @@ test('a save from before the additions loads every new field at its default', ()
   delete before.polling.offlineAfter
   delete before.fleet.roles.ping
   delete before.fleet.grownClusters
+  delete before.fleet.otherNetwork
   const state = loadSaved(JSON.stringify(before))
 
   expect(state.mode).toBe('advanced')
@@ -3366,6 +3369,7 @@ test('a save from before the additions loads every new field at its default', ()
   expect(state.polling.offlineAfter).toBe(3)
   expect(state.fleet.roles.ping).toEqual([])
   expect(state.fleet.grownClusters).toEqual([])
+  expect(state.fleet.otherNetwork).toEqual([])
   expect(state).toEqual(kept)
 })
 
@@ -3383,6 +3387,7 @@ test('keeps a valid fleet as it is', () => {
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`flow-0@${NYC_02}`]: 2, [`failover-0@${NYC_03}`]: 0 },
     grownClusters: ['stores', 'stores-north'],
+    otherNetwork: [],
   }
 
   expect(fleetOf(fleet)).toEqual(fleet)
@@ -3434,6 +3439,7 @@ test('repairs a hand-edited fleet', () => {
     flowRaised: false,
     containers: {},
     grownClusters: [],
+    otherNetwork: [],
   })
 })
 
@@ -3636,6 +3642,7 @@ test('keeps the fleet through a reload', () => {
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
     grownClusters: ['stores'],
+    otherNetwork: [],
   }
   // A region is picked before any machine joins, and a save with machines and none loads as US.
   updateState((s) => ({
@@ -3663,6 +3670,7 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
       flowRaised: true,
       containers: { [`snmp-0@${NYC_01}`]: 4 },
       grownClusters: ['stores'],
+      otherNetwork: ['stores'],
     },
   }))
   expect(getState().fleet.roles.snmp).toEqual([NYC_01])
@@ -3857,6 +3865,7 @@ const FLEET_WITH_CONTAINERS = {
   flowRaised: true,
   containers: SOME_CONTAINERS,
   grownClusters: [],
+  otherNetwork: [],
 }
 
 test.each<[string, unknown]>([

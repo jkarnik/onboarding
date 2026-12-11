@@ -1,7 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { CONTAINER_START_TICKS, containerStatus, machineShare, startRoles } from './containers'
-import { canFailMachine, failMachine, failureBanners, replacementTakes } from './failover'
+import {
+  canFailMachine, canPutInOtherNetwork, failMachine, failureBanners, putInOtherNetwork, replacementTakes,
+} from './failover'
 import { setupHistory } from './history'
 import { addEveryMachine, joinMachine } from './joining'
 import { clusterMachines } from './places'
@@ -748,4 +750,49 @@ test('with the failover machine failed first, a failed Data center flow machine 
     `${flow} stopped responding. Its flow processing (1,333 records a second) and its flow address ` +
       `10.30.1.31 wait for a replacement. Bring ${flow} back, or set up another machine for Data center.`,
   )
+})
+
+// The lead-in of a cluster's replacement (Replace machine): the failover machine only stands in at
+// its place, so the replacement takes back the work and the address the place holds. Once another
+// machine of the cluster has taken the place, the replacement joins as one more of the cluster's,
+// never as the failover machine.
+test("a cluster's replacement takes its place back from the failover machine", () => {
+  const s = dc()
+  const [flow] = dcFlow(s)
+  expect(replacementTakes(failMachine(s, flow), flow)).toBe(
+    'it takes its flow processing (1,333 records a second) and its flow address 10.30.1.31 back from ' +
+      'the failover machine.',
+  )
+  // Data center's first machine polls its first block, 10.10.0.0/21, and holds its trap address.
+  const [first] = clusterMachines(s, 'data-center')
+  expect(replacementTakes(failMachine(s, first), first)).toBe(
+    'it takes its SNMP polling (710 devices) and its trap address 10.30.1.23 back from the failover machine.',
+  )
+  const taken = joinMachine(failMachine(s, flow), { clusters: ['data-center'] })
+  expect(replacementTakes(taken, flow)).toBe('it joins as a machine for Data center.')
+})
+
+// The Demo's "Put a cluster in another network": the cluster's machines are in a network the failover
+// machine can't take addresses of. Only a cluster in force that keeps flow or syslog on machines of its
+// own has addresses to lose, and one that is already in the list is not added twice. Anything else
+// gives the state back as it is, so the store skips the save. Data center keeps flow and syslog;
+// West and North keep neither (withClustersLive).
+test('Data center can be put in another network, once', () => {
+  const s = dc()
+  expect(canPutInOtherNetwork(s, 'data-center')).toBe(true)
+  const put = putInOtherNetwork(s, 'data-center')
+  expect(put.fleet.otherNetwork).toEqual(['data-center'])
+  expect({ ...put, fleet: { ...put.fleet, otherNetwork: [] } }).toEqual(s)
+
+  expect(canPutInOtherNetwork(put, 'data-center')).toBe(false)
+  expect(putInOtherNetwork(put, 'data-center')).toBe(put)
+})
+
+test('a cluster that keeps neither flow nor syslog, or that is not in force, cannot be put there', () => {
+  const s = withClustersLive()
+  expect(canPutInOtherNetwork(s, 'west')).toBe(false)
+  expect(putInOtherNetwork(s, 'west')).toBe(s)
+  expect(canPutInOtherNetwork(s, 'north')).toBe(false)
+  expect(canPutInOtherNetwork(dc(), 'nowhere')).toBe(false)
+  expect(putInOtherNetwork(dc(), 'nowhere')).toBe(dc())
 })

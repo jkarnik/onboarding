@@ -9,11 +9,14 @@ import { addEveryMachine, advanceJoining, joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { setFlow } from './monitor'
 import { clusterMachines, placeClusters, placesOf } from './places'
+import { joinReplacement, startReplacement } from './recovery'
 import { MACHINE_ROLES, clusterRoleFill, isMachineRole, roleFill, roleOf, settleRoles } from './roles'
+import { clusterAddresses } from './routing'
 import { roleNeeds } from './sizing'
 import {
-  ACME_ROLES, changeCluster, dcJoined, discovered, nameOf, named, pollEvery, raised, sampleReady,
-  lastMachine, savedAs, withClustersLive, withDataCenter, withFailoverMachine, withStatus, withoutRoles,
+  ACME_ROLES, changeCluster, dcFlow, dcJoined, dcLive, discovered, nameOf, named, pollEvery, raised,
+  sampleReady, lastMachine, savedAs, withClustersLive, withDataCenter, withFailoverMachine, withStatus,
+  withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -658,4 +661,51 @@ test("the setup's failover machine whose place the plan drops stands in no more"
   expect(once.recovery.takeovers).toEqual([])
   expect(failureBanners(once)).toEqual([`${failed} stopped responding. It had no work to move.`])
   expect(settleRoles(once)).toBe(once)
+})
+
+// The failover machine stands in at a cluster's place only until the cluster has a machine again
+// (spec §4 Failover). Settling gives the place to a connected machine of the cluster with no role
+// before anything else, and the failover machine goes back to the end of the failover list. While it
+// stands in it is still the setup's failover machine, so the setup's failover reads full and Add every
+// machine queues none for it. On Data center's setup, live (dcLive), built once and shared: building
+// it ticks through discovery and 24 joins, and no test changes it.
+let dcBuilt: NetworkAgentState | undefined
+function dc(): NetworkAgentState {
+  if (dcBuilt === undefined) dcBuilt = dcLive()
+  return dcBuilt
+}
+
+test('another machine for the cluster takes the place from the failover machine', () => {
+  const s = dc(), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
+  const joined = joinMachine(failMachine(s, f0), { clusters: ['data-center'] })
+  expect(clusterAddresses(joined, 'data-center').flow[0].holder).toBe(lastMachine(joined).name)
+  expect(joined.fleet.roles.failover).toContain(standIn)
+  expect(roleOf(joinReplacement(startReplacement(joined, f0)), f0)).toBeNull()
+})
+
+test("the takeover ends when the cluster's machine takes the place, and a machine of no cluster never does", () => {
+  const s = dc(), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
+  const failed = failMachine(s, f0)
+  // A machine of no cluster is the setup's: it waits as a second failover machine, and the failover
+  // machine still stands in at Data center's place.
+  const setupJoins = joinMachine(failed)
+  expect(setupJoins.fleet.roles.failover).toEqual([lastMachine(setupJoins).name])
+  expect(clusterAddresses(setupJoins, 'data-center').flow[0].holder).toBe(standIn)
+  expect(setupJoins.recovery.takeovers).toMatchObject([{ failed: f0, by: standIn }])
+  // Data center's machine takes the place: the failover machine stands in no more, so the takeover goes.
+  const dcJoins = joinMachine(failed, { clusters: ['data-center'] })
+  expect(dcJoins.fleet.roles.failover).toEqual([standIn])
+  expect(dcJoins.recovery.takeovers).toEqual([])
+  expect(settleRoles(dcJoins)).toBe(dcJoins)
+})
+
+test("roleFill counts the failover machine standing in at a cluster's place as the setup's failover machine", () => {
+  const s = dc(), [f0] = dcFlow(s)
+  const failed = failMachine(s, f0)
+  expect(failed.fleet.roles.failover).toEqual([])
+  const full = { need: 1, held: 1, connected: 1, missing: 0 }
+  expect(roleFill(failed).failover).toEqual(full)
+  expect(addEveryMachine(failed)).toBe(failed)
+  // Back on the list once Data center's machine has the place, it counts there, and once.
+  expect(roleFill(joinReplacement(startReplacement(failed, f0))).failover).toEqual(full)
 })
