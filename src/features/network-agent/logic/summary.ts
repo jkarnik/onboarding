@@ -1,6 +1,7 @@
 import type { MonitorState, NetworkAgentAccount, NetworkAgentState, SetupStepKey } from '../types'
 import { deviceCounts } from './deviceRows'
 import { listenersInForce } from './discovery'
+import { monitoredPingResponders } from './exclusions'
 import { workWaits } from './failover'
 import { SETUP_STEPS, stepIndex } from './setup'
 import { setupView } from './setups'
@@ -25,10 +26,12 @@ export interface AgentIntegration {
   deleteMessage: string
 }
 
-// Whether the running fleet has a problem to look at: a failed machine's work waits, because no
-// failover machine is free to take it (workWaits, failover.ts); or the replacement for a failed
-// machine has been asked for and has not joined yet. Nothing needs attention while no machine has
-// failed, and a failure that the failover machine took over is no problem: data goes on.
+// Whether the running fleet has a problem to look at: something of a failed machine waits for it
+// (workWaits, failover.ts), which is its work, when no failover machine is free to take it or none can,
+// or a cluster's trap address the failover machine standing in can't take, so traps sent there aren't
+// received; or the replacement for a failed machine has been asked for and has not joined yet. Nothing
+// needs attention while no machine has failed, and a failure that the failover machine took over in
+// full is no problem: data goes on.
 export function needsAttention(s: NetworkAgentState): boolean {
   return s.recovery.replacing !== null || workWaits(s)
 }
@@ -53,13 +56,15 @@ function statusOf(s: NetworkAgentState): AgentIntegrationStatus | null {
   }
 }
 
-// The devices being monitored: those on SNMP and those on Ping only. A device that a rule excludes
-// or the customer ignores is found but not monitored, so it is in neither count, and Delete does not
-// claim to stop monitoring it. While discovery runs, only the devices found so far are counted. The
-// row's devices and the number Delete says come from here, so the two cannot differ.
+// The devices being monitored: those on SNMP and those on Ping only, and the devices that answer only
+// ping that the customer chose to monitor (monitoredPingResponders), which the table does not list.
+// A device that a rule excludes or the customer ignores is found but not monitored, so it is in none
+// of these counts, and Delete does not claim to stop monitoring it. While discovery runs, only the
+// devices found so far are counted. The row's devices and the number Delete says come from here, so
+// the two cannot differ, and the Overview's devices line (deviceStatusCounts) counts the same devices.
 export function monitoredDevices(s: NetworkAgentState): number {
   const { snmp, ping } = deviceCounts(s)
-  return snmp + ping
+  return snmp + ping + monitoredPingResponders(s).length
 }
 
 function statusLabelOf(s: NetworkAgentState, status: AgentIntegrationStatus): string {

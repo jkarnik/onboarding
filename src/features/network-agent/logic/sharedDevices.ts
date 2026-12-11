@@ -30,10 +30,11 @@ export type AlsoBy = ReadonlyMap<string, string>
 // (foundDevices reads the discovery's snapshot, so an edit that is pending until the customer
 // applies it changes nothing yet), that no rule or exclusion of its own takes out, live or not, and
 // the devices that answer only ping that it monitors with ping only. In the order found, and as a
-// set to ask in.
+// set to ask in, and their addresses as a set too (the traps' senders are asked by address).
 interface Monitored {
   readonly order: readonly string[]
   readonly has: ReadonlySet<string>
+  readonly ips: ReadonlySet<string>
 }
 
 // Kept for each stored setup object. A setup stored in an account is never changed once it is
@@ -50,13 +51,12 @@ function monitoredBy(a: NetworkAgentAccount, setup: NetworkAgentState): Monitore
     // A device that answers only ping is no device found, yet a setup that monitors it with ping only
     // monitors it as much as any other, so two setups that do both warn of it. They come after the
     // inventory's devices, as step 4 lists them.
-    const order = [
-      ...foundDevices(view)
-        .filter((device) => exclusionOf(view, device).kind === 'monitored')
-        .map(({ id }) => id),
-      ...monitoredPingResponders(view).map(({ id }) => id),
+    const devices = [
+      ...foundDevices(view).filter((device) => exclusionOf(view, device).kind === 'monitored'),
+      ...monitoredPingResponders(view),
     ]
-    kept = { order, has: new Set(order) }
+    const order = devices.map(({ id }) => id)
+    kept = { order, has: new Set(order), ips: new Set(devices.map(({ ip }) => ip)) }
     monitoredOf.set(setup, kept)
   }
   return kept
@@ -176,4 +176,18 @@ export function alsoMonitoredLine(n: number): string {
   return n === 1
     ? `${formatCount(n)} device is also monitored by another agent · its data is sent once by each`
     : `${formatCount(n)} devices are also monitored by another agent · their data is sent once by each`
+}
+
+// The addresses that sent traps and no device of the setup monitors (`devices.traps.unknownSenders`),
+// less any that another setup in the account monitors, in the order they sent: what New devices lists
+// and the Overview counts. A trap from such an address is tied to its device all the same, in the
+// setup that monitors it, so it is no unknown sender to review here. A device that the other setup
+// excludes, or has not found, is not one it monitors. Like alsoMonitoredBy it asks the account, which
+// knows the other setups, and not the setup's own state, which knows none; the senders are those of
+// the state it is given, which may be a view of the setup the account stores. A new list each time.
+export function trapSendersToList(a: NetworkAgentAccount, s: NetworkAgentState): string[] {
+  const { unknownSenders } = s.devices.traps
+  if (unknownSenders.length === 0) return []
+  const others = a.setups.filter(({ id }) => id !== s.id).map((other) => monitoredBy(a, other).ips)
+  return unknownSenders.filter((address) => !others.some((ips) => ips.has(address)))
 }

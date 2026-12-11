@@ -151,7 +151,8 @@ function failedPull(s: NetworkAgentState): string | null {
 
 // The failover machine that stands in for the others: the first in the failover list that has
 // joined, is connected and has not stopped responding, or null when none can. A failed machine that
-// was taken over waits offline in the list, so it is passed over.
+// was taken over by the failover machine waits offline in the list, so it is passed over; a cluster's
+// machine that was taken over waits in no role, so it is not in the list.
 function standInMachine(s: NetworkAgentState): string | null {
   const stands = s.fleet.roles.failover.find((name) => !isMachineFailed(s, name) && isConnected(s, name))
   return stands ?? null

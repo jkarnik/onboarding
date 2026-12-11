@@ -84,8 +84,9 @@ test('a machine named for two clusters is in their one shared group, once', () =
 
 test('a place of a cluster stays in its group while a failover machine stands in', () => {
   // Monitoring has started on Data center's machines and the setup's. One of Data center's flow
-  // machines fails and a failover machine takes its place, which is still the cluster's, while the
-  // failed machine waits in failover's group.
+  // machines fails and a failover machine takes its place, which is still the cluster's. The failed
+  // machine waits in no role, so in no group, as a cluster's machine never takes failover, and the
+  // failover machine that stands in is still the setup's: it is in failover's group too, last.
   let s = dcJoined()
   for (let i = 0; i < 25; i++) s = joinMachine(s)
   s = settle(startRoles(s))
@@ -96,9 +97,11 @@ test('a place of a cluster stays in its group while a failover machine stands in
   const groups = machineGroups(after)
   const flow = groups.find(({ label }) => label === 'Flow · Data center')!
   expect(flow.names[0]).toBe(takeover.by)
-  expect(flow.names).not.toContain(failed)
-  expect(groups.find(({ role }) => role === 'failover')!.names).toContain(failed)
-  expect(groups.filter(({ names }) => names.includes(takeover.by))).toHaveLength(1)
+  expect(groups.filter(({ names }) => names.includes(failed))).toEqual([])
+  const failover = groups.find(({ role }) => role === 'failover')!
+  expect(failover.names[failover.names.length - 1]).toBe(takeover.by)
+  expect(groups.filter(({ names }) => names.includes(takeover.by)).map(({ label }) => label))
+    .toEqual(['Flow · Data center', failover.label])
 })
 
 test('there are no groups until discovery is done, as the table has no rows', () => {

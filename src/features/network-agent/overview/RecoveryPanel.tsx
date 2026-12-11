@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react'
 import type { CSSProperties, Ref } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { failureBanners, replacementTakes } from '../logic/failover'
+import { failureBanners, failureClusters, replacementTakes } from '../logic/failover'
 import { restoredText, startReplacement } from '../logic/recovery'
 import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
@@ -13,11 +13,12 @@ import { namesKept } from './namesKept'
 // banner for each machine that has stopped responding, the oldest first, which says who took over its
 // work or that the work waits ("nyc-netagent-13 stopped responding. nyc-netagent-23 took over its flow
 // processing (1,500 records a second) and its flow address 10.20.0.31, …", failureBanners in
-// failover.ts), with "Replace machine" beside it; the box for a replacement that has been asked for;
-// and, once the new machine has joined, where it was restored from. The banner is where the customer
-// asks for the new machine. The panel keeps nothing of its own and works nothing out. Every sentence
-// comes from the saved demo through the logic, so the panel follows the failure, the wait for the new
-// machine and its join.
+// failover.ts), with "Replace machine" beside it, and under the banner of a cluster's machine the
+// cluster's own command, with Copy, which sets up another machine for the cluster; the box for a
+// replacement that has been asked for; and, once the new machine has joined, where it was restored
+// from. The banner is where the customer asks for the new machine. The panel keeps nothing of its own
+// and works nothing out. Every sentence comes from the saved demo through the logic, so the panel
+// follows the failure, the wait for the new machine and its join.
 //
 // "Replace machine" is a button in the banner that goes when it is pressed, and the box it opens is
 // under the banners, so the panel moves the focus itself and a keyboard user keeps their place: to the
@@ -46,24 +47,29 @@ const HINT: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSize
 const TOKEN_HINT: CSSProperties = { ...HINT, margin: '8px 0 0' }
 const RESTORED_LINE: CSSProperties = { margin: 0 }
 
+// The cluster's command under its banner, with room above it.
+const CLUSTER_COMMAND: CSSProperties = { margin: '10px 0 0' }
+
 // The box for a replacement that has been asked for: the command to run on the new machine, which is
 // the first install's with the replacement's own token, masked on the screen and whole on the
 // clipboard (Copy), a line saying the token is new, the wait, and the line about the credentials. The
 // new machine joins under the old one's name, and the lead-in, which names the machine that is being
 // replaced, says what it takes (`takes`, from replacementTakes in failover.ts): the work and the address
 // that wait for it, or that it joins as the new failover machine when a failover machine has the work
-// already. The lead-in can take the focus, from the script and not from the Tab key (`tabIndex` -1),
-// and the panel gives it the ref (`leadIn`) to do so. The wait is a status, so a screen reader reads it
-// as it is written.
-function ReplacementBox({ name, token, takes, leadIn }: {
-  name: string; token: string; takes: string; leadIn: Ref<HTMLParagraphElement>
+// already. The new machine takes the failed machine's clusters (`clusters`), so its command names them
+// as the failed machine's did and it joins as a machine for them. The lead-in can take the focus, from
+// the script and not from the Tab key (`tabIndex` -1), and the panel gives it the ref (`leadIn`) to do
+// so. The wait is a status, so a screen reader reads it as it is written.
+function ReplacementBox({ name, token, takes, clusters, leadIn }: {
+  name: string; token: string; takes: string; clusters: readonly string[]
+  leadIn: Ref<HTMLParagraphElement>
 }) {
   return (
     <AlertRow>
       <p ref={leadIn} tabIndex={-1} style={LEAD}>
         {`Replacing ${name}. Run this command on the new machine: ${takes}`}
       </p>
-      <InstallCommand token={token} />
+      <InstallCommand token={token} clusters={clusters} />
       <p style={TOKEN_HINT}>{NEW_TOKEN}</p>
       <p role="status" style={WAIT}>{WAITING}</p>
       <p style={HINT}>{CREDENTIALS}</p>
@@ -75,9 +81,12 @@ function ReplacementBox({ name, token, takes, leadIn }: {
 // a status, so a screen reader says them when the machine stops responding; the button is outside it,
 // so its coming and going says nothing. The machine that is being replaced has no button, as the box
 // below is its own, and while a replacement is on its way the button of any other machine that is down
-// is off until the new machine has joined, with the reason on hover.
-function Banner({ name, by, text, replacing }: {
+// is off until the new machine has joined, with the reason on hover. The banner of a cluster's machine
+// (`clusters`, the ids of its clusters) has the cluster's command under it, which gives way to the
+// box's own command once the machine is being replaced, so one command is shown for the machine.
+function Banner({ name, by, text, replacing, clusters }: {
   name: string; by: string | undefined; text: string; replacing: string | null
+  clusters: readonly string[]
 }) {
   const waitsForAnother = replacing !== null
   const action = replacing === name ? undefined : (
@@ -92,6 +101,9 @@ function Banner({ name, by, text, replacing }: {
   return (
     <AlertRow action={action}>
       <div role="status">{namesKept(text, by === undefined ? [name] : [name, by])}</div>
+      {clusters.length > 0 && replacing !== name && (
+        <div style={CLUSTER_COMMAND}><InstallCommand clusters={clusters} /></div>
+      )}
     </AlertRow>
   )
 }
@@ -131,6 +143,7 @@ export function RecoveryPanel() {
         <Banner
           key={failed[i]} name={failed[i]} text={text} replacing={replacing?.name ?? null}
           by={takeovers.find((takeover) => takeover.failed === failed[i])?.by}
+          clusters={failureClusters(state, failed[i]).map(({ id }) => id)}
         />
       ))}
       {replacing !== null && (
@@ -138,6 +151,7 @@ export function RecoveryPanel() {
           name={replacing.name}
           token={replacing.token}
           takes={replacementTakes(state, replacing.name)}
+          clusters={state.machines.find(({ name }) => name === replacing.name)?.clusters ?? []}
           leadIn={leadIn}
         />
       )}

@@ -1,7 +1,8 @@
-import { beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { startRoles } from '../logic/containers'
@@ -10,14 +11,24 @@ import { setInstallProxy, setRegistryAddress, setRegistrySource } from '../logic
 import { joinMachine } from '../logic/joining'
 import { setDefault, setOverride } from '../logic/polling'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
-import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
+import {
+  clusterCapacityAlerts, growSmallClusters, raiseFlowVolume, roleCapacityAlerts,
+} from '../logic/roleCapacity'
 import { advance } from '../logic/simulation'
-import { HQ_ONLY, discovered, nameOf, settle, startedFleet } from '../logic/testStates'
+import {
+  HQ_ONLY, dcLive, dcPartlyLive, discovered, nameOf, settle, smallClusters, startedFleet,
+} from '../logic/testStates'
 import { REGISTRY_NEEDED } from '../setup/InstallCommand'
 import type { NetworkAgentState } from '../types'
 import { CapacityAlerts } from './CapacityAlerts'
 
-beforeEach(() => localStorage.clear())
+// The notes add a pin and a card to a row, and these tests are about the rows.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
+// A test that watches the console puts it back.
+afterEach(() => vi.restoreAllMocks())
 
 // The Overview's capacity alerts, per role (step 7), on the presenter's whole fleet, started: 23
 // machines, -01 to -12 polling SNMP, -13 to -20 taking flow, -21 and -22 syslog and -23 the failover
@@ -404,4 +415,136 @@ test('the order line stays while two roles are short, and is gone with the whole
   // With the whole plan joined, no role is short and there is nothing to say.
   act(() => updateState(() => up()))
   expect(screen.queryByText(FILL_ORDER)).not.toBeInTheDocument()
+})
+
+// A cluster's own alerts (clusterCapacityAlerts, roleCapacity.ts) join the setup's, each with the command
+// of its cluster. Data center keeps flow and syslog on machines of its own: dcPartlyLive has two of its
+// three flow machines and none for its syslog, with the setup's own machines all in.
+const DC_FLOW = "Data center's flow is at 100% of what its 2 machines take"
+const DC_SYSLOG = "Data center's syslog has no machines yet"
+const DC_COMMAND = '  -e NR_CLUSTERS=data-center \\\n'
+
+// The command box of a row: its text, or null while it is closed.
+const commandOf = (row: HTMLElement): string | null => row.querySelector('pre')?.textContent ?? null
+
+test('a cluster that keeps flow and syslog has an alert for each, with its own command', async () => {
+  const user = userEvent.setup()
+  updateState(() => dcPartlyLive())
+  const { container } = renderAlerts()
+
+  // The setup's own alerts are none, and Data center's two come after them in the order of its kinds.
+  expect(roleCapacityAlerts(getState())).toEqual([])
+  expect(clusterCapacityAlerts(getState()).map(({ text }) => text)).toEqual([DC_FLOW, DC_SYSLOG])
+  const flow = rowOf(DC_FLOW), syslog = rowOf(DC_SYSLOG)
+  expect(follows(flow, syslog)).toBe(true)
+  expect(container.querySelector('pre')).toBeNull()
+
+  // Each button names its cluster and its kind, as more than one flow alert can be up at once, and
+  // opens the command with the cluster's id in NR_CLUSTERS.
+  await user.click(within(flow).getByRole('button', { name: 'Add a machine for Data center flow' }))
+  expect(commandOf(flow)).toContain(DC_COMMAND)
+  expect(commandOf(syslog)).toBeNull()
+  await user.click(within(syslog).getByRole('button', { name: 'Add a machine for Data center syslog' }))
+  expect(commandOf(syslog)).toContain(DC_COMMAND)
+  expect(screen.getAllByText('Run this command on the new machine.')).toHaveLength(2)
+  // A cluster alert has no poll option and says nothing of an order the roles fill in.
+  expect(screen.queryByRole('link', { name: 'Poll every 2 min' })).not.toBeInTheDocument()
+})
+
+test('Data center with all its machines has no alert, and no room is taken', () => {
+  updateState(() => dcLive())
+  const { container } = renderAlerts()
+
+  expect(clusterCapacityAlerts(getState())).toEqual([])
+  expect(container).toBeEmptyDOMElement()
+})
+
+test("Data center's own flow does not count in the setup's alert, and the setup's command names no cluster", async () => {
+  const user = userEvent.setup()
+  // 15,000 records a second over the setup's own 5 flow machines, not the 8 it has with Data center's 3.
+  updateState(() => raiseFlowVolume(dcLive()))
+  renderAlerts()
+
+  expect(screen.getByText('Flow is at 150% of what its 5 machines take')).toBeInTheDocument()
+  expect(screen.queryByText(/Data center's/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
+  expect(commandOf(rowOf('Flow is at 150% of what its 5 machines take'))).toBe(installCommand(MASKED_JOIN_TOKEN))
+})
+
+test("the setup's flow alert and a cluster's stand together, each with its own command and no key clash", async () => {
+  const user = userEvent.setup()
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  // Flow raised to 15,000 a second is 150% of the setup's 5 machines (Data center's own are not
+  // counted), and Data center's flow is still short of a machine: both are flow alerts.
+  updateState(() => raiseFlowVolume(dcPartlyLive()))
+  renderAlerts()
+
+  const setup = rowOf('Flow is at 150% of what its 5 machines take')
+  const cluster = rowOf(DC_FLOW)
+  await user.click(within(setup).getByRole('button', { name: 'Add a machine for flow' }))
+  await user.click(within(cluster).getByRole('button', { name: 'Add a machine for Data center flow' }))
+  expect(commandOf(setup)).toBe(installCommand(MASKED_JOIN_TOKEN))
+  expect(commandOf(cluster)).toContain(DC_COMMAND)
+  // The setup's own role order is the only thing the lead-in about the next machine speaks of.
+  expect(within(setup).getByText(/it joins and takes on part of the flow processing/)).toBeInTheDocument()
+  expect(within(cluster).getByText('Run this command on the new machine.')).toBeInTheDocument()
+  expect(errors).not.toHaveBeenCalled()
+})
+
+test("a cluster's alerts don't make the order line: it is about the setup's own roles", () => {
+  // Data center's two alerts are two, and the setup has none: nothing fills in an order.
+  updateState(() => dcPartlyLive())
+  renderAlerts()
+
+  expect(clusterCapacityAlerts(getState())).toHaveLength(2)
+  expect(screen.queryByText(/Machines that join fill/)).not.toBeInTheDocument()
+})
+
+test("a cluster's alert goes when the machine for it joins, and so does its row", async () => {
+  const user = userEvent.setup()
+  updateState(() => dcPartlyLive())
+  renderAlerts()
+  await user.click(screen.getByRole('button', { name: 'Add a machine for Data center flow' }))
+  expect(commandOf(rowOf(DC_FLOW))).toContain(DC_COMMAND)
+
+  // Its third flow machine joins, named for it (its machines take SNMP polling, then flow, then
+  // syslog): the flow alert is gone with its open command, and the syslog alert stays until its own.
+  act(() => updateState((s) => settle(joinMachine(s, { clusters: ['data-center'] }))))
+  expect(screen.queryByText(DC_FLOW)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a machine for Data center flow' })).toBeNull()
+  expect(screen.getByText(DC_SYSLOG)).toBeInTheDocument()
+  act(() => updateState((s) => settle(joinMachine(s, { clusters: ['data-center'] }))))
+  expect(screen.queryByText(DC_SYSLOG)).not.toBeInTheDocument()
+})
+
+// Stores north and Stores south, the two small clusters, on one machine named for both, grown: the
+// Demo's "Grow the small store clusters" loads their 232 devices four times as much, and the machine
+// they share is at 90%.
+const PAIR = ['stores-north', 'stores-south']
+const SHARED_PAIR =
+  'Stores north and Stores south need more than this machine takes. Set up another machine for one of them.'
+const sharedPair = (): NetworkAgentState =>
+  growSmallClusters(joinMachine(settle(startRoles(smallClusters())), { clusters: PAIR }))
+
+test('clusters that share a machine say so, and Add a machine gives the command of each, to pick one', async () => {
+  const user = userEvent.setup()
+  updateState(() => sharedPair())
+  renderAlerts()
+
+  const row = rowOf(SHARED_PAIR)
+  expect(clusterCapacityAlerts(getState())[0].clusters).toEqual(PAIR)
+  await user.click(within(row).getByRole('button', {
+    name: 'Add a machine for Stores north and Stores south SNMP polling',
+  }))
+
+  // One command for each of the two, under its cluster's name: a machine for both would share again.
+  expect(screen.getByText('Run one of these commands on the new machine.')).toBeInTheDocument()
+  const commands = [...row.querySelectorAll('pre')].map((box) => box.textContent ?? '')
+  expect(commands).toHaveLength(2)
+  expect(commands[0]).toContain('  -e NR_CLUSTERS=stores-north \\\n')
+  expect(commands[1]).toContain('  -e NR_CLUSTERS=stores-south \\\n')
+  // Neither names both: a machine for both is not what the alert asks for.
+  for (const command of commands) expect(command).not.toMatch(/NR_CLUSTERS=[^\s\\]*,/)
+  expect(within(row).getByText('Stores north')).toBeInTheDocument()
+  expect(within(row).getByText('Stores south')).toBeInTheDocument()
 })

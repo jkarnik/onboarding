@@ -3,13 +3,14 @@ import {
   removeCluster, setClusterFlow, setClusterFlowRate, setClusterTargets,
 } from './clusterEdits'
 import {
-  clusterGroups, clusterPlans, clusterShares, clusterSplits, clusterWhatIf, keepsKind,
+  canShare, clusterGroups, clusterPlans, clusterShares, clusterSplits, clusterWhatIf, keepsKind,
 } from './clusterPlan'
 import { deviceCluster } from './clusters'
+import { skipDiscovery, startDiscovery } from './discovery'
 import { moveToPingOnly } from './exclusions'
 import { failMachine } from './failover'
 import { joinMachine } from './joining'
-import { COLLECTOR_LIMIT, PING_LOAD, monitoredLoads } from './load'
+import { COLLECTOR_LIMIT, PING_LOAD, capacityAtSettings, monitoredLoads } from './load'
 import { clusterMachines } from './places'
 import { collectorPlan } from './plan'
 import { PING_RESPONDERS } from './pingResponders'
@@ -17,8 +18,8 @@ import { clusterRoleFill, roleOf, settleRoles } from './roles'
 import { FLOW_PER_MACHINE, pingOnlyCount, provisionRows, totalNeeded } from './sizing'
 import type { Change } from './testStates'
 import {
-  changeCluster, lastMachine, nameOf, withClusters, withClustersLive, withDataCenter,
-  withFailoverMachine, withStatus,
+  changeCluster, lastMachine, nameOf, sampleReady, savedCluster, settle, smallClusters, withClusters,
+  withClustersLive, withDataCenter, withFailoverMachine, withStatus,
 } from './testStates'
 
 // The plan of each cluster, on the sample with discovery done: West (10.64.0.0/22, 868 devices) and
@@ -223,10 +224,47 @@ test('a split cluster\'s devices are shared among its machines, none over capaci
 })
 
 test('clusters named together share SNMP polling only; their flow waits for a machine of its own', () => {
+  // West and North take a /25 each, 232 devices together, so the machine they share takes them both
+  // (at 23% of what it takes) and a machine named for West alone is for its flow (Q25).
   const keepFlow: Change = (t) => setClusterFlowRate(setClusterFlow(t, 'west', true), 'west', '500')
-  const shared = joinMachine(withClustersLive(keepFlow), { clusters: ['west', 'north'] })
+  const fitting: Change = (t) => setClusterTargets(
+    setClusterTargets(keepFlow(t), 'west', '10.64.60.0/25'), 'north', '10.64.60.128/25',
+  )
+  const shared = joinMachine(withClustersLive(fitting), { clusters: ['west', 'north'] })
   expect(roleOf(shared, lastMachine(shared).name)?.role).toBe('snmp')
   expect(clusterRoleFill(shared, 'west').flow).toMatchObject({ need: 1, connected: 0 })
   const own = joinMachine(shared, { clusters: ['west'] })
   expect(own.fleet.roles.flow).toEqual([lastMachine(own).name])
+})
+
+test('a cluster can share a machine when it takes half of one at most and keeps no flow or syslog', () => {
+  const small = smallClusters()
+  expect(clusterPlans(small).map((plan) => canShare(small, plan))).toEqual([true, true])
+  // West and North take most of a machine each, and Data center keeps flow and syslog on machines
+  // of its own.
+  const big = withClusters()
+  expect(clusterPlans(big).map((plan) => canShare(big, plan))).toEqual([false, false])
+  const dc = withDataCenter()
+  expect(canShare(dc, clusterPlans(dc)[0])).toBe(false)
+  // A small cluster that keeps flow, or syslog, on machines of its own cannot share.
+  for (const kept of [{ flow: true, flowRate: '100' }, { syslog: true, syslogRate: '100' }]) {
+    const saved = savedCluster(sampleReady(), 'Stores', '10.64.60.0/25', kept)
+    const keeping = settle(skipDiscovery(startDiscovery(saved)))
+    expect(clusterPlans(keeping)[0].load).toBeLessThanOrEqual(COLLECTOR_LIMIT / 2)
+    expect(canShare(keeping, clusterPlans(keeping)[0])).toBe(false)
+  }
+})
+
+test("a grown cluster's devices load four times as much, and no other cluster's do", () => {
+  const s = smallClusters()
+  const grown = { ...s, fleet: { ...s.fleet, grownClusters: ['stores-north'] } }
+  const [before, after] = [clusterPlans(s), clusterPlans(grown)]
+  expect(before.map(({ devices }) => devices)).toEqual(after.map(({ devices }) => devices))
+  expect(after[0].load).toBe(before[0].load * 4)
+  expect(after[1].load).toBe(before[1].load)
+  // The group is the plans' loads added up, so it agrees, and the setup's own plan is untouched.
+  expect(clusterGroups(grown)[0].load).toBe(after[0].load)
+  expect(collectorPlan(grown).load).toBe(collectorPlan(s).load)
+  // What a machine takes is worked out from every device's own load, so growing a cluster leaves it.
+  expect(capacityAtSettings(grown)).toBe(capacityAtSettings(s))
 })

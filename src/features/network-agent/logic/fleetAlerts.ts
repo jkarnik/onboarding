@@ -1,7 +1,14 @@
 import type { NetworkAgentState } from '../types'
+import { failoverNames, machineAddress } from './allowList'
+import { clusterPlans } from './clusterPlan'
+import { clustersInForce } from './clusters'
+import { credentialAlerts } from './credentialAlerts'
+import { deviceProblemLists } from './deviceStatus'
+import { loadsInCluster, loadsOutsideClusters } from './load'
 import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
-import { WORK_WORDS, roleOf } from './roles'
+import { listOf } from './planText'
+import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
 import { countOf } from './targets'
 
 // Step 7, "Fleet view": what the Overview warns about. The problems the fleet has, each labeled as
@@ -14,16 +21,23 @@ import { countOf } from './targets'
 
 // A problem the fleet has. A device or network issue is something on the customer's side, in
 // their devices or their network. An agent or machine issue is something with the Network Agent or
-// the machines it runs on. `text` is the sentence the Overview shows beside the label.
+// the machines it runs on. `text` is the sentence the Overview shows beside the label. A problem about
+// devices lists their `devices`, by hostname, for the Overview to show under it, and a problem about
+// clusters lists their ids as `clusters`, so the Overview shows the command that sets up a machine for
+// them. A problem about devices whose access lists leave the failover machine out is marked
+// `accessList`, which is how the Overview finds the one its note is pinned to.
 export interface Problem {
   readonly kind: 'device' | 'agent'
   readonly label: 'Device or network issue' | 'Agent or machine issue'
   readonly text: string
+  readonly devices?: readonly string[]
+  readonly clusters?: readonly string[]
+  readonly accessList?: true
 }
 
 // A problem of each kind, with the label that goes with its kind.
-const deviceProblem = (text: string): Problem => ({
-  kind: 'device', label: 'Device or network issue', text,
+const deviceProblem = (text: string, devices?: readonly string[]): Problem => ({
+  kind: 'device', label: 'Device or network issue', text, ...(devices && { devices }),
 })
 const agentProblem = (text: string): Problem => ({
   kind: 'agent', label: 'Agent or machine issue', text,
@@ -34,11 +48,63 @@ const agentProblem = (text: string): Problem => ({
 // running has polled, so there is no line while that machine is starting, paused for its upgrade
 // or offline, and none when no machine polls the store. While the failover machine stands in for
 // the machine that polls it, the polls are on the failover machine's row and the line stays.
-function deviceProblems(s: NetworkAgentState): Problem[] {
+function storeProblems(s: NetworkAgentState): Problem[] {
   const timeouts = fleetMachineRows(s).map((row) => row.timeouts ?? 0).find((n) => n > 0)
   if (timeouts === undefined) return []
   const devices = `${countOf(timeouts, 'device')} in ${PROBLEM_RANGE}`
   return [deviceProblem(`${devices} ${timeouts === 1 ? "isn't" : "aren't"} answering polls.`)]
+}
+
+// The devices that are offline, as the setup's count of missed pings makes them: "32 devices are
+// offline: they missed 3 pings in a row." With a count of 1 they missed "a ping", with no "in a row".
+function offlineProblem(s: NetworkAgentState, hostnames: readonly string[]): Problem[] {
+  if (hostnames.length === 0) return []
+  const n = hostnames.length, count = s.polling.offlineAfter
+  const missed = count === 1 ? 'a ping' : `${count} pings in a row`
+  const text = `${countOf(n, 'device')} ${n === 1 ? 'is' : 'are'} offline: ` +
+    `${n === 1 ? 'it' : 'they'} missed ${missed}.`
+  return [deviceProblem(text, hostnames)]
+}
+
+// The devices that answer ping and have stopped answering SNMP, so their metrics stopped: they are
+// online, and this is the only way the customer is told.
+function snmpStoppedProblem(hostnames: readonly string[]): Problem[] {
+  if (hostnames.length === 0) return []
+  const n = hostnames.length
+  const text = `${countOf(n, 'device')} ${n === 1 ? 'is' : 'are'} online but stopped answering SNMP, ` +
+    `so ${n === 1 ? 'its' : 'their'} metrics stopped.`
+  return [deviceProblem(text, hostnames)]
+}
+
+// The devices that don't answer ping, named: their status comes from their SNMP data until the
+// customer lets ping through from the machines. They are online, as an answer over SNMP shows.
+function noPingProblem(hostnames: readonly string[]): Problem[] {
+  if (hostnames.length === 0) return []
+  const one = hostnames.length === 1
+  const text = `${listOf(hostnames)} ${one ? "doesn't" : "don't"} answer ping, so ` +
+    `${one ? 'its status comes from its' : 'their status comes from their'} SNMP data until you ` +
+    'allow ping from your machines.'
+  return [deviceProblem(text, hostnames)]
+}
+
+// The devices that no longer answer to any of their credentials, one problem each with the words of its
+// credential alert: SNMP polling of the device has stopped, though ping still says whether it is online.
+// A device that switched to another credential is polled all the same, and has its alert alone.
+function credentialProblems(s: NetworkAgentState): Problem[] {
+  return credentialAlerts(s).filter(({ switched }) => !switched).map(({ text }) => deviceProblem(text))
+}
+
+// The device problems, once monitoring has started: the devices that went offline, those that stopped
+// answering SNMP, the store that doesn't answer its polls, the devices that don't answer ping, those
+// that answer to none of their credentials and those that refuse the failover machine.
+// Nothing is said of a device whose status is unknown, which the failure banner tells of.
+function deviceProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
+  const { offline, snmpStopped, noPing } = deviceProblemLists(s)
+  return [
+    ...offlineProblem(s, offline), ...snmpStoppedProblem(snmpStopped), ...storeProblems(s),
+    ...noPingProblem(noPing), ...credentialProblems(s), ...refuseFailoverProblems(s),
+  ]
 }
 
 // The problems of the Network Agent and its machines, once monitoring has started: one for each
@@ -49,7 +115,7 @@ function deviceProblems(s: NetworkAgentState): Problem[] {
 // the failover machine's own turn, as it holds no work. A machine that has stopped responding has
 // no line: the banner about it (failureBanners, failover.ts) says where its work went or that it
 // waits for a replacement, and one that fails while it is being upgraded is offline, not paused.
-function agentProblems(s: NetworkAgentState): Problem[] {
+function upgradeProblems(s: NetworkAgentState): Problem[] {
   return fleetMachineRows(s).flatMap(({ name, paused }) => {
     const held = paused ? roleOf(s, name) : null
     // A paused machine holds work, so its role is one of the four that do some.
@@ -57,6 +123,92 @@ function agentProblems(s: NetworkAgentState): Problem[] {
     const text = `${name} is upgrading; its ${WORK_WORDS[held.role]} pauses until it's back.`
     return [agentProblem(text)]
   })
+}
+
+// A cluster whose devices wait for its machine, once monitoring has started: it has devices and no
+// machine of its own holds its SNMP polling, so none of them is polled yet ("West is waiting for its
+// machine"). It lists the cluster's id as `clusters`, so the Overview shows the command that sets one
+// up for it. A cluster takes the first machine named for it for its SNMP polling, so one machine ends
+// the wait, a machine named for several clusters ends each one's, and a machine that has stopped
+// responding still holds the slot, which the banner about it says (failureBanners, failover.ts) and
+// which is no wait for a machine. In the order of step 2's list.
+function waitingProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
+  return clusterPlans(s).flatMap(({ cluster, devices }) => {
+    if (devices === 0 || clusterRoleFill(s, cluster.id).snmp.held > 0) return []
+    return [{ ...agentProblem(`${cluster.name} is waiting for its machine`), clusters: [cluster.id] }]
+  })
+}
+
+// The address the failover machine polls from: the first failover machine that has connected, in the
+// order the machines joined, which is the one step 6 lists first for the devices to allow (allowList.ts),
+// or null when none has, and then nobody stands in for a machine that fails. A machine standing in for
+// a failed one has left the failover list for that machine's place, which a takeover names, so both
+// the waiting and the standing-in machines are read (failoverNames, allowList.ts): it polls, and the
+// devices that refuse it are a live problem. A failed machine that waits in the list is offline, so it
+// is never the one read.
+function failoverAddress(s: NetworkAgentState): string | null {
+  const failover = failoverNames(s)
+  const machine = s.machines.find(({ name, status }) => status === 'connected' && failover.includes(name))
+  return machine === undefined ? null : machineAddress(s, machine.name)
+}
+
+// The devices that don't accept SNMP from the failover machine (`devices.refuseFailover`), once monitoring
+// has started and a failover machine has connected: their access lists leave its address out, so they go
+// unpolled while it stands in for their machine. A device or network issue for each cluster in force that
+// has some, in the order of step 2's list, and last for those in no cluster: "12 devices in West don't
+// accept SNMP from the failover machine (10.21.0.21). Add it to their access lists, or they go unpolled
+// while it stands in." The place is "in no cluster" when clusters are in force and left out when none
+// is, since then every device is in the setup. Only the devices polled with SNMP count, as ping needs no
+// access list, and the problem lists them by hostname.
+function refuseFailoverProblems(s: NetworkAgentState): Problem[] {
+  const address = failoverAddress(s)
+  if (!s.golive.started || address === null || s.devices.refuseFailover.length === 0) return []
+  const refusing = new Set(s.devices.refuseFailover)
+  const clusters = clustersInForce(s)
+  const places = [
+    ...clusters.map(({ id, name }) => ({ where: ` in ${name}`, loads: loadsInCluster(s, id) })),
+    { where: clusters.length === 0 ? '' : ' in no cluster', loads: loadsOutsideClusters(s) },
+  ]
+  return places.flatMap(({ where, loads }) => {
+    const hostnames = loads
+      .filter(({ device, mode }) => mode === 'snmp' && refusing.has(device.id))
+      .map(({ device }) => device.hostname)
+    if (hostnames.length === 0) return []
+    const one = hostnames.length === 1
+    const text = `${countOf(hostnames.length, 'device')}${where} ${one ? "doesn't" : "don't"} accept ` +
+      `SNMP from the failover machine (${address}). ` +
+      (one
+        ? 'Add the machine to its access list, or it goes unpolled while the machine stands in.'
+        : 'Add it to their access lists, or they go unpolled while it stands in.')
+    return [{ ...deviceProblem(text, hostnames), accessList: true }]
+  })
+}
+
+// How many devices the Demo's "Make some devices refuse the failover machine" picks.
+const REFUSING_DEVICES = 12
+
+// The Demo's "Make some devices refuse the failover machine" (step 7): the first 12 monitored devices
+// polled with SNMP of the first cluster in force, or of the setup when none is, stop accepting the failover
+// machine's address. Their problem shows once a failover machine has connected. A press that adds
+// none, before monitoring has started, with no device to pick or once all are picked, hands back the
+// state it was given, which is what turns the button off.
+export function refuseFailoverSample(s: NetworkAgentState): NetworkAgentState {
+  if (!s.golive.started) return s
+  const [first] = clustersInForce(s)
+  const loads = first === undefined ? loadsOutsideClusters(s) : loadsInCluster(s, first.id)
+  const added = loads
+    .filter(({ mode }) => mode === 'snmp')
+    .slice(0, REFUSING_DEVICES)
+    .map(({ device }) => device.id)
+    .filter((id) => !s.devices.refuseFailover.includes(id))
+  if (added.length === 0) return s
+  return { ...s, devices: { ...s.devices, refuseFailover: [...s.devices.refuseFailover, ...added] } }
+}
+
+// The agent and machine issues: the machines upgrading, then the clusters waiting for their machines.
+function agentProblems(s: NetworkAgentState): Problem[] {
+  return [...upgradeProblems(s), ...waitingProblems(s)]
 }
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent

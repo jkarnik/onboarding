@@ -6,10 +6,11 @@ import {
   advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
 import { addExclusionRule, excludeDevices } from './exclusions'
-import { failMachine } from './failover'
+import { failMachine, putInOtherNetwork } from './failover'
 import { joinMachine } from './joining'
 import { buildInventory } from './inventory'
 import { setFlow, setSyslog, setTargetsText } from './monitor'
+import { clusterMachines } from './places'
 import { setOverride } from './polling'
 import { REPLACEMENT_TOKEN, joinReplacement, startReplacement } from './recovery'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
@@ -17,7 +18,10 @@ import {
   agentIntegration, listenerNames, listenersPart, needsAttention,
 } from './summary'
 import { formatCount } from './targets'
-import { connectInRegion, filledSample, fleetOf, running, savedAs, startedFleet } from './testStates'
+import {
+  connectInRegion, dcFlow, dcLive, filledSample, fleetOf, live as pingingLive, running, savedAs,
+  startedFleet,
+} from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -233,6 +237,19 @@ test('devices that are only pinged are monitored, so they are counted', () => {
   )
 })
 
+// The devices that answer only ping and that the customer chose to monitor (monitoredPingResponders)
+// are monitored too: live() has 542 of them, so its 9,870 rise to 10,412, which is the devices line of
+// the Overview, the Integrations row and the number Delete says.
+test('the devices that answer only ping and are monitored count too', () => {
+  const s = pingingLive()
+
+  expect(agentIntegration(s)).toMatchObject({
+    summary: '10,412 devices · 24 machines · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 10,412 devices and disconnects 24 machines. The saved setup and its history are deleted.',
+  })
+})
+
 test("a machine that is offline is still one of the setup's machines", () => {
   const offline: Machine = { ...FIRST_MACHINE, name: 'nyc-netagent-02', status: 'offline' }
 
@@ -331,4 +348,25 @@ test("the row is back to Running when a new machine takes the first one's place"
   const asked = startReplacement(failed, 'nyc-netagent-01')
   expect(needsAttention(asked)).toBe(true)
   expect(needsAttention(joinReplacement(asked))).toBe(false)
+})
+
+// With Data center in another network than the failover machine's (putInOtherNetwork), the failover
+// machine stands in for the holder of its trap address but can't take the address over, so traps sent
+// there aren't received: no work waits in a slot, yet the row needs attention until the replacement
+// joins. In the failover machine's network it takes the address too, and data goes on. A flow machine
+// there keeps its place, so its work waits though the failover machine is free.
+test("a trap address the failover machine can't take needs attention until the replacement joins", () => {
+  const s = dcLive(), [first] = clusterMachines(s, 'data-center')
+  expect(needsAttention(failMachine(s, first))).toBe(false)
+
+  const away = putInOtherNetwork(s, 'data-center')
+  const failed = failMachine(away, first)
+  expect(failed.recovery.takeovers).toMatchObject([{ failed: first, role: 'snmp' }])
+  expect(needsAttention(failed)).toBe(true)
+  expect(agentIntegration(failed)).toMatchObject({ status: 'attention', statusLabel: 'Needs attention' })
+  const back = joinReplacement(startReplacement(failed, first))
+  expect(needsAttention(back)).toBe(false)
+  expect(agentIntegration(back)).toMatchObject({ status: 'running', statusLabel: 'Running' })
+
+  expect(needsAttention(failMachine(away, dcFlow(away)[0]))).toBe(true)
 })

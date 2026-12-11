@@ -1,7 +1,13 @@
+import { useId, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { problems } from '../logic/fleetAlerts'
 import type { Problem } from '../logic/fleetAlerts'
+import { formatCount } from '../logic/targets'
+import { LIVE_NOTES } from '../notes/liveNotes'
+import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
 
 // The Overview's problems (step 7): what is wrong with the fleet right now, each as an alert row
@@ -13,6 +19,17 @@ import { AlertRow } from './AlertRow'
 // and so no room is taken. The list keeps nothing of its own and works nothing out: the labels and
 // sentences come from the saved demo through the logic, so the list follows a machine that joins and
 // the upgrade as it rolls from one machine to the next.
+//
+// A problem about devices has "See them" beside it, which opens the list of the devices under the
+// sentence, as the list of the devices more than one agent monitors opens (SharedDevices), and "Hide
+// them" closes it again: "See it" and "Hide it" for the one device. The list is closed whenever the
+// row comes on the page and is not saved: it is a look at something, not a setting. A problem about
+// clusters shows the command that sets up a machine for them under the sentence (InstallCommand, with
+// the clusters' ids as its NR_CLUSTERS), as the Overview's "Add a machine" does for a cluster.
+//
+// The access lists' note is pinned to the first problem of devices that don't accept SNMP from the
+// failover machine (a problem for each cluster that has some can follow it), so it is there while one
+// shows and once.
 
 // The colour of the chip of each kind of problem, from the theme. The chip is 12px text, which needs
 // 4.5:1 against the panel it stands on: the amber has 5.7:1, and the red is the theme's red for words
@@ -27,13 +44,76 @@ const CHIP: CSSProperties = {
   display: 'inline-block', marginRight: 10, padding: '1px 8px', borderRadius: 999, fontSize: 12,
 }
 
-// One problem: its label as a chip in the colour of its kind, then its sentence.
-function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
-  const color = CHIP_COLOR[problem.kind]
+// How many devices the list shows, the first ones the problem names. A setup can have thousands of
+// devices down, and a list that long helps no one find one of them.
+const SHOWN = 50
+
+// The hostnames in columns of at least 200px, which the room under the sentence counts out, with a
+// little room above them; and the line that says how many there are in all, in the grey of a hint.
+const LIST: CSSProperties = {
+  margin: '8px 0 0', padding: 0, listStyle: 'none', columnWidth: 200, columnGap: 16, fontSize: 13,
+}
+const MORE: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSize: 13 }
+
+// The command under the sentence: the lead-in, then the command with its Copy button.
+const COMMAND: CSSProperties = { margin: '12px 0 0' }
+const LEAD: CSSProperties = { margin: '0 0 10px' }
+
+// The devices of a problem, as a list of their hostnames, and under it, when it is cut short, how many
+// there are in all.
+function DeviceList({ devices }: { devices: readonly string[] }) {
   return (
-    <AlertRow>
+    <>
+      <ul style={LIST}>
+        {devices.slice(0, SHOWN).map((hostname) => <li key={hostname}>{hostname}</li>)}
+      </ul>
+      {devices.length > SHOWN && (
+        <p style={MORE}>{`Showing ${SHOWN} of ${formatCount(devices.length)}.`}</p>
+      )}
+    </>
+  )
+}
+
+// The button that opens and closes the list of the devices: "See them" and "Hide them" ("See it" and
+// "Hide it" for the one device), marked expanded or not, with the list it opens as what it controls.
+// It is described by the problem's sentence, since a page can have more than one of them.
+function SeeThem({ count, open, listId, textId, onToggle }: {
+  count: number; open: boolean; listId: string; textId: string; onToggle: () => void
+}) {
+  return (
+    <Button
+      variant="ghost" size="small" aria-expanded={open} aria-controls={listId}
+      aria-describedby={textId} onClick={onToggle}
+    >
+      {`${open ? 'Hide' : 'See'} ${count === 1 ? 'it' : 'them'}`}
+    </Button>
+  )
+}
+
+// One problem: its label as a chip in the colour of its kind, then its sentence. Under the sentence,
+// the devices it is about while "See them" has opened the list, and the command for its clusters.
+export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
+  const [open, setOpen] = useState(false)
+  const listId = useId(), textId = useId()
+  const color = CHIP_COLOR[problem.kind]
+  const { devices, clusters } = problem
+  const seeThem = devices === undefined || devices.length === 0 ? undefined : (
+    <SeeThem
+      count={devices.length} open={open} listId={listId} textId={textId}
+      onToggle={() => setOpen(!open)}
+    />
+  )
+  return (
+    <AlertRow action={seeThem}>
       <span style={{ ...CHIP, color, border: `1px solid ${color}` }}>{problem.label}</span>
-      <span>{problem.text}</span>
+      <span id={textId}>{problem.text}</span>
+      {devices !== undefined && <div id={listId}>{open && <DeviceList devices={devices} />}</div>}
+      {clusters !== undefined && clusters.length > 0 && (
+        <div style={COMMAND}>
+          <p style={LEAD}>Run this command on a new machine.</p>
+          <InstallCommand clusters={clusters} />
+        </div>
+      )}
     </AlertRow>
   )
 }
@@ -41,11 +121,18 @@ function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
 // The rows of the problems the fleet has, one after the other, to stand among the other alerts. A
 // fragment, not a box of its own, so that its rows keep the same gap between them as the others do.
 export function ProblemList() {
+  const list = problems(useNetworkAgent())
+  const firstAccessList = list.find(({ accessList }) => accessList)
   return (
     <>
-      {problems(useNetworkAgent()).map((problem) => (
-        <ProblemRow key={`${problem.label} ${problem.text}`} problem={problem} />
-      ))}
+      {list.map((problem) => {
+        const key = `${problem.label} ${problem.text}`
+        return problem === firstAccessList ? (
+          <Noted key={key} note={LIVE_NOTES.liveAccessLists}><ProblemRow problem={problem} /></Noted>
+        ) : (
+          <ProblemRow key={key} problem={problem} />
+        )
+      })}
     </>
   )
 }
