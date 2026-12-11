@@ -1,6 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
+import { removeCluster, setClusterFlow, setClusterSyslog } from './clusterEdits'
 import { CONTAINER_START_TICKS, containerStatus, machineShare, startRoles } from './containers'
+import { applyLiveMonitor } from './discovery'
 import {
   canFailMachine, canPutInOtherNetwork, failMachine, failureBanners, putInOtherNetwork, replacementTakes,
 } from './failover'
@@ -10,7 +12,7 @@ import { clusterMachines } from './places'
 import { joinReplacement, restoredText, setShareWithSupport, startReplacement } from './recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import { roleOf, settleRoles } from './roles'
-import { addresses } from './routing'
+import { addresses, clusterAddresses } from './routing'
 import type { AddressInfo } from './routing'
 import { advance } from './simulation'
 import {
@@ -676,6 +678,21 @@ test('clusters named together read "West and North\'s machine"', () => {
   ])
 })
 
+test("another machine for West and North takes the shared place, and the banner names both", () => {
+  // The failover machine stands in for the machine West and North share. Another machine named for
+  // both joins and takes the place (settleRoles), so the failed machine's banner says their own
+  // machines have its work, with the clusters it is named for, as the banner above names them.
+  const both = joinMachine(withClustersLive(), { clusters: ['west', 'north'] })
+  const s = withFailoverMachine(joinMachine(both))
+  const [shared] = clusterMachines(s, 'west')
+  const taken = joinMachine(failMachine(s, shared), { clusters: ['west', 'north'] })
+
+  expect(taken.recovery.takeovers).toEqual([])
+  expect(failureBanners(taken)).toEqual([
+    `West and North's machine ${shared} is down. Another of West and North's machines took over its work.`,
+  ])
+})
+
 test('a failed West machine with no failover machine: its devices wait, and the banner says so', () => {
   const s = joinMachine(withClustersLive(), { clusters: ['west'] })
   const [west] = clusterMachines(s, 'west')
@@ -795,4 +812,91 @@ test('a cluster that keeps neither flow nor syslog, or that is not in force, can
   expect(canPutInOtherNetwork(s, 'north')).toBe(false)
   expect(canPutInOtherNetwork(dc(), 'nowhere')).toBe(false)
   expect(putInOtherNetwork(dc(), 'nowhere')).toBe(dc())
+})
+
+// With Data center in another network than the failover machine's, the failover machine can't take
+// over its addresses. A flow or syslog place there is never taken over: the failed machine keeps it
+// and its address, its work waits until it's back or replaced, and the failover machine stays free for
+// any other machine. Its SNMP polling places are taken over as before, but its trap address stays with
+// the machine that held it (clusterTrapAddress, trapAddresses.test.ts). Each banner ends with the
+// cluster's command, as any cluster's does.
+test("a Data center flow machine in another network keeps its place, and its flow isn't received", () => {
+  const s = putInOtherNetwork(dcLive(), 'data-center'), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
+  const failed = failMachine(s, f0)
+  expect(failed.recovery.takeovers).toEqual([])
+  expect(clusterAddresses(failed, 'data-center').flow[0]).toMatchObject({ ip: '10.30.1.31', holder: f0, live: false })
+  expect(failureBanners(failed)).toEqual([`Data center's machine ${f0} is down, and the failover machine can't take over its flow address 10.30.1.31, which is in another network. Flow sent to 10.30.1.31 isn't received until ${f0} is back or replaced. Bring ${f0} back, or set up another machine for Data center.`])
+  const other = addresses(failed).flow[0].holder!
+  expect(failMachine(failed, other).recovery.takeovers.map((t) => t.by)).toEqual([standIn])
+})
+
+// The shared Data center (dc), put in another network.
+const away = (): NetworkAgentState => putInOtherNetwork(dc(), 'data-center')
+
+test("a Data center syslog machine in another network keeps its place too, and its syslog isn't received", () => {
+  const s = away()
+  const syslog = clusterAddresses(s, 'data-center').syslog[0].holder!
+  const failed = failMachine(s, syslog)
+
+  expect(failed.recovery.takeovers).toEqual([])
+  expect(failureBanners(failed)).toEqual([
+    `Data center's machine ${syslog} is down, and the failover machine can't take over its syslog address ` +
+      `10.30.1.41, which is in another network. Syslog sent to 10.30.1.41 isn't received until ${syslog} ` +
+      `is back or replaced. Bring ${syslog} back, or set up another machine for Data center.`,
+  ])
+})
+
+test("the holder of Data center's trap address in another network: the failover machine stands in without it", () => {
+  const s = away()
+  const [first] = clusterMachines(s, 'data-center')
+  const failed = failMachine(s, first)
+
+  expect(failed.recovery.takeovers).toMatchObject([
+    { failed: first, by: s.fleet.roles.failover[0], role: 'snmp' },
+  ])
+  expect(failureBanners(failed)).toEqual([
+    `Data center's machine ${first} is down. The failover machine is standing in, but can't take over its ` +
+      `trap address 10.30.1.23, which is in another network. Traps sent to 10.30.1.23 aren't received ` +
+      `until ${first} is back or replaced. Bring ${first} back, or set up another machine for Data center.`,
+  ])
+  // Its replacement takes the place back, and the traps sent to the address are received again.
+  expect(replacementTakes(failed, first)).toBe(
+    'it takes its SNMP polling (710 devices) back from the failover machine and receives the traps ' +
+      'sent to 10.30.1.23 again.',
+  )
+})
+
+test('Replace machine works as for any failed machine: the replacement takes its place back', () => {
+  const s = away()
+  const [f0] = dcFlow(s)
+  const failed = failMachine(s, f0)
+  expect(replacementTakes(failed, f0)).toBe(
+    'it takes over the flow processing (1,333 records a second) waiting for it, with the flow address 10.30.1.31.',
+  )
+
+  const back = replaced(failed, f0)
+  expect(roleOf(back, f0)).toEqual(roleOf(s, f0))
+  expect(clusterAddresses(back, 'data-center').flow[0]).toMatchObject({ ip: '10.30.1.31', holder: f0, live: true })
+  expect(failureBanners(back)).toEqual([])
+})
+
+// Nothing takes a cluster's id out of otherNetwork when the cluster is removed, or stops keeping flow
+// and syslog on machines of its own. Such an id counts for nothing: a failure at a place the cluster
+// had, which its machine holds until the roles settle, is taken over as any other, and no banner says
+// "another network".
+test('a cluster removed, or keeping neither flow nor syslog now, is in no other network', () => {
+  const s = away(), [f0] = dcFlow(s), [standIn] = s.fleet.roles.failover
+  const neither = applyLiveMonitor(
+    setClusterSyslog(setClusterFlow(s, 'data-center', false), 'data-center', false),
+  )
+  const removed = removeCluster(s, 'data-center')
+
+  for (const stale of [neither, removed]) {
+    expect(stale.fleet.otherNetwork).toEqual(['data-center'])
+    expect(clusterAddresses(stale, 'data-center')).toEqual({ flow: [], syslog: [] })
+    expect(roleOf(stale, f0)).toEqual(roleOf(s, f0))
+    const failed = failMachine(stale, f0)
+    expect(failed.recovery.takeovers).toMatchObject([{ failed: f0, by: standIn, role: 'flow' }])
+    expect(failureBanners(failed).join(' ')).not.toContain('another network')
+  }
 })

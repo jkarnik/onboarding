@@ -10,8 +10,8 @@ import { listOf } from './planText'
 import { WORK_WORDS, clusterStandIns, isWorkRole, roleOf, waitingWork } from './roles'
 import type { WorkRole } from './roles'
 import { addressOfMachine } from './routing'
-import type { AddressKind } from './routing'
-import { trapAddressesHeld } from './trapAddresses'
+import type { AddressInfo, AddressKind } from './routing'
+import { inOtherNetwork, trapAddressesHeld } from './trapAddresses'
 import { standsInFor } from './upgrade'
 
 // A machine that stops responding (step 8), on the roles. While a failover machine is free it takes
@@ -32,7 +32,10 @@ import { standsInFor } from './upgrade'
 // imports it, and the normalizer of the recovery state imports recovery.ts. It reads who stands in
 // from upgrade.ts, which must not import it back. The Demo can also put a cluster in another network than
 // the failover machine's (putInOtherNetwork), which records the cluster in `otherNetwork` of the fleet.
-// Every function here is pure.
+// The failover machine can't take over the cluster's addresses then (inOtherNetwork, trapAddresses.ts):
+// it never takes a flow or syslog place of the cluster's (outOfReach), so the machine that failed there
+// keeps the place and its work waits, and at the cluster's first SNMP polling place it stands in without
+// the trap address. Every function here is pure.
 
 // Whether the Demo's "Fail a machine" can fail a machine now: monitoring has started, and the
 // machine has joined, is connected and has not failed already.
@@ -53,9 +56,13 @@ function freeFailover(s: NetworkAgentState): string | null {
   return free ?? null
 }
 
-// Whether a failed machine's work waits, with no failover machine free to take it: what the row of
-// the Integrations page calls needing attention (needsAttention, summary.ts).
-export const workWaits = (s: NetworkAgentState): boolean => waitingWork(s).length > 0
+// Whether something of a failed machine waits for it: its work, which keeps its slot while no failover
+// machine is free to take it or none can (outOfReach), or the trap address of a cluster in another
+// network, which it keeps while the failover machine stands in at its place (clusterTrapAddress,
+// trapAddresses.ts), so the traps sent there aren't received. It is what the row of the Integrations
+// page calls needing attention (needsAttention, summary.ts).
+export const workWaits = (s: NetworkAgentState): boolean =>
+  waitingWork(s).length > 0 || s.recovery.failed.some((name) => trapAddressesHeld(s, name).length > 0)
 
 // A saved version of the setup as a banner cites it: its number and when it was saved.
 interface CitedVersion {
@@ -73,6 +80,15 @@ function latestSaved(s: NetworkAgentState): CitedVersion | null {
   return { version, when }
 }
 
+// Whether the failover machine can't take over the place: one of flow or syslog that works for a
+// cluster in another network than the failover machine's (inOtherNetwork, trapAddresses.ts), whose
+// address it can't take. The machine that failed there keeps the place and its address, and its work
+// waits until the machine is back or replaced, while the failover machine stays free for any other.
+function outOfReach(s: NetworkAgentState, role: WorkRole, slot: number): boolean {
+  if (role !== 'flow' && role !== 'syslog') return false
+  return placeClusters(s, role, slot).some((id) => inOtherNetwork(s, id))
+}
+
 // A failover machine takes over the work of a failed machine: it takes the failed machine's role and
 // slot, and the failed machine goes to the end of the failover list, after the failover machines that
 // are connected, to wait offline for its replacement. At a cluster's place, of any role, it waits
@@ -81,12 +97,13 @@ function latestSaved(s: NetworkAgentState): CitedVersion | null {
 // recorded, in place of any the failed machine had, with the saved version the work is restored from
 // (`saved`), which it keeps. The container is keyed by the slot, so the failover machine's starts as
 // the slot's (containers.ts), and a slot of flow or syslog has an address of its own (addresses and
-// clusterAddresses, routing.ts), which goes with it while every other slot keeps its own.
+// clusterAddresses, routing.ts), which goes with it while every other slot keeps its own. A place out
+// of its reach (outOfReach) is not taken over: the same state comes back.
 function takeOver(
   s: NetworkAgentState, failed: string, by: string, saved: CitedVersion | null,
 ): NetworkAgentState {
   const held = roleOf(s, failed)
-  if (held === null || !isWorkRole(held.role)) return s
+  if (held === null || !isWorkRole(held.role) || outOfReach(s, held.role, held.slot)) return s
   const { role, slot } = held
   const waitsAsFailover = placeClusters(s, role, slot).length === 0
   const roles = { ...s.fleet.roles }
@@ -104,9 +121,10 @@ function takeOver(
 // Whenever a failover machine is free while a failed machine's work waits, it takes the oldest waiting
 // work at once, and the next free one the next oldest, until one or the other runs out: after a
 // failure, after a replacement or a machine joins, and on every tick once the roles are settled, so a
-// failover machine the plan lets go takes it too. The work is restored from the newest version saved
-// before the change, which is the state `before` it: a join's own version is saved after it. With
-// nothing to take over the same state comes back.
+// failover machine the plan lets go takes it too. Work out of its reach (outOfReach) is passed over
+// and waits on, and the failover machine stays free for the next. The work is restored from the newest
+// version saved before the change, which is the state `before` it: a join's own version is saved after
+// it. With nothing to take over the same state comes back.
 export function takeWaitingWork(
   s: NetworkAgentState, before: NetworkAgentState = s,
 ): NetworkAgentState {
@@ -185,6 +203,19 @@ function slotAddressIp(s: NetworkAgentState, role: WorkRole, slot: number): stri
 // What a banner calls the kind of an address: "flow", "syslog" or "trap".
 const kindWord = (kind: AddressKind): string => (kind === 'traps' ? 'trap' : kind)
 
+// What a banner calls the data sent to an address of the kind, at the start of a sentence.
+const SENT_WORDS: Readonly<Record<AddressKind, string>> = { flow: 'Flow', syslog: 'Syslog', traps: 'Traps' }
+
+// What the failover machine can't take over of a cluster in another network, an address the failed
+// machine keeps, and what isn't received meanwhile: "can't take over its flow address 10.30.1.31,
+// which is in another network. Flow sent to 10.30.1.31 isn't received until nyc-netagent-05 is back or
+// replaced." Traps "aren't received".
+function cantTakeText({ kind, ip }: AddressInfo, name: string): string {
+  const received = kind === 'traps' ? "aren't received" : "isn't received"
+  return `can't take over its ${kindWord(kind)} address ${ip}, which is in another network. ` +
+    `${SENT_WORDS[kind]} sent to ${ip} ${received} until ${name} is back or replaced.`
+}
+
 // The addresses the place holds, as a banner names them: "flow address 10.30.1.31", "trap address
 // 10.20.0.23". They are those of the machine at the place now (the failover machine, after a
 // takeover): its flow or syslog address (addressOfMachine), the setup's or a cluster's, and the trap
@@ -217,8 +248,9 @@ function restoredFrom(s: NetworkAgentState, takeover: RecoveryState['takeovers']
 }
 
 // The place a failed machine's work is at: the role and slot, and the takeover when a failover machine
-// took it over, or null for a machine with no work to move, which is the failover machine itself or a
-// machine whose slot the plan dropped. A takeover names the slot the work was at, and a machine whose
+// took it over, or null for a machine with no work to move, which is the failover machine itself, a
+// machine whose slot the plan dropped, or a cluster's machine whose place another of its cluster's
+// machines took (handBack, roles.ts). A takeover names the slot the work was at, and a machine whose
 // work waits still holds its slot.
 interface FailedPlace {
   role: WorkRole
@@ -243,6 +275,11 @@ function clustersOf(s: NetworkAgentState, ids: readonly string[]): Cluster[] {
   return ids.flatMap((id) => inForce.filter((c) => c.id === id))
 }
 
+// The clusters in force that a machine is named for, in the order of its command
+// (`-e NR_CLUSTERS=`), or none for a machine of no cluster.
+const namedClusters = (s: NetworkAgentState, name: string): Cluster[] =>
+  clustersOf(s, s.machines.find((machine) => machine.name === name)?.clusters ?? [])
+
 // The clusters in force that the work at a place is for, in the order of the command of the machine
 // that does it (`-e NR_CLUSTERS=`), or none for work of no cluster. They are the clusters the place
 // works for (placeClusters, places.ts), which follow the place after a takeover.
@@ -252,7 +289,8 @@ function placeOwners(s: NetworkAgentState, place: FailedPlace): Cluster[] {
 
 // The clusters in force that a failed machine's work was for, or none for a machine of no cluster and
 // for one with no work to move. A cluster's machine has the cluster's name in its banner, and its
-// command under it (RecoveryPanel).
+// command under it (RecoveryPanel). One that holds no place keeps the name (noPlaceBanner) but has no
+// command, as nothing of it waits.
 export function failureClusters(s: NetworkAgentState, name: string): Cluster[] {
   const place = failedPlace(s, name)
   return place === null ? [] : placeOwners(s, place)
@@ -285,16 +323,49 @@ function waitingBanner(s: NetworkAgentState, name: string, place: FailedPlace): 
 // nyc-netagent-05 back, or set up another machine for Data center." Clusters named together read "West
 // and North's machine". It says nothing of the devices' status, which has no antecedent in it. With no
 // failover machine free it is the waiting banner with the same ending (Bring …), whose own words name
-// the work and its address and the devices, if it has any.
+// the work and its address and the devices, if it has any. For a cluster in another network than the
+// failover machine's, a flow or syslog machine, whose place is never taken over (outOfReach), says
+// "Data center's machine nyc-netagent-05 is down, and the failover machine can't take over its flow
+// address 10.30.1.31, which is in another network. Flow sent to 10.30.1.31 isn't received until
+// nyc-netagent-05 is back or replaced." and the ending. The holder of its trap address, which keeps the
+// address while the failover machine stands in (clusterTrapAddress), says "… is down. The failover
+// machine is standing in, but can't take over its trap address 10.30.1.23, which is in another network.
+// Traps sent to 10.30.1.23 aren't received until …" and the ending.
 function clusterBanner(
   s: NetworkAgentState, name: string, place: FailedPlace, clusters: readonly Cluster[],
 ): string {
   const owners = listOf(clusters.map((cluster) => cluster.name))
   const bring = `Bring ${name} back, or set up another machine for ${owners}.`
-  if (place.takeover === null) return `${waitingBanner(s, name, place)} ${bring}`
+  const down = `${possessive(owners)} machine ${name} is down`
+  if (place.takeover === null) {
+    const kept = outOfReach(s, place.role, place.slot) ? addressOfMachine(s, name) : null
+    if (kept === null) return `${waitingBanner(s, name, place)} ${bring}`
+    return `${down}, and the failover machine ${cantTakeText(kept, name)} ${bring}`
+  }
+  // A machine taken over holds no place, so it holds only an address the failover machine can't take.
+  const [kept] = trapAddressesHeld(s, name)
+  if (kept !== undefined) {
+    return `${down}. The failover machine is standing in, but ${cantTakeText(kept, name)} ${bring}`
+  }
   const named = placeAddresses(s, place.role, place.slot)
   const took = named.length === 0 ? '' : ` and took over its ${listOf(named)}`
-  return `${possessive(owners)} machine ${name} is down. The failover machine is standing in${took}. ${bring}`
+  return `${down}. The failover machine is standing in${took}. ${bring}`
+}
+
+// The banner for a failed machine that holds no place and has no takeover, so nothing of it waits. A
+// cluster's machine keeps the names of the clusters it is named for: "Data center's machine
+// nyc-netagent-05 is down. Another of Data center's machines took over its work." That is when another
+// of its cluster's machines took its place from the failover machine (handBack, roles.ts), or the plan
+// gave the place up and the cluster's other machines carry its work. The state keeps no trace of which,
+// so a spare of the cluster's that held no role when it failed reads the same. The banner has no
+// command under it (failureClusters), and stays while the machine is down. Any other machine, which is
+// the failover machine itself or one of the setup's whose slot the plan dropped: "nyc-netagent-23
+// stopped responding. It had no work to move."
+function noPlaceBanner(s: NetworkAgentState, name: string): string {
+  const named = namedClusters(s, name)
+  if (named.length === 0) return `${name} stopped responding. It had no work to move.`
+  const owners = possessive(listOf(named.map((cluster) => cluster.name)))
+  return `${owners} machine ${name} is down. Another of ${owners} machines took over its work.`
 }
 
 // The banner about a machine that has stopped responding. Taken over: "nyc-netagent-02 stopped
@@ -307,12 +378,11 @@ function clusterBanner(
 // joins." A flow or syslog machine with no failover machine free has an address that waits too, and the
 // banner names it with "wait": "nyc-netagent-21 stopped responding. Its syslog processing (1,500
 // messages a second) and its syslog address 10.20.0.41 wait for a replacement." A failed machine that
-// holds no slot, which is the failover machine itself or one whose slot the plan dropped, has nothing
-// waiting: "nyc-netagent-23 stopped responding. It had no work to move." A cluster's machine has the
-// banner of clusterBanner.
+// holds no slot has nothing waiting (noPlaceBanner). A cluster's machine has the banner of
+// clusterBanner.
 function failureBanner(s: NetworkAgentState, name: string): string {
   const place = failedPlace(s, name)
-  if (place === null) return `${name} stopped responding. It had no work to move.`
+  if (place === null) return noPlaceBanner(s, name)
   const clusters = placeOwners(s, place)
   if (clusters.length > 0) return clusterBanner(s, name, place, clusters)
   const { takeover } = place
@@ -329,17 +399,23 @@ function failureBanner(s: NetworkAgentState, name: string): string {
 // that held none. A cluster's machine never takes failover. While the failover machine stands in at
 // its place (clusterStandIns, roles.ts) it takes the place back, with the addresses the place holds:
 // "it takes its flow processing (1,333 records a second) and its flow address 10.30.1.31 back from
-// the failover machine." With no place to take back, as once another of the cluster's machines has
-// taken it, it joins as one of the cluster's: "it joins as a machine for Data center."
+// the failover machine." A trap address the failed machine keeps, as a cluster's in another network
+// (clusterTrapAddress, trapAddresses.ts), was never the failover machine's, so the lead-in says its
+// traps come back: "it takes its SNMP polling (710 devices) back from the failover machine and
+// receives the traps sent to 10.30.1.23 again." With no place to take back, as once another of the
+// cluster's machines has taken it, it joins as one of the cluster's: "it joins as a machine for Data
+// center."
 export function replacementTakes(s: NetworkAgentState, name: string): string {
   const standIn = clusterStandIns(s).find(({ failed }) => failed === name)
   if (standIn !== undefined && isWorkRole(standIn.role)) {
     const work = workText(s, standIn.role, standIn.slot) + addressText(s, standIn.role, standIn.slot)
-    return `it takes its ${work} back from the failover machine.`
+    const kept = trapAddressesHeld(s, name).map(({ ip }) => ip)
+    const traps = kept.length === 0 ? '' : ` and receives the traps sent to ${listOf(kept)} again`
+    return `it takes its ${work} back from the failover machine${traps}.`
   }
   const held = roleOf(s, name)
   if (held === null || !isWorkRole(held.role)) {
-    const named = clustersOf(s, s.machines.find((machine) => machine.name === name)?.clusters ?? [])
+    const named = namedClusters(s, name)
     return named.length === 0
       ? 'it joins as the new failover machine.'
       : `it joins as a machine for ${listOf(named.map((cluster) => cluster.name))}.`

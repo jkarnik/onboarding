@@ -4,7 +4,7 @@ import { setClusterFlowRate } from './clusterEdits'
 import { clusterPlans } from './clusterPlan'
 import { startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
-import { failMachine, failureBanners } from './failover'
+import { failMachine, failureBanners, failureClusters } from './failover'
 import { addEveryMachine, advanceJoining, joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { setFlow } from './monitor'
@@ -640,7 +640,8 @@ test("a stand-in whose place is given up stands in no more, and the place it fil
   // Data center then keeps 3,000 flow records a second and needs two flow machines, so that place is
   // given up, and the setup's own machines, which now carry the other 1,000 too, need a sixth. The
   // failover machine fills it at the end of the list, the eighth place again: its takeover is over,
-  // so the place is the setup's and the failed machine has no work that waits.
+  // so the place is the setup's and the failed machine has no work that waits. Data center's own
+  // machines carry its flow now, and its banner says so, as for a place another of them took.
   const live = everyMachineLive()
   const [standIn] = live.fleet.roles.failover, failed = live.fleet.roles.flow[7]
   const down = failMachine(live, failed)
@@ -653,7 +654,9 @@ test("a stand-in whose place is given up stands in no more, and the place it fil
   expect(placeClusters(once, 'flow', 7)).toEqual([])
   expect(once.recovery.takeovers).toEqual([])
   expect(roleOf(once, failed)).toBeNull()
-  expect(failureBanners(once)).toEqual([`${failed} stopped responding. It had no work to move.`])
+  expect(failureBanners(once)).toEqual([
+    `Data center's machine ${failed} is down. Another of Data center's machines took over its work.`,
+  ])
   expect(roleFill(once).flow).toMatchObject({ need: 6, held: 6, connected: 6 })
   expect(clusterRoleFill(once, 'data-center').flow).toMatchObject({ need: 2, held: 2, connected: 2 })
   expect(settleRoles(once)).toBe(once)
@@ -702,7 +705,14 @@ test('another machine for the cluster takes the place from the failover machine'
   const joined = joinMachine(failMachine(s, f0), { clusters: ['data-center'] })
   expect(clusterAddresses(joined, 'data-center').flow[0].holder).toBe(lastMachine(joined).name)
   expect(joined.fleet.roles.failover).toContain(standIn)
+  // The failed machine's banner keeps Data center's name and says its work is taken. Nothing waits,
+  // so no command goes under it (failureClusters), and it goes once the machine is back.
+  expect(failureBanners(joined)).toEqual([
+    `Data center's machine ${f0} is down. Another of Data center's machines took over its work.`,
+  ])
+  expect(failureClusters(joined, f0)).toEqual([])
   expect(roleOf(joinReplacement(startReplacement(joined, f0)), f0)).toBeNull()
+  expect(failureBanners(joinReplacement(startReplacement(joined, f0)))).toEqual([])
 })
 
 test("the takeover ends when the cluster's machine takes the place, and a machine of no cluster never does", () => {
