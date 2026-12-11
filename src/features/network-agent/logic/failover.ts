@@ -23,8 +23,11 @@ import { standsInFor } from './upgrade'
 // (roleFill). Without a free failover machine the failed machine keeps its slot and its work waits,
 // for its replacement (recovery.ts), which takes the slot back when it joins, or for a free failover
 // machine: one that comes back, joins, or is let go
-// by the plan, or whose part in a rolling upgrade is over. A failover machine that stands in for a
-// machine that is upgrading, or is upgrading itself (upgrade.ts), is busy, so it is not free. Settling
+// by the plan, or whose part in a rolling upgrade is over. At a cluster's place it waits for a machine
+// of the cluster too: a connected one with no role takes the place at the next settling (settleRoles),
+// which is what the banner's "set up another machine for <cluster>" asks for. A failover machine that
+// stands in for a machine that is upgrading, or is upgrading itself (upgrade.ts), is busy, so it is
+// not free. Settling
 // the roles (settleRoles) never gives an offline machine a slot it did not hold, nor fills a gap with
 // one, and takes one out of its slot only when the plan drops that slot, and then nothing of it waits.
 // What is saved is the machine's status, the roles and the takeovers (RecoveryState in types.ts), and
@@ -355,9 +358,10 @@ function clusterBanner(
 // The banner for a failed machine that holds no place and has no takeover, so nothing of it waits. A
 // cluster's machine keeps the names of the clusters it is named for: "Data center's machine
 // nyc-netagent-05 is down. Another of Data center's machines took over its work." That is when another
-// of its cluster's machines took its place from the failover machine (handBack, roles.ts), or the plan
-// gave the place up and the cluster's other machines carry its work. The state keeps no trace of which,
-// so a spare of the cluster's that held no role when it failed reads the same. The banner has no
+// of its cluster's machines took its place from the failover machine (handBack, roles.ts), another took
+// the place that waited for it (fillClusters, roles.ts), or the plan gave the place up and the cluster's
+// other machines carry its work. The state keeps no trace of which, so a spare of the cluster's that
+// held no role when it failed reads the same. The banner has no
 // command under it (failureClusters), and stays while the machine is down. Any other machine, which is
 // the failover machine itself or one of the setup's whose slot the plan dropped: "nyc-netagent-23
 // stopped responding. It had no work to move."
