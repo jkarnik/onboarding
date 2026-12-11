@@ -12,6 +12,7 @@ import { clusterRoleFill, roleFill } from '../logic/roles'
 import type { RoleFill } from '../logic/roles'
 import { MACHINE_SIZE, ROLE_LABELS, totalNeeded } from '../logic/sizing'
 import { countOf, formatCount } from '../logic/targets'
+import { clusterTrapAddress, trapAddress } from '../logic/trapAddresses'
 import { MUTED } from '../overview/tableStyles'
 import type { MachineRole, NetworkAgentState } from '../types'
 
@@ -21,12 +22,13 @@ import type { MachineRole, NetworkAgentState } from '../types'
 // devices in no cluster, and flow and syslog a group for each cluster that keeps them, ahead of the
 // setup's own. A machine that has joined shows its name, that it is connected, the share of the work
 // its container takes, the clusters it is named for and, for a flow or syslog machine, the address it
-// receives at. Once monitoring has started it also says how far its container has got. A machine the
-// plan still needs is a dashed card named by its role (and its cluster), and when the machine joins it
-// becomes that machine's card where it stands. The cards keep nothing of their own and work nothing
-// out: the groups, the shares, the statuses and the addresses come from the saved demo through the
-// logic (machineGroups.ts, containers.ts, roles.ts and sizing.ts), so the cards follow every machine
-// that joins.
+// receives at and, for an SNMP polling machine that holds one, the trap address of the setup or of a
+// cluster (trapAddresses.ts). Once monitoring has started it also says how far its container has got.
+// A machine the plan still needs is a dashed card named by its role (and its cluster), and when the
+// machine joins it becomes that machine's card where it stands. The cards keep nothing of their own and
+// work nothing out: the groups, the shares, the statuses and the addresses come from the saved demo
+// through the logic (machineGroups.ts, containers.ts, roles.ts, sizing.ts and trapAddresses.ts), so the
+// cards follow every machine that joins.
 
 // What stands in place of the groups until discovery is done. The devices are not all found before
 // then, so the machines the plan needs are not known, and the logic gives no rows (provisionRows),
@@ -96,12 +98,13 @@ const MORE: CSSProperties = { ...MUTED, margin: '8px 0 0' }
 const POINT: CSSProperties = { ...MUTED, margin: '0 0 8px' }
 
 // One card of a group: the machine that holds the slot, or null while none has joined it, whether
-// that machine is connected, the address it holds, if it holds one, and the clusters it is named for
-// ("West and North"), if any.
+// that machine is connected, the address it holds, if it holds one, the trap addresses it also holds,
+// one line each, and the clusters it is named for ("West and North"), if any.
 interface Slot {
   name: string | null
   connected: boolean
   address: string | null
+  traps: string[]
   named: string | null
 }
 
@@ -173,6 +176,22 @@ function heldBy(
   return { names, need: names.length + missing, missing }
 }
 
+// The lines saying which machines also hold a trap address, by machine name: "Also holds the trap
+// address" for the setup's and "Also holds Data center's trap address" for a cluster's, the setup's
+// first, then the clusters' in step 2's order. A machine that holds none has no entry, and neither has
+// any machine while traps are not in force.
+function trapLinesOf(state: NetworkAgentState): Map<string, string[]> {
+  const lines = new Map<string, string[]>()
+  const add = (holder: string | null | undefined, text: string) => {
+    if (holder != null) lines.set(holder, [...(lines.get(holder) ?? []), text])
+  }
+  add(trapAddress(state)?.holder, 'Also holds the trap address')
+  for (const { id, name } of clustersInForce(state)) {
+    add(clusterTrapAddress(state, id)?.holder, `Also holds ${possessive(name)} trap address`)
+  }
+  return lines
+}
+
 // The groups: one for each row of the provision table (machineGroups), in its order. A work role has
 // a card for each machine the plan needs there, the machines that hold its places first and a dashed
 // card for each still to join. A group with no card at all, say SNMP polling with nothing to
@@ -182,6 +201,7 @@ function heldBy(
 function groupsOf(state: NetworkAgentState): Group[] {
   const setup = roleFill(state)
   const clusterNames = clusterNamesOf(state)
+  const trapLines = trapLinesOf(state)
   const named = new Map(state.machines.map(({ name, clusters }) =>
     [name, namedFor(clusterNames, clusters)] as const))
   return machineGroups(state).flatMap(({ role, label, clusters, names: listed, addresses }): Group[] => {
@@ -197,6 +217,7 @@ function groupsOf(state: NetworkAgentState): Group[] {
         name,
         connected,
         address: name === null ? null : holds.get(name) ?? null,
+        traps: name === null ? [] : trapLines.get(name) ?? [],
         named: clusterNamed.length === 0 ? null : listOf(clusterNamed),
       }
     })
@@ -240,7 +261,7 @@ function machinesCount(connected: number, needed: number): string {
 // it keeps the address it held while it is down (routing.ts). The failover machine takes no share, so
 // its card says what it is for.
 function Card({ state, card, slot }: { state: NetworkAgentState; card: string; slot: Slot }) {
-  const { name, connected, address, named } = slot
+  const { name, connected, address, traps, named } = slot
   if (name === null) {
     return <li style={{ ...CARD, ...NEEDED }}>{`${card} · Waiting · ${NEEDS}`}</li>
   }
@@ -257,6 +278,7 @@ function Card({ state, card, slot }: { state: NetworkAgentState; card: string; s
       )}
       {named !== null && <div>{`For ${named}`}</div>}
       {address !== null && <div>{`holds ${address}`}</div>}
+      {traps.map((line) => <div key={line}>{line}</div>)}
       {container !== undefined && <div style={QUIET}>{container}</div>}
     </li>
   )

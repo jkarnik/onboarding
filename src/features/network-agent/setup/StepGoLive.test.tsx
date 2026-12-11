@@ -9,14 +9,15 @@ import { CONTAINER_START_TICKS, startRoles, startRolesLabel } from '../logic/con
 import { clusterPlans } from '../logic/clusterPlan'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
-import { addEveryMachine } from '../logic/joining'
-import { setFlow, setSyslog } from '../logic/monitor'
+import { addEveryMachine, joinMachine } from '../logic/joining'
+import { setFlow, setSyslog, setTraps } from '../logic/monitor'
+import { setDefault } from '../logic/polling'
 import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
 import {
-  connectInRegion, filledSample, pollEvery, running, withClusters, withDataCenter,
+  connectInRegion, dcJoined, filledSample, pollEvery, running, withClusters, withDataCenter,
 } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { SetupPage } from './SetupPage'
@@ -612,4 +613,105 @@ test('with no clusters step 6 has no commands for clusters and its heading as be
   expect(screen.getByRole('heading', { level: 3, name: 'Run this on each machine' })).toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Machines for clusters' })).not.toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: NO_CLUSTER_HEADING })).not.toBeInTheDocument()
+})
+
+// The trap addresses: the setup's, under its diagrams, and Data center's, under its row (it keeps flow
+// and syslog on machines of its own). Each shows once the SNMP polling machine holding it is connected.
+const SETUP_TRAPS = "Point your devices' SNMP traps here (UDP 162)"
+const DC_TRAPS = "Point Data center's SNMP traps here (UDP 162)"
+const trapBlock = (title: string) => screen.getByRole('region', { name: title })
+
+test('step 6 shows both trap addresses once their machines connect', () => {
+  atGoLiveWith(dcJoined())
+  renderStep6()
+
+  expect(screen.getByText(SETUP_TRAPS)).toBeInTheDocument()
+  expect(screen.getByText(DC_TRAPS)).toBeInTheDocument()
+  expect(screen.getByText('10.20.0.23 UDP 162')).toBeInTheDocument()
+  expect(screen.getByText('10.30.1.23 UDP 162')).toBeInTheDocument()
+  // Each holder's card says so, one line each, and the machines that hold neither say nothing of it.
+  expect(screen.getByText('Also holds the trap address')).toBeInTheDocument()
+  expect(screen.getByText("Also holds Data center's trap address")).toBeInTheDocument()
+  expect(screen.getAllByText(/^Also holds /)).toHaveLength(2)
+  // Each block has Copy named for its address and the DNS-name tip.
+  for (const [title, ip] of [[SETUP_TRAPS, '10.20.0.23'], [DC_TRAPS, '10.30.1.23']]) {
+    expect(within(trapBlock(title)).getByRole('button', { name: `Copy ${ip}` })).toBeInTheDocument()
+    expect(within(trapBlock(title)).getByText(/^Tip: give each address a DNS name/)).toBeInTheDocument()
+  }
+})
+
+test('the trap blocks follow the diagrams: the setup, its traps, then each cluster and its traps', () => {
+  atGoLiveWith(dcJoined())
+  renderStep6()
+
+  const order = [
+    diagram('flow'), trapBlock(SETUP_TRAPS),
+    screen.getByRole('region', { name: "How Data center's flow reaches New Relic" }),
+    screen.getByRole('region', { name: "How Data center's syslog reaches New Relic" }),
+    trapBlock(DC_TRAPS),
+    screen.getByRole('region', { name: 'Run this on each machine for devices in no cluster' }),
+  ]
+  for (let i = 1; i < order.length; i++) {
+    expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+})
+
+test("copies a trap address by its Copy, and Data center's block waits for its machine", async () => {
+  const user = userEvent.setup()
+  atGoLiveWith(withDataCenter())
+  renderStep6()
+
+  // Only the first machine has joined, which polls for the setup: the setup's address is live, and
+  // Data center's has no machine to be on yet.
+  await user.click(within(trapBlock(SETUP_TRAPS)).getByRole('button', { name: 'Copy 10.20.0.23' }))
+  expect(await navigator.clipboard.readText()).toBe('10.20.0.23 UDP 162')
+  expect(screen.queryByText(DC_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText("Also holds Data center's trap address")).not.toBeInTheDocument()
+
+  act(() => updateState((s) => joinMachine(s, { clusters: ['data-center'] })))
+  expect(trapBlock(DC_TRAPS)).toBeInTheDocument()
+  expect(screen.getByText('10.30.1.23 UDP 162')).toBeInTheDocument()
+  expect(screen.getByText("Also holds Data center's trap address")).toBeInTheDocument()
+})
+
+test('with SNMP off for every device step 6 has no trap address, and it is back, live, with SNMP', () => {
+  const on = dcJoined()
+  const snmp = on.polling.defaults.snmp
+  atGoLiveWith(setDefault(on, 'snmp', { ...snmp, on: false }))
+  renderStep6()
+
+  expect(screen.queryByText(SETUP_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText(DC_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Also holds .*trap address$/)).not.toBeInTheDocument()
+
+  // Turning SNMP back on, as step 5 does, brings the answer back into force: the machines hold the
+  // addresses again and the blocks are back, live.
+  act(() => {
+    updateState((s) => setDefault(s, 'snmp', snmp))
+    settle()
+  })
+  expect(trapBlock(SETUP_TRAPS)).toBeInTheDocument()
+  expect(trapBlock(DC_TRAPS)).toBeInTheDocument()
+  expect(screen.getByText('Also holds the trap address')).toBeInTheDocument()
+})
+
+test('with traps off step 6 has no trap address', () => {
+  atGoLiveWith(setTraps(dcJoined(), false))
+  renderStep6()
+
+  expect(screen.queryByText(SETUP_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText(DC_TRAPS)).not.toBeInTheDocument()
+  expect(screen.queryByText(/trap address$/)).not.toBeInTheDocument()
+})
+
+test('with flow and syslog both off the setup keeps its trap address, where the diagrams were', () => {
+  atGoLiveWith(dcJoined())
+  updateState((s) => applyLiveMonitor(setSyslog(setFlow(s, false), false)))
+  renderStep6()
+
+  expect(screen.queryByRole('region', { name: /^How .* reaches New Relic$/ })).not.toBeInTheDocument()
+  expect(trapBlock(SETUP_TRAPS)).toBeInTheDocument()
+  // No cluster keeps either kind any more, so none has a trap address of its own.
+  expect(screen.queryByText(DC_TRAPS)).not.toBeInTheDocument()
+  expect(screen.getByText('Also holds the trap address')).toBeInTheDocument()
 })

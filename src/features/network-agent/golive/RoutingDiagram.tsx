@@ -4,7 +4,7 @@ import { useNetworkAgent } from '../data/networkAgentStore'
 import { keepsKind } from '../logic/clusterPlan'
 import { clustersInForce, possessive } from '../logic/clusters'
 import { MOST_DRAWN, routing } from '../logic/routing'
-import type { RoutedMachine } from '../logic/routing'
+import type { AddressInfo, RoutedMachine } from '../logic/routing'
 import { NO_VOLUME } from '../logic/sizing'
 import type { DataKind } from '../logic/sizing'
 import { countOf } from '../logic/targets'
@@ -218,6 +218,28 @@ export function RoutingDiagram({ kind, clusterId }: { kind: DataKind; clusterId?
         </>
       )}
       {machines.some(({ address }) => address.live) && <p style={TIP}>{DNS_TIP}</p>}
+    </section>
+  )
+}
+
+// Where devices send their SNMP traps: the setup's address or a cluster's that keeps flow or syslog on
+// machines of its own, drawn as the diagrams draw an address (the address, the SNMP polling machine that
+// holds it and Copy) with the same DNS-name tip. `whose` says whose traps these are: "your devices'" for
+// the setup's, and the cluster's name with its 's for a cluster's, as in "Point your devices' SNMP traps
+// here (UDP 162)". Nothing is drawn until the address is live: traps are received once the machine that
+// holds the address is connected, and a null address, or one with no holder, has nothing to point at.
+export function TrapAddress({ whose, address }: { whose: string; address: AddressInfo | null }) {
+  if (address === null || address.holder === null || !address.live) return null
+  const title = `Point ${whose} SNMP traps here (UDP ${address.port})`
+  return (
+    <section aria-label={title} style={{ ...ROOT, marginTop: 24 }}>
+      <p style={TITLE}>{title}</p>
+      <div style={ADDRESS_ROW}>
+        <code style={CODE_BOX}>{address.address}</code>
+        <span>{`on ${address.holder}`}</span>
+        <CopyButton text={address.address} label={`Copy ${address.ip}`} />
+      </div>
+      <p style={TIP}>{DNS_TIP}</p>
     </section>
   )
 }
