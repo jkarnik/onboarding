@@ -352,8 +352,11 @@ function byCredential(
   return kept
 }
 
-// A credential's fingerprint on its own.
-const credentialFingerprintOf = (c: SnmpCredential): string => fingerprintOf(JSON.stringify(credentialParts(c)))
+// A credential's fingerprint on its own. One kept in the secret manager has the manager's parts with it,
+// so that changing the manager is told like a credential edited in place (history.ts, credentialsDiffer),
+// and one that is not kept there has the fingerprint it had before secret managers.
+const credentialFingerprintOf = (manager: SecretManagerSettings) => (c: SnmpCredential): string =>
+  fingerprintOf(JSON.stringify(inSecretManager(c) ? [credentialParts(c), managerParts(manager)] : credentialParts(c)))
 
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
 // credentials in the order they are tried, and the flow, syslog and traps answers. It also keeps a fingerprint
@@ -384,7 +387,7 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     syslogRate,
     clusters: clusters.map(snapshotCluster),
     credentialMatches: byCredential(complete, clusters, credentialMatch),
-    credentialFingerprints: byCredential(complete, clusters, credentialFingerprintOf),
+    credentialFingerprints: byCredential(complete, clusters, credentialFingerprintOf(secretManager)),
   }
 }
 

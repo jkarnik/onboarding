@@ -178,7 +178,9 @@ export interface SnapshotCluster {
 //
 // `credentialFingerprints` keeps a fingerprint of each of those credentials alone, by the same key, so
 // the history can tell which list was edited in place when one save changes several: the setup's, or
-// a cluster's own beside a cluster that switches, comes or goes (credentialsDiffer, logic/history.ts).
+// a cluster's own beside a cluster that switches, comes or goes (credentialsDiffer, logic/history.ts). The
+// fingerprint of a credential kept in a secret manager has the manager's settings in it, so changing the
+// manager is told as an edit of it.
 // `credentialsFingerprint` holds all of them together, and is what the live step 2 compares. A save
 // made before it was kept has none, and then a switch or a cluster that comes or goes hides an edit
 // made beside it.
