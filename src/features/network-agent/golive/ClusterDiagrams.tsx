@@ -1,4 +1,6 @@
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { keepsKind } from '../logic/clusterPlan'
 import { clustersInForce, possessive } from '../logic/clusters'
@@ -16,6 +18,8 @@ import { RoutingDiagram, TrapAddress } from './RoutingDiagram'
 // With `withTraps` (step 6 gives it) a cluster's row has its trap address under it once that is live: the
 // cluster that keeps flow or syslog has an address of its own for its SNMP traps (clusterTrapAddress), in
 // its range with its other addresses.
+// With `note` (step 6 gives it) the rows are one block with the note, which is there only while a
+// cluster keeps flow or syslog and so has diagrams to pin it to.
 
 // The kinds a cluster may keep on machines of its own, flow first.
 const KINDS: readonly DataKind[] = ['flow', 'syslog']
@@ -34,13 +38,13 @@ const ROW: CSSProperties = {
   gap: '24px 16px',
 }
 
-export function ClusterDiagrams({ withTraps = false }: { withTraps?: boolean }) {
+export function ClusterDiagrams({ withTraps = false, note }: { withTraps?: boolean; note?: Note }) {
   const state = useNetworkAgent()
   const keeping = clustersInForce(state).filter(
     (cluster) => KINDS.some((kind) => keepsKind(state, cluster, kind)),
   )
   if (keeping.length === 0) return null
-  return (
+  const rows = (
     <div style={ROWS}>
       {keeping.map(({ id, name }) => (
         <div key={id}>
@@ -54,4 +58,5 @@ export function ClusterDiagrams({ withTraps = false }: { withTraps?: boolean }) 
       ))}
     </div>
   )
+  return note ? <Noted note={note}>{rows}</Noted> : rows
 }

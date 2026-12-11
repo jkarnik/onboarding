@@ -1,5 +1,7 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { clusterPlans, keepsKind } from '../logic/clusterPlan'
 import type { ClusterPlan } from '../logic/clusterPlan'
@@ -15,6 +17,11 @@ import type { NetworkAgentState } from '../types'
 // company's registry and the token are its own). The component works nothing out on its own: the
 // machines are the cluster's plan (clusterPlans) and which kinds it keeps is keepsKind. It draws
 // nothing when no cluster is in force.
+// With `note` (step 6 gives it) the whole block has the note. With `headingNote` the heading has this one
+// too, but only while no cluster keeps flow or syslog on machines of its own: with one that does, that
+// cluster's diagrams carry it (ClusterDiagrams), and the engineering note on the clusters' machines is
+// pinned once. The heading's pin follows its words (`inline`), since the block's pin is at the block's
+// top right corner and the heading's, as a block, would be on the very same spot.
 
 const HEADING = 'Machines for clusters'
 
@@ -104,18 +111,21 @@ function ClusterRow({ plans, plan, planned }: {
 
 // The block of rows, one for each cluster in force and in the order of step 2's list, under a heading of
 // its own.
-export function ClusterCommands() {
+export function ClusterCommands({ note, headingNote }: { note?: Note; headingNote?: Note }) {
   const state = useNetworkAgent()
   const headingId = useId()
   const plans = clusterPlans(state)
   if (plans.length === 0) return null
   const planned = state.discovery.status === 'done'
-  return (
+  const keeping = plans.some(({ cluster }) => KINDS.some((kind) => keepsKind(state, cluster, kind)))
+  const heading = <h3 id={headingId} style={SUBHEADING}>{HEADING}</h3>
+  const block = (
     <section aria-labelledby={headingId}>
-      <h3 id={headingId} style={SUBHEADING}>{HEADING}</h3>
+      {headingNote && !keeping ? <Noted note={headingNote} inline>{heading}</Noted> : heading}
       <ul style={ROWS}>
         {plans.map((plan) => <ClusterRow key={plan.cluster.id} plans={plans} plan={plan} planned={planned} />)}
       </ul>
     </section>
   )
+  return note ? <Noted note={note}>{block}</Noted> : block
 }

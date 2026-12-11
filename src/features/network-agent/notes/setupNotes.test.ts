@@ -12,7 +12,8 @@ const KEYS = [
   'excludeCredentialScope', 'excludePingResponders',
   'reviewDefaults', 'reviewPingAlways', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
   'reviewOfflineAfter',
-  'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveStart',
+  'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveClusters', 'goLiveClusterMachines',
+  'goLivePingOnly', 'goLiveTraps', 'goLiveTrapAddresses', 'goLiveAllowList', 'goLiveStart',
 ]
 
 const notes = Object.entries(SETUP_NOTES)
@@ -62,8 +63,8 @@ test('excludeShared is titled for step 4 and keeps its open question', () => {
 test('the engineering notes are the ones the design names', () => {
   const engineering = notes.filter(([, note]) => note.kind === 'engineering').map(([key]) => key)
   expect(engineering.sort()).toEqual([
-    'excludeCredentialScope', 'goLiveEndpoints', 'installControlPlane', 'installRegistryScope',
-    'reviewEntity',
+    'excludeCredentialScope', 'goLiveClusterMachines', 'goLiveEndpoints', 'goLiveTraps',
+    'installControlPlane', 'installRegistryScope', 'reviewEntity',
   ])
 })
 
@@ -78,6 +79,8 @@ test('the engineering notes name their parts in full', () => {
   expect(labelsOf(SETUP_NOTES.installControlPlane.parts)).toEqual(['Today', 'Must get right'])
   expect(labelsOf(SETUP_NOTES.installRegistryScope.parts)).toEqual(['Must get right'])
   expect(labelsOf(SETUP_NOTES.excludeCredentialScope.parts)).toEqual(['Today', 'Must get right'])
+  expect(labelsOf(SETUP_NOTES.goLiveClusterMachines.parts)).toEqual(['Today', 'Must get right'])
+  expect(labelsOf(SETUP_NOTES.goLiveTraps.parts)).toEqual(['Today', 'Must get right', 'Open questions'])
 })
 
 // Step 4's notes on the credential a device answered to and on ping only: three behaviour notes and the
@@ -149,4 +152,22 @@ test("the diagrams' engineering note asks §12's questions 1, 5, 6, 7 and 10", (
     expect(open.text, word).toContain(word)
   }
   expect(open.text).not.toMatch(/forwarder/i)
+})
+
+// Step 6's notes for clusters, ping only, traps and the access lists: their titles, the open question
+// the vision asks about ping only (spec §14, item 7) with the one place the mock assumes the merge, and
+// what the setup's trap address takes.
+test("step 6's cluster, ping-only, trap and access-list notes carry the titles the design words", () => {
+  const titles = [
+    'goLiveClusters', 'goLiveClusterMachines', 'goLivePingOnly', 'goLiveTraps', 'goLiveTrapAddresses',
+    'goLiveAllowList',
+  ].map((key) => SETUP_NOTES[key as keyof typeof SETUP_NOTES].title)
+  expect(titles).toEqual([
+    "Clusters' rows and commands", "Clusters' machines", 'Ping only', 'The trap addresses',
+    'Trap addresses', 'Addresses to allow',
+  ])
+  const open = SETUP_NOTES.goLivePingOnly.parts.find((part) => part.label === 'Open question')!
+  expect(open.text).toContain('Can it be merged into the SNMP poller?')
+  expect(open.text).toContain("for a cluster's ping-only devices")
+  expect(SETUP_NOTES.goLiveTrapAddresses.parts[0].text).toContain("takes every other device's traps")
 })

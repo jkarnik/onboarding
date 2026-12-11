@@ -1,5 +1,7 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { StatusPill } from '../../../components/ui/StatusPill'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { clustersInForce, possessive } from '../logic/clusters'
@@ -287,13 +289,14 @@ function Card({ state, card, slot }: { state: NetworkAgentState; card: string; s
 // A group: its heading with the count of its machines that are connected, over its cards. A cluster's
 // flow or syslog group says where to point the cluster's devices. The cards are keyed by their slot,
 // which is their place in the group, so the dashed card of a slot turns into the card of the machine
-// that joins it, without being mounted again.
-function RoleGroup({ state, group }: { state: NetworkAgentState; group: Group }) {
+// that joins it, without being mounted again. A group given a `note` has it on its heading.
+function RoleGroup({ state, group, note }: { state: NetworkAgentState; group: Group; note?: Note }) {
   const headingId = useId()
   const pointAt = group.role === 'flow' || group.role === 'syslog' ? group.cluster : null
+  const heading = <h4 id={headingId} style={GROUP_HEADING}>{`${group.label} · ${groupCount(group)}`}</h4>
   return (
     <div style={GROUP}>
-      <h4 id={headingId} style={GROUP_HEADING}>{`${group.label} · ${groupCount(group)}`}</h4>
+      {note ? <Noted note={note}>{heading}</Noted> : heading}
       {pointAt !== null && <p style={POINT}>{`Point ${possessive(pointAt)} devices here`}</p>}
       <ul aria-labelledby={headingId} style={CARDS}>
         {group.slots.map((slot, i) => <Card key={i} state={state} card={group.card} slot={slot} />)}
@@ -333,8 +336,10 @@ function sharedClauses(state: NetworkAgentState): string[] {
 // which clusters share a machine when any do (sharedClauses). The groups are lists named by their
 // headings (h4s, one level under the "Machines" h3), so a screen reader says what each list is and
 // how many it holds. Until discovery is done there are no groups, and only the line that says so is
-// shown: a count of machines worked out before the devices are found would be wrong.
-export function RoleMachineCards() {
+// shown: a count of machines worked out before the devices are found would be wrong. With `pingNote`
+// (step 6 gives it) the heading of the Ping only group has the note, and the group is there only
+// while devices in no cluster are monitored with ping only (a cluster's are on its own machines).
+export function RoleMachineCards({ pingNote }: { pingNote?: Note }) {
   const state = useNetworkAgent()
 
   if (state.discovery.status !== 'done') {
@@ -352,7 +357,12 @@ export function RoleMachineCards() {
   return (
     <div>
       <h3 style={HEADING}>{['Machines', count, ...sharedClauses(state)].join(' · ')}</h3>
-      {groups.map((group) => <RoleGroup key={group.label} state={state} group={group} />)}
+      {groups.map((group) => (
+        <RoleGroup
+          key={group.label} state={state} group={group}
+          note={group.role === 'ping' ? pingNote : undefined}
+        />
+      ))}
     </div>
   )
 }
