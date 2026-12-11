@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { CatalogModal } from './CatalogModal'
+import { SD_WAN } from '../../network-management/logic/siteNaming'
 
 test('renders all 3 panel headings', () => {
   render(<CatalogModal open onClose={() => {}} onSelect={() => {}} />)
@@ -77,4 +78,10 @@ test('the agent panel has one Network Agent tile', async () => {
 
   await userEvent.click(tiles[0])
   expect(onSelect).toHaveBeenCalledWith('network-agent')
+})
+
+test("the Aruba card writes SD-WAN with the non-breaking hyphen, so it doesn't break across lines", () => {
+  render(<CatalogModal open onClose={() => {}} onSelect={() => {}} />)
+  const aruba = screen.getByRole('button', { name: /^aruba/i })
+  expect(aruba).toHaveTextContent(`Wired, wireless, and ${SD_WAN} access.`)
 })
