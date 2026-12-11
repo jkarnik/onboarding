@@ -1,5 +1,5 @@
 import type { FleetState, MachineRole, NetworkAgentState, RecoveryState } from '../types'
-import { clusterPlans } from './clusterPlan'
+import { clusterPlans, tooSmallToShare } from './clusterPlan'
 import type { ClusterPlan } from './clusterPlan'
 import { placeClusters, placesOf } from './places'
 import { roleNeeds } from './sizing'
@@ -154,9 +154,9 @@ const needsOf = (plan: ClusterPlan | undefined): Record<ClusterRole, number> => 
 })
 
 // How full each of a cluster's roles is, as roleFill has the setup's: its needs from its plan, held
-// and connected over the places that work for it (placesOf), its own first, so a machine named for
-// several clusters counts toward each one's SNMP polling until the cluster has machines of its own
-// enough. An id that is no cluster in force needs nothing.
+// and connected over the places that work for it (placesOf), so a machine named for several
+// clusters counts toward each one's SNMP polling, behind the cluster's own machines when it is too
+// small for the clusters that share it. An id that is no cluster in force needs nothing.
 export function clusterRoleFill(
   s: NetworkAgentState, clusterId: string,
 ): Record<ClusterRole, RoleFill> {
@@ -214,25 +214,29 @@ const doesFor = (clusters: readonly string[], clusterId: string, role: ClusterRo
     ? clusters.includes(clusterId)
     : clusters.length > 0 && clusters.every((id) => id === clusterId)
 
-// Whether a place, or a machine named for these clusters, is the cluster's own: named for it alone.
-// A cluster's own machines come first (Q25): they fill its slots of SNMP polling before a machine it
-// shares with other clusters counts for it, as placesOf lists them (places.ts).
-const isOwn = (clusters: readonly string[], clusterId: string): boolean =>
-  clusters.length === 1 && clusters[0] === clusterId
+// Whether a place, or a machine named for these clusters, comes after the cluster's own machines
+// (Q25): it is shared with other clusters and too small for them together (tooSmallToShare), which
+// is when the alert says "Set up another machine for one of them", so that machine, named for one
+// of them, takes its SNMP polling slot ahead of it. A machine shared by clusters it can take, or
+// named for one alone, comes in the order it stands in, which is how its clusters share it. Read
+// from the plans' loads, and not from the settled roles.
+const isBehind = (plans: readonly ClusterPlan[], clusters: readonly string[]): boolean =>
+  clusters.length > 1 && tooSmallToShare(plans, clusters)
 
-// The places that do the role for the cluster (doesFor), its own first, the rest as they stand.
-const ownFirst = (its: readonly Place[], clusterId: string): Place[] => [
-  ...its.filter(({ clusters }) => isOwn(clusters, clusterId)),
-  ...its.filter(({ clusters }) => !isOwn(clusters, clusterId)),
+// The places that do the role for a cluster (doesFor), those behind the cluster's own machines
+// (isBehind) last, the rest as they stand.
+const behindLast = (plans: readonly ClusterPlan[], its: readonly Place[]): Place[] => [
+  ...its.filter(({ clusters }) => !isBehind(plans, clusters)),
+  ...its.filter(({ clusters }) => isBehind(plans, clusters)),
 ]
 
 // The places that stay, the rest being given up. The setup's work roles keep the first of their own
 // places that their need asks for (roleNeeds), and its failover list stays as it is, as revision 2's
 // do. A cluster's place stays while a cluster in force keeps it: the first of the places that do a
-// role for it (doesFor), its own before those it shares with other clusters (ownFirst), as many as
-// its plan needs, so a machine named for several clusters stays while any of them has fewer machines
-// of its own than it needs, and goes when none does. A place of no cluster held by a machine named
-// for one, which no settling gives, goes too: a cluster's machine never holds a slot of the setup's.
+// role for it (doesFor), those behind its own machines last (behindLast), as many as its plan needs,
+// so a machine named for several clusters stays for any of them, and one too small for them goes
+// when each has machines of its own enough. A place of no cluster held by a machine named for one,
+// which no settling gives, goes too: a cluster's machine never holds a slot of the setup's.
 function keptPlaces(
   need: Record<MachineRole, number>, plans: readonly ClusterPlan[],
   places: Record<MachineRole, Place[]>, joined: Joined,
@@ -248,7 +252,7 @@ function keptPlaces(
     const needs = needsOf(plan)
     for (const role of CLUSTER_ROLES) {
       const its = places[role].filter(({ clusters }) => doesFor(clusters, plan.cluster.id, role))
-      for (const p of ownFirst(its, plan.cluster.id).slice(0, needs[role])) kept.add(p)
+      for (const p of behindLast(plans, its).slice(0, needs[role])) kept.add(p)
     }
   }
   return kept
@@ -297,13 +301,14 @@ function fillSetup(
 // Each cluster's gaps, cluster by cluster in the order of the clusters in force, its roles in the
 // order SNMP polling, flow, syslog. Each fills the slots it is short of, the lowest first, from the
 // cluster's machines given up, then its connected machines with no role, each group in the order its
-// machines joined, and only with a machine that does that role for it (doesFor). A machine named for
-// the cluster alone takes a slot while the cluster has fewer machines of its own than it needs,
-// ahead of one shared with other clusters, which takes one only while the cluster has fewer machines
-// in all (Q25), even when a shared machine already fills the slot for the cluster. A machine named
-// for several clusters that fills one's SNMP polling fills the others' too, while they are short. A
-// machine left over holds no role, never failover and never a slot of the setup's, until its
-// cluster needs it.
+// machines joined, and only with a machine that does that role for it (doesFor). A machine behind
+// the cluster's own (isBehind: shared with other clusters and too small for them) takes a slot only
+// while the cluster has fewer machines in all than it needs, and any other takes one while it has
+// fewer that are not behind, so a machine named for the cluster alone takes its SNMP polling slot
+// from a machine too small for the clusters that share it (Q25), and does not from one that takes
+// them. A machine named for several clusters that fills one's SNMP polling fills the others' too,
+// while they are short. A machine left over holds no role, never failover and never a slot of the
+// setup's, until its cluster needs it, and takes the cluster's flow or syslog before that.
 function fillClusters(
   plans: readonly ClusterPlan[], joined: Joined,
   roles: Record<MachineRole, Place[]>, givenUp: readonly string[],
@@ -317,20 +322,20 @@ function fillClusters(
     const up = new Set(givenUp.filter(isIts).sort(joined.byJoin))
     const fillers = [...up, ...joined.names.filter((name) => isIts(name) && !up.has(name))]
       .filter((name) => joined.connected.has(name))
-    const own = fillers.filter((name) => isOwn(joined.clustersOf(name), id))
-    const candidates = [...own, ...fillers.filter((name) => !own.includes(name))]
+    const behind = (name: string): boolean => isBehind(plans, joined.clustersOf(name))
+    const candidates = [...fillers.filter((name) => !behind(name)), ...fillers.filter(behind)]
     for (const role of CLUSTER_ROLES) {
       const its = now[role].filter(({ clusters }) => doesFor(clusters, id, role))
-      let [ofItsOwn, inAll] = [its.filter(({ clusters }) => isOwn(clusters, id)).length, its.length]
+      let [ahead, inAll] = [its.filter(({ clusters }) => !isBehind(plans, clusters)).length, its.length]
       for (const name of candidates) {
         const clusters = joined.clustersOf(name)
         if (placed.has(name) || !doesFor(clusters, id, role)) continue
-        const mine = isOwn(clusters, id)
-        if ((mine ? ofItsOwn : inAll) >= needs[role]) continue
+        const last = isBehind(plans, clusters)
+        if ((last ? inAll : ahead) >= needs[role]) continue
         now[role] = [...now[role], { name, clusters }]
         placed.add(name)
         inAll += 1
-        if (mine) ofItsOwn += 1
+        if (!last) ahead += 1
       }
     }
   }

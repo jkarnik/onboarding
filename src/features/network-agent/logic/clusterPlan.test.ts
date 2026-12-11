@@ -224,17 +224,17 @@ test('a split cluster\'s devices are shared among its machines, none over capaci
 })
 
 test('clusters named together share SNMP polling only; their flow waits for a machine of its own', () => {
+  // West and North take a /25 each, 232 devices together, so the machine they share takes them both
+  // (at 23% of what it takes) and a machine named for West alone is for its flow (Q25).
   const keepFlow: Change = (t) => setClusterFlowRate(setClusterFlow(t, 'west', true), 'west', '500')
-  const shared = joinMachine(withClustersLive(keepFlow), { clusters: ['west', 'north'] })
+  const fitting: Change = (t) => setClusterTargets(
+    setClusterTargets(keepFlow(t), 'west', '10.64.60.0/25'), 'north', '10.64.60.128/25',
+  )
+  const shared = joinMachine(withClustersLive(fitting), { clusters: ['west', 'north'] })
   expect(roleOf(shared, lastMachine(shared).name)?.role).toBe('snmp')
   expect(clusterRoleFill(shared, 'west').flow).toMatchObject({ need: 1, connected: 0 })
-  // West's own machine comes first (Q25): the machine named for West alone takes West's SNMP polling
-  // from the shared one, which goes on polling North, and West's flow waits for the next of its own.
   const own = joinMachine(shared, { clusters: ['west'] })
-  expect(roleOf(own, lastMachine(own).name)?.role).toBe('snmp')
-  expect(own.fleet.roles.flow).toEqual([])
-  const flow = joinMachine(own, { clusters: ['west'] })
-  expect(flow.fleet.roles.flow).toEqual([lastMachine(flow).name])
+  expect(own.fleet.roles.flow).toEqual([lastMachine(own).name])
 })
 
 test('a cluster can share a machine when it takes half of one at most and keeps no flow or syslog', () => {

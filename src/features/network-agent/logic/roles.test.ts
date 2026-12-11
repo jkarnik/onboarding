@@ -489,26 +489,43 @@ test("clusterRoleFill counts a cluster's places against its plan, and nothing fo
 test("a machine named for two clusters polls both and takes neither's flow", () => {
   // West keeps 500 flow records a second on a machine of its own. The machine named for West and
   // North is the one SNMP polling machine of each, and West's flow waits for a machine named for
-  // West alone. Put in West's flow place by hand, it goes back to polling.
-  const keepFlow = (t: NetworkAgentState) => changeCluster(t, 'west', { flow: true, flowRate: '500' })
-  const shared = joinMachine(withClustersLive(keepFlow), { clusters: ['west', 'north'] })
+  // West alone. Put in West's flow place by hand, it goes back to polling. West and North take a /25
+  // each here, 232 devices together, so the machine they share takes them both (at 23% of what it
+  // takes): a machine named for West alone is for its flow, and only one the clusters have outgrown
+  // is passed over for it (the next test).
+  const keepFlow = (t: NetworkAgentState) => changeCluster(
+    t, 'west', { flow: true, flowRate: '500', targetsText: '10.64.60.0/25' },
+  )
+  const fitting = (t: NetworkAgentState) =>
+    changeCluster(keepFlow(t), 'north', { targetsText: '10.64.60.128/25' })
+  const shared = joinMachine(withClustersLive(fitting), { clusters: ['west', 'north'] })
   const name = lastMachine(shared).name
   expect(roleOf(shared, name)?.role).toBe('snmp')
   expect(clusterRoleFill(shared, 'west').snmp).toMatchObject({ need: 1, connected: 1 })
   expect(clusterRoleFill(shared, 'north').snmp).toMatchObject({ need: 1, connected: 1 })
   expect(clusterRoleFill(shared, 'west').flow).toMatchObject({ need: 1, connected: 0, missing: 1 })
-  // West's own machine comes first (Q25): the machine named for West alone takes West's SNMP polling
-  // from the shared one, which goes on polling North, and West's flow waits for the next of its own.
   const own = joinMachine(shared, { clusters: ['west'] })
-  expect(roleOf(own, lastMachine(own).name)?.role).toBe('snmp')
-  expect(own.fleet.roles.flow).toEqual([])
-  const flow = joinMachine(own, { clusters: ['west'] })
-  expect(flow.fleet.roles.flow).toEqual([lastMachine(flow).name])
+  expect(own.fleet.roles.flow).toEqual([lastMachine(own).name])
 
   const snmp = shared.fleet.roles.snmp.filter((n) => n !== name)
   const back = settleRoles(holding(shared, { snmp, flow: [name] }))
   expect(roleOf(back, name)?.role).toBe('snmp')
   expect(back.fleet.roles.flow).toEqual([])
+})
+
+test("a machine named for one of two clusters that outgrew their shared machine polls for it first", () => {
+  // West (868 devices) and North (852) on one machine are at 167% of what it takes, the condition
+  // that raises "need more than this machine takes" (roleCapacity.ts). Then the machine named for
+  // West alone is West's own and takes its SNMP polling, as that alert asks, and the shared machine
+  // goes on polling North; West's flow waits for the next machine named for West alone.
+  const keepFlow = (t: NetworkAgentState) => changeCluster(t, 'west', { flow: true, flowRate: '500' })
+  const shared = joinMachine(withClustersLive(keepFlow), { clusters: ['west', 'north'] })
+  const own = joinMachine(shared, { clusters: ['west'] })
+  expect(roleOf(own, lastMachine(own).name)?.role).toBe('snmp')
+  expect(placesOf(own, 'snmp', 'west')[0]).toBe(roleOf(own, lastMachine(own).name)?.slot)
+  expect(own.fleet.roles.flow).toEqual([])
+  const flow = joinMachine(own, { clusters: ['west'] })
+  expect(flow.fleet.roles.flow).toEqual([lastMachine(flow).name])
 })
 
 test("a cluster's machine its polling has too many of fills its flow gap before one with no role", () => {

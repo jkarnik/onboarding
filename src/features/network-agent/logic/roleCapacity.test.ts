@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { clusterGroups, clusterPlans, clusterShares } from './clusterPlan'
 import { machineShare, startRoles } from './containers'
-import { applyLiveMonitor } from './discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
 import { monitoredLoads } from './load'
@@ -18,7 +18,8 @@ import { roleOf } from './roles'
 import { PING_PER_MACHINE, provisionRows, roleNeeds } from './sizing'
 import {
   DATA_CENTER_ONLY, HQ_ONLY, dcFlow, dcLive, dcPartlyLive, discovered, nameOf, pollEvery,
-  savedAs, settle, smallClusters, startedFleet, withClustersLive, withDataCenter,
+  sampleReady, savedAs, savedCluster, settle, smallClusters, startedFleet, withClustersLive,
+  withDataCenter,
 } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
@@ -751,11 +752,35 @@ test('the small pair, not grown, still polls on the one machine they share', () 
 })
 
 test('a shared machine no cluster needs any more is given up, and each cluster polls on its own', () => {
-  // Stores south's own machine joined, and then Stores north's: the shared machine has nothing left to poll.
-  const south = joinMachine(sharingPair(), { clusters: [SOUTH] })
+  // The grown pair has outgrown the machine they share. Stores south's own machine joined, and then
+  // Stores north's: the shared machine has nothing left to poll.
+  const south = joinMachine(growSmallClusters(sharingPair()), { clusters: [SOUTH] })
   const s = settle(joinMachine(south, { clusters: [NORTH] }))
   expect(roleOf(s, SHARING_MACHINE)).toBeNull()
   expect(roleOf(s, NEXT_MACHINE)?.role).toBe('snmp')
   expect(roleOf(s, nameOf(4))?.role).toBe('snmp')
   expect(clusterGroups(s).map(({ clusterIds }) => clusterIds)).toEqual([[NORTH], [SOUTH]])
+})
+
+test('a machine named for one of two clusters the shared machine takes is for its flow, not its polling', () => {
+  // The pair take a /25 each, as before, and Stores north keeps 500 flow records a second on machines
+  // of its own. The machine they share is at 23% of what it takes, so it goes on polling both, and
+  // the machine named for Stores north alone takes its flow (Q25: only a shared machine the clusters
+  // have outgrown is passed over for the cluster's own).
+  const keeping = savedCluster(sampleReady(), 'Stores north', '10.64.60.0/25', {
+    flow: true, flowRate: '500',
+  })
+  const pair = settle(skipDiscovery(startDiscovery(
+    savedCluster(keeping, 'Stores south', '10.64.60.128/25'),
+  )))
+  const shared = joinMachine(settle(startRoles(pair)), { clusters: PAIR })
+  const s = joinMachine(shared, { clusters: [NORTH] })
+  expect(roleOf(s, NEXT_MACHINE)?.role).toBe('flow')
+  expect(roleOf(s, SHARING_MACHINE)?.role).toBe('snmp')
+  const [north, south] = clusterPlans(s)
+  expect(clusterShares(s)[SHARING_MACHINE]).toBe(north.devices + south.devices)
+  expect(clusterGroups(s).map(({ clusterIds, machines }) => [clusterIds, machines])).toEqual([
+    [PAIR, [SHARING_MACHINE]],
+  ])
+  expect(clusterCapacityAlerts(s)).toEqual([])
 })

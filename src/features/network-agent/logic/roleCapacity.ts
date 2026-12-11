@@ -3,7 +3,9 @@ import { canShare, clusterGroups, clusterPlans } from './clusterPlan'
 import type { ClusterPlan } from './clusterPlan'
 import { clustersInForce, keptVolume, possessive } from './clusters'
 import { addressHolders, machineShare } from './containers'
-import { COLLECTOR_CAPACITY, PING_LOAD, capacityAtSettings } from './load'
+import {
+  ALERT_AT, COLLECTOR_CAPACITY, PING_LOAD, capacityAtSettings, groupUse, usePercent,
+} from './load'
 import { placesOf } from './places'
 import { collectorPlan } from './plan'
 import { listOf } from './planText'
@@ -41,13 +43,6 @@ const ROLE_NAMES: Record<WorkRole, string> = {
   flow: 'Flow',
   syslog: 'Syslog',
 }
-
-// The use, as a whole percent, from which a role alerts. The alert goes by the figure it says, so a
-// use that reads 90% alerts and one that reads 89% does not.
-const ALERT_AT = 90
-
-// A load as a whole percent of what is taken.
-const usePercent = (load: number, takes: number): number => Math.round((100 * load) / takes)
 
 // An alert about a role that is nearly full. `text` says how full it is ("Flow is at 94% of what
 // its 8 machines take") and `percent` is the same use as a number. `actions` are the ways out the
@@ -218,16 +213,17 @@ function clusterAlert(
 // or more and no sooner, since the plan counts a machine for each cluster of a shared group and a
 // pair that is small shares one without being full. It is counted in load and not in devices
 // (takesOne), as a grown cluster's devices load more than the average that takesOne is worked out
-// from, and the load already follows the polling settings, which takesOne does as well. A group with no machine yet is waiting for it, which the problems say
-// (fleetAlerts.ts). A cluster alone says how full its machines are, as a role does; clusters that
-// share a machine say they need more than it takes, and which way out there is: a machine for one
-// of them, whose command is the cluster's own.
+// from, and the load already follows the polling settings, which takesOne does as well (groupUse,
+// load.ts, the figure settling reads too). A group with no machine yet is waiting for it, which the
+// problems say (fleetAlerts.ts). A cluster alone says how full its machines are, as a role does;
+// clusters that share a machine say they need more than it takes, and which way out there is: a
+// machine for one of them, whose command is the cluster's own.
 function groupAlerts(s: NetworkAgentState): RoleCapacityAlert[] {
   const inForce = clustersInForce(s)
   return clusterGroups(s).flatMap(({ clusterIds, machines: held, load }) => {
     const machines = held.length
     if (machines === 0) return []
-    const percent = usePercent(load, machines * COLLECTOR_CAPACITY)
+    const percent = groupUse(load, machines)
     if (percent < ALERT_AT) return []
     const names = inForce.filter(({ id }) => clusterIds.includes(id)).map(({ name }) => name)
     if (names.length === 1) {

@@ -3,7 +3,8 @@ import { clustersInForce, deviceCluster, keptVolume } from './clusters'
 import { listenersInForce } from './discovery'
 import { monitoredPingResponders } from './exclusions'
 import {
-  COLLECTOR_LIMIT, FLOW_PER_MACHINE, PING_LOAD, SYSLOG_PER_MACHINE, loadsInCluster, totalLoad,
+  ALERT_AT, COLLECTOR_LIMIT, FLOW_PER_MACHINE, PING_LOAD, SYSLOG_PER_MACHINE, groupUse, loadsInCluster,
+  totalLoad,
 } from './load'
 import { oncePerState } from './memo'
 import { placesOf } from './places'
@@ -60,6 +61,18 @@ function kindMachines(s: NetworkAgentState, c: Cluster, kind: DataKind): number 
   if (!keepsKind(s, c, kind)) return 0
   const volume = keptVolume(c, kind)
   return volume > 0 ? Math.ceil(volume / PER_MACHINE[kind]) : 1
+}
+
+// Whether one machine is too small to be shared by these clusters: their plans' loads together
+// are at ALERT_AT or more of what one machine takes (groupUse), the condition that raises "need more
+// than this machine takes" for a group of one machine (roleCapacity.ts). An id that is no plan
+// counts for nothing. Read from the plans' loads and not from the settled roles, as settling asks it
+// (roles.ts): a cluster's own machine comes before a machine it shares only while this is true.
+export function tooSmallToShare(
+  plans: readonly ClusterPlan[], clusterIds: readonly string[],
+): boolean {
+  const sharing = plans.filter(({ cluster }) => clusterIds.includes(cluster.id))
+  return groupUse(totalLoad(sharing), 1) >= ALERT_AT
 }
 
 // How many times as much each device of a cluster the Demo's "Grow the small store clusters" has grown
