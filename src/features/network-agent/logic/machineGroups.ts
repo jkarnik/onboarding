@@ -1,5 +1,6 @@
 import type { MachineRole, NetworkAgentState } from '../types'
 import { placesOf } from './places'
+import { clusterStandIns } from './roles'
 import { addresses, clusterAddresses } from './routing'
 import type { AddressInfo } from './routing'
 import { provisionRows } from './sizing'
@@ -24,10 +25,11 @@ export interface MachineGroup {
 // no cluster, in the order of the places: a machine named for several of the row's clusters is one
 // place and so is named once. Failover's are every machine in its list, whatever it was named for,
 // since a failover machine does no cluster's work until it stands in (and then it holds the place of
-// the role it stands in at, which is that group's).
+// the role it stands in at, which is that group's), and after them any that stands in at a cluster's
+// place, which is still the setup's failover machine (clusterStandIns and roleFill, roles.ts).
 function namesOf(s: NetworkAgentState, role: MachineRole, clusters: readonly string[]): string[] {
   const list = s.fleet.roles[role]
-  if (role === 'failover') return [...list]
+  if (role === 'failover') return [...list, ...clusterStandIns(s).map(({ by }) => by)]
   const owners = clusters.length === 0 ? [null] : clusters
   const places = new Set(owners.flatMap((owner) => placesOf(s, role, owner)))
   return [...places].sort((a, b) => a - b).map((place) => list[place])

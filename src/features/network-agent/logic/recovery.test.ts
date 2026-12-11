@@ -15,9 +15,12 @@ import {
   setShareWithSupport, startReplacement,
 } from './recovery'
 import { roleOf } from './roles'
+import { addresses, clusterAddresses } from './routing'
 import { advance } from './simulation'
 import { needsAttention } from './summary'
-import { fullJourney, nameOf, recorded, running, settle, startedFleet } from './testStates'
+import {
+  dcFlow, dcLive, fullJourney, nameOf, recorded, running, settle, startedFleet,
+} from './testStates'
 import type { Change } from './testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from './upgrade'
 
@@ -734,4 +737,63 @@ test('the replacement\'s token takes the place of the setup\'s own, in any setup
   expect(joinToken(lab(failedTwo()))).toBe('nrjt-acme-7f3a91c2e802')
   expect(joinToken(lab(replacingTwo()))).toBe(REPLACEMENT_TOKEN)
   expect(joinToken(lab(backTwo()))).toBe(REPLACEMENT_TOKEN)
+})
+
+// A cluster's machine (spec §4 Failover): the failover machine stands in at its place only until the
+// cluster has a machine again. A cluster's machine never takes failover, so the failed machine waits
+// offline in no role, and when its replacement joins under its name it takes the place back, with the
+// place's address, in the same update. The failover machine goes back to the end of the failover list,
+// free, and takes any work still waiting, as revision 2's does. A setup machine's takeover is revision
+// 2's. On Data center's setup, live (dcLive), whose flow machines are at 10.30.1.31 to .33 (dcFlow).
+// Built once and shared: building it ticks through discovery and 24 joins, and no test changes it.
+const dc = lazy(dcLive)
+
+test("a failed Data center flow machine's place and address go to the failover machine, and come back", () => {
+  const s = dc(), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
+  const failed = failMachine(s, f0)
+  expect(clusterAddresses(failed, 'data-center').flow[0]).toMatchObject({ ip: '10.30.1.31', holder: standIn })
+  expect(roleOf(failed, f0)).toBeNull()
+  const back = joinReplacement(startReplacement(failed, f0))
+  expect(clusterAddresses(back, 'data-center').flow[0].holder).toBe(f0)
+  expect(back.fleet.roles.failover).toContain(standIn)
+  expect(back.recovery.takeovers).toEqual([])
+})
+
+test('the takeover stays while the failover machine stands in, and the place comes back as it was', () => {
+  const s = dc(), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
+  // A tick settles the roles: the stand-in keeps the place, and the takeover stays with it.
+  const failed = advance(failMachine(s, f0))
+  expect(failed.recovery.takeovers).toMatchObject([{ failed: f0, by: standIn, role: 'flow' }])
+  expect(failed.fleet.roles.failover).toEqual([])
+  expect(roleOf(failed, f0)).toBeNull()
+  // The replacement takes the very place back, and the failover machine is the failover machine again.
+  const back = joinReplacement(startReplacement(failed, f0))
+  expect(roleOf(back, f0)).toEqual(roleOf(s, f0))
+  expect(back.fleet.roles.failover).toEqual([standIn])
+  expect(restoredText(back)).toMatch(/^Restored from your saved setup \(version \d+, saved .+\)\. No re-discovery needed\.$/)
+  expect(failureBanners(back)).toEqual([])
+})
+
+test('the failover machine that comes back free takes the work still waiting', () => {
+  // Data center's first flow machine fails and the failover machine stands in for it. Then the setup's
+  // first flow machine fails, and its work waits with nobody free. When Data center's machine is back,
+  // the failover machine is free again and takes the waiting work in the same update.
+  const s = dc(), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
+  const setupFlow = addresses(s).flow[0].holder!
+  const both = failMachine(failMachine(s, f0), setupFlow)
+  expect(addresses(both).flow[0].holder).toBe(setupFlow)
+  const back = joinReplacement(startReplacement(both, f0))
+  expect(clusterAddresses(back, 'data-center').flow[0].holder).toBe(f0)
+  expect(addresses(back).flow[0].holder).toBe(standIn)
+  expect(back.fleet.roles.failover).toEqual([setupFlow])
+  expect(back.recovery.takeovers).toMatchObject([{ failed: setupFlow, by: standIn, role: 'flow' }])
+  expect(workWaits(back)).toBe(false)
+})
+
+// It passes before Task 3b too: a guard that the setup's own takeover stays revision 2's.
+test("a setup machine's takeover is revision 2's", () => {
+  const s = dc(), first = addresses(s).flow[0].holder!, standIn = s.fleet.roles.failover[0]
+  const back = joinReplacement(startReplacement(failMachine(s, first), first))
+  expect(addresses(back).flow[0].holder).toBe(standIn)
+  expect(back.fleet.roles.failover).toContain(first)
 })
