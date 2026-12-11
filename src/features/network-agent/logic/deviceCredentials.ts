@@ -1,5 +1,5 @@
 import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
-import { credentialsInForce, deviceCluster, savedSnapshot } from './clusters'
+import { clustersInForce, credentialsInForce, deviceCluster, savedSnapshot } from './clusters'
 import { credentialLabel, credentialProblem, inSecretManager, type SnmpCredential } from './credentials'
 import type { Device } from './inventory'
 import { inTargets, ipToNumber, parseTargets } from './targets'
@@ -227,11 +227,19 @@ function clusterName(id: string, s: NetworkAgentState): string {
   return s.monitor.clusters.find((c) => c.id === id)?.name ?? s.fleet.removedClusters[id]?.name ?? id
 }
 
+// The credential step 2 still lists for a key of the baseline's matches: the setup's, or the own list of
+// the cluster that owns it. Undefined once it, or its cluster, is gone.
+function listedCredential(s: NetworkAgentState, owner: string | null, id: string): SnmpCredential | undefined {
+  if (owner === null) return credentialsInForce(s).find((c) => c.id === id)
+  return clustersInForce(s).find((c) => c.id === owner)?.ownCredentials.find((c) => c.id === id)
+}
+
 // What the device answered to when monitoring started: the first credential of the list the baseline
 // (`golive.baseline`) tried it with, its cluster's own list or the setup's, that it accepts by the
 // matches the baseline kept, as discovery found its devices (answersToCredential in discovery.ts).
 // The credential may be gone from step 2 since, so it is named from its match, a community by its
-// place in the baseline's list and a user by its name. Null when the device accepted none, and for a
+// place in the baseline's list and a user by its name, unless step 2 still lists it kept in a secret
+// manager, which names it by its secret as answeredToLabel does. Null when the device accepted none, and for a
 // baseline that kept no matches or none at all (a save made before they were kept).
 export function answerAtBaseline(device: Device, s: NetworkAgentState): Answer | null {
   const { baseline } = s.golive
@@ -245,7 +253,10 @@ export function answerAtBaseline(device: Device, s: NetworkAgentState): Answer |
   const key = matchKey(cluster?.id ?? null, list[i])
   const match = matches[key]
   const owner = cluster === null ? null : { id: cluster.id, name: clusterName(cluster.id, s) }
+  const listed = listedCredential(s, cluster?.id ?? null, list[i])
+  const v3 = listed !== undefined && inSecretManager(listed)
+    ? `SNMPv3 secret ${listed.secretName.trim()}` : `${credentialLabel({ version: 'v3' })} ${match}`
   return match === NR_USER || match === DC_USER
-    ? answerOf(key, match, 'v3', `${credentialLabel({ version: 'v3' })} ${match}`, owner)
+    ? answerOf(key, match, 'v3', v3, owner)
     : answerOf(key, match, 'v2c', `${credentialLabel({ version: 'v2c' })} ${i + 1}`, owner)
 }
