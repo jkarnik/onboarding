@@ -1,4 +1,6 @@
 import type { CSSProperties, ReactElement } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { keepsKind } from '../logic/clusterPlan'
@@ -222,24 +224,39 @@ export function RoutingDiagram({ kind, clusterId }: { kind: DataKind; clusterId?
   )
 }
 
+// The two notes of a trap address: one on its block and one on the row that gives the address.
+export interface TrapNotes {
+  block: Note
+  row: Note
+}
+
 // Where devices send their SNMP traps: the setup's address or a cluster's that keeps flow or syslog on
 // machines of its own, drawn as the diagrams draw an address (the address, the SNMP polling machine that
 // holds it and Copy) with the same DNS-name tip. `whose` says whose traps these are: "your devices'" for
 // the setup's, and the cluster's name with its 's for a cluster's, as in "Point your devices' SNMP traps
 // here (UDP 162)". Nothing is drawn until the address is live: traps are received once the machine that
 // holds the address is connected, and a null address, or one with no holder, has nothing to point at.
-export function TrapAddress({ whose, address }: { whose: string; address: AddressInfo | null }) {
+// With `notes` (step 6 gives them to the setup's) the block has the first note and its address row the
+// second; with none, no note is pinned and nothing else changes. The notes are pinned here, and not round
+// the component, because the block is not there until its address is live.
+export function TrapAddress({ whose, address, notes }: {
+  whose: string; address: AddressInfo | null; notes?: TrapNotes
+}) {
   if (address === null || address.holder === null || !address.live) return null
   const title = `Point ${whose} SNMP traps here (UDP ${address.port})`
-  return (
+  const row = (
+    <div style={ADDRESS_ROW}>
+      <code style={CODE_BOX}>{address.address}</code>
+      <span>{`on ${address.holder}`}</span>
+      <CopyButton text={address.address} label={`Copy ${address.ip}`} />
+    </div>
+  )
+  const block = (
     <section aria-label={title} style={{ ...ROOT, marginTop: 24 }}>
       <p style={TITLE}>{title}</p>
-      <div style={ADDRESS_ROW}>
-        <code style={CODE_BOX}>{address.address}</code>
-        <span>{`on ${address.holder}`}</span>
-        <CopyButton text={address.address} label={`Copy ${address.ip}`} />
-      </div>
+      {notes ? <Noted note={notes.row}>{row}</Noted> : row}
       <p style={TIP}>{DNS_TIP}</p>
     </section>
   )
+  return notes ? <Noted note={notes.block}>{block}</Noted> : block
 }

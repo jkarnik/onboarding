@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateState } from '../data/networkAgentStore'
+import { failMachine } from '../logic/failover'
 import { joinMachine } from '../logic/joining'
 import {
   dcJoined, discovered, withClustersLive, withFailoverMachine, withStatus,
@@ -93,13 +94,20 @@ test('a cluster with no machine connected says so and has nothing to copy', () =
   expect(addressesIn(entryOf('Devices in no cluster'))).toEqual(['10.21.0.1'])
 })
 
-test('a machine that is down leaves the lists, and joins them again when it connects', () => {
+test('a machine that is down stays on the lists, and the failover machine standing in too', () => {
   renderWith(withStatus(withFailover(), 2, 'offline'))
-  expect(addressesIn(entryOf('Devices in West'))).toEqual(['10.21.0.3'])
+  expect(addressesIn(entryOf('Devices in West'))).toEqual(['10.21.0.2', '10.21.0.3'])
 
   // The page follows the state: the machine is back.
   act(() => updateState((s) => withStatus(s, 2, 'connected')))
   expect(addressesIn(entryOf('Devices in West'))).toEqual(['10.21.0.2', '10.21.0.3'])
+
+  // The Demo's "Fail a machine" on West's machine: the failover machine takes over its work, and
+  // West's list names both while North's names the failover machine, so no device goes silent.
+  act(() => updateState((s) => failMachine(s, 'nyc-netagent-02')))
+  expect(within(entryOf('Devices in West')).queryByText('No machine has connected yet.')).not.toBeInTheDocument()
+  expect(addressesIn(entryOf('Devices in West'))).toEqual(['10.21.0.2', '10.21.0.3'])
+  expect(addressesIn(entryOf('Devices in North'))).toContain('10.21.0.3')
 
   // And the next machine to join, named for North, is in North's list as it joins.
   act(() => updateState((s) => joinMachine(s, { clusters: ['north'] })))

@@ -4,9 +4,9 @@ import type { Note } from '../../../components/notes/types'
 // quick to add or reword. A key starts with the step its element is on, and a screen hands the
 // note itself to `Noted`. A behaviour note gives what happens, then the backend, then an open
 // question only where the vision sets the goal but not the how. The engineering notes,
-// reviewEntity, goLiveEndpoints, installControlPlane, installRegistryScope and excludeCredentialScope,
-// are for the backend pieces where the design matters most, and they name their own parts. A note may
-// name kTranslate to describe today's setup.
+// reviewEntity, goLiveEndpoints, goLiveClusterMachines, goLiveTraps, installControlPlane,
+// installRegistryScope and excludeCredentialScope, are for the backend pieces where the design
+// matters most, and they name their own parts. A note may name kTranslate to describe today's setup.
 
 // The element a note is pinned to. A note's id is its key.
 export type SetupNoteKey =
@@ -46,6 +46,12 @@ export type SetupNoteKey =
   | 'goLiveSizing'
   | 'goLiveCommand'
   | 'goLiveEndpoints'
+  | 'goLiveClusters'
+  | 'goLiveClusterMachines'
+  | 'goLivePingOnly'
+  | 'goLiveTraps'
+  | 'goLiveTrapAddresses'
+  | 'goLiveAllowList'
   | 'goLiveStart'
 
 export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
@@ -864,6 +870,140 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
           'templates and syslog over UDP allow on one machine? A device that sends more than ' +
           "one machine takes can't be split across machines. Can one flow container take every " +
           'flow type?',
+      },
+    ],
+  },
+  goLiveClusters: {
+    id: 'goLiveClusters',
+    title: "Clusters' rows and commands",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Each cluster gets its own rows and command, and its machines do only its work: its ' +
+          'SNMP polling and, when it keeps them on its own machines, its flow and syslog, each ' +
+          "flow and syslog machine at an address of its own that the cluster's devices are " +
+          'pointed at. Small clusters can share a machine for SNMP polling by naming them ' +
+          'together. Until a cluster has a machine, its devices wait.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "The control plane gives a cluster's devices, flow and syslog only to machines named " +
+          'for it, in the order SNMP polling, flow, syslog, never failover, shared by capacity. ' +
+          "A cluster is split only when it's too big for one machine.",
+      },
+    ],
+  },
+  goLiveClusterMachines: {
+    id: 'goLiveClusterMachines',
+    title: "Clusters' machines",
+    kind: 'engineering',
+    parts: [
+      {
+        label: 'Today',
+        text: "kTranslate customers run a container per site by hand and give it that site's ranges.",
+      },
+      {
+        label: 'Must get right',
+        text:
+          "A cluster's devices are polled only by its machines, by the failover machine while it " +
+          "stands in, or, after a change, by the machines that polled them until the cluster's " +
+          "machine connects. A cluster is split only when it's too big for one machine. The " +
+          'flow, syslog and traps a cluster keeps are received only by its machines, or by the ' +
+          'failover machine standing in.',
+      },
+    ],
+  },
+  goLivePingOnly: {
+    id: 'goLivePingOnly',
+    title: 'Ping only',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Ping-only devices run on machines of their own, about 8,750 a machine. ' +
+          "A cluster's ping-only devices are pinged by its own machines, each counted as a tenth " +
+          'of an SNMP device.',
+      },
+      { label: 'Backend', text: "Today's ping-only container type." },
+      {
+        label: 'Open question',
+        text:
+          'Can it be merged into the SNMP poller? Then this row folds into SNMP polling. The ' +
+          "mock assumes it can for a cluster's ping-only devices, since a cluster's machines do " +
+          'only its work.',
+      },
+    ],
+  },
+  goLiveTraps: {
+    id: 'goLiveTraps',
+    title: 'The trap addresses',
+    kind: 'engineering',
+    parts: [
+      {
+        label: 'Today',
+        text:
+          "The agent sends traps to New Relic as KSnmpTrap events that aren't tied to the " +
+          "devices' entities. Trap collection is part of the SNMP polling job, and v2c and v3 " +
+          'traps need separate containers.',
+      },
+      {
+        label: 'Must get right',
+        text:
+          "Every trap reaches its device's entity, whichever of the device's addresses sent it, " +
+          "whichever trap address received it, the setup's or its cluster's, and whichever " +
+          'machine polls the device, through failover and changes to the plan. Traps of both ' +
+          "versions arrive at the same address. Traps from devices not monitored aren't lost.",
+      },
+      {
+        label: 'Open questions',
+        text:
+          "How is each trap tied to its device's entity? How do the SNMP polling machines absorb " +
+          'a trap storm?',
+      },
+    ],
+  },
+  goLiveTrapAddresses: {
+    id: 'goLiveTrapAddresses',
+    title: 'Trap addresses',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "Traps start when the machine holding a trap address connects. The setup's address " +
+          "takes every other device's traps, those of a cluster with only its own credentials " +
+          'included. A cluster that keeps its flow or syslog on its own machines has a trap ' +
+          'address of its own, so its traps stay in its region or network.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "One SNMP polling machine holds each address, the setup's one in no cluster where " +
+          'there is one; the failover machine takes an address over with the rest of a failed ' +
+          "machine's work.",
+      },
+    ],
+  },
+  goLiveAllowList: {
+    id: 'goLiveAllowList',
+    title: 'Addresses to allow',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "The machine addresses each device's SNMP access list must allow: every machine of " +
+          'its cluster, or every machine for devices in no cluster, whatever its role, since ' +
+          'roles change as the plan does, and the failover machine. The list grows as machines ' +
+          'connect.',
+      },
+      {
+        label: 'Backend',
+        text: 'A device answers SNMP only from the addresses its access list allows.',
       },
     ],
   },

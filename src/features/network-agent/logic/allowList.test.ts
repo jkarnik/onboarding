@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { allowList, machineAddress } from './allowList'
 import { clusterPlans } from './clusterPlan'
+import { failMachine } from './failover'
 import { joinMachine } from './joining'
 import { addressIp } from './routing'
 import { dcJoined, discovered, nameOf, withClustersLive, withFailoverMachine, withStatus } from './testStates'
@@ -95,19 +96,24 @@ test("devices in no cluster come last, and every address is in the setup's machi
   }
 })
 
-test("a machine that has not connected is not listed, and the entry grows as it connects", () => {
+test("a machine that has joined stays listed while it is down, and the entry grows as machines join", () => {
   const joined = withFailover()
+  // Down, a machine is still on every list that names it: it comes back, or its replacement takes its address.
   const down = withStatus(joined, 2, 'offline')
-  expect(entry(down, 'Devices in West')).toEqual(['10.21.0.3'])
+  expect(entry(down, 'Devices in West')).toEqual(['10.21.0.2', '10.21.0.3'])
   expect(entry(withStatus(down, 2, 'connected'), 'Devices in West')).toEqual(['10.21.0.2', '10.21.0.3'])
-  // The failover machine, down, is left out of every entry.
+  // The failover machine, down, is in every entry all the same.
   const noFailover = withStatus(joined, 3, 'offline')
-  expect(entry(noFailover, 'Devices in West')).toEqual(['10.21.0.2'])
-  expect(entry(noFailover, 'Devices in North')).toEqual([])
-  expect(entry(noFailover, 'Devices in no cluster')).toEqual(['10.21.0.1'])
+  expect(entry(noFailover, 'Devices in West')).toEqual(['10.21.0.2', '10.21.0.3'])
+  expect(entry(noFailover, 'Devices in North')).toEqual(['10.21.0.3'])
+  expect(entry(noFailover, 'Devices in no cluster')).toEqual(['10.21.0.1', '10.21.0.3'])
+  // A machine that has not joined is not listed, and the entry grows as it joins.
+  const before = withClustersLive()
+  expect(entry(before, 'Devices in West')).toEqual([])
+  expect(entry(joinMachine(before, { clusters: ['west'] }), 'Devices in West')).toEqual(['10.21.0.2'])
 })
 
-test('a cluster with no machine connected has an entry with no address', () => {
+test('a cluster no machine has joined for has an entry with no address', () => {
   const s = withClustersLive()
   expect(allowList(s)).toEqual([
     { label: 'Devices in West', addresses: [] },
@@ -145,4 +151,39 @@ test('a failover machine named for a cluster is in every entry, and entries keep
   expect(entry(failover, 'Devices in North')).toEqual(['10.21.0.2'])
   expect(entry(failover, 'Devices in no cluster')).toEqual(['10.21.0.1', '10.21.0.2'])
   expect(entry(named, 'Devices in no cluster')).toEqual(['10.21.0.1'])
+})
+
+// A machine that fails stays on the lists: it comes back, or its replacement takes its name and so its
+// address, and the failover machine that stands in leaves the failover list for the failed machine's
+// place (takeOver, failover.ts), so the lists name it from the takeovers as well. The failed machine
+// then waits in the failover list, so it is named in every entry as a failover machine is.
+test("the failover machine standing in, and the machine it stands in for, stay on every list", () => {
+  const s = failMachine(withFailover(), nameOf(2))
+  // -03 took over -02's work, and -02 waits offline in the failover list.
+  expect(s.recovery.takeovers.map(({ failed, by }) => [failed, by])).toEqual([[nameOf(2), nameOf(3)]])
+  expect(s.fleet.roles.failover).toEqual([nameOf(2)])
+  expect(s.machines.find(({ name }) => name === nameOf(2))?.status).toBe('offline')
+  expect(allowList(s)).toEqual([
+    { label: 'Devices in West', addresses: ['10.21.0.2', '10.21.0.3'] },
+    { label: 'Devices in North', addresses: ['10.21.0.2', '10.21.0.3'] },
+    { label: 'Devices in no cluster', addresses: ['10.21.0.1', '10.21.0.2', '10.21.0.3'] },
+  ])
+})
+
+test("a setup machine that fails stays on the list of devices in no cluster, and the failover machine is in it", () => {
+  const s = failMachine(withFailover(), nameOf(1))
+  expect(s.recovery.takeovers.map(({ failed, by }) => [failed, by])).toEqual([[nameOf(1), nameOf(3)]])
+  expect(entry(s, 'Devices in no cluster')).toEqual(['10.21.0.1', '10.21.0.3'])
+  expect(entry(s, 'Devices in West')).toEqual(['10.21.0.1', '10.21.0.2', '10.21.0.3'])
+  expect(entry(s, 'Devices in North')).toEqual(['10.21.0.1', '10.21.0.3'])
+})
+
+test("a machine that fails with no failover machine free keeps its place on its cluster's list", () => {
+  const joined = joinMachine(withClustersLive(), { clusters: ['west'] })
+  const s = failMachine(joined, nameOf(2))
+  expect(s.recovery.failed).toEqual([nameOf(2)])
+  expect(s.recovery.takeovers).toEqual([])
+  expect(entry(s, 'Devices in West')).toEqual(['10.21.0.2'])
+  expect(entry(s, 'Devices in North')).toEqual([])
+  expect(entry(s, 'Devices in no cluster')).toEqual(['10.21.0.1'])
 })
