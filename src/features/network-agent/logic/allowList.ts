@@ -27,33 +27,43 @@ export function machineAddress(s: NetworkAgentState, name: string): string {
   return `10.21.${(setupIdNumber(s.id) ?? 1) - 1}.${place + 1}`
 }
 
-// The addresses of the connected machines among the names, in the order the machines joined. A machine
-// that has not connected is not listed, and the list grows as machines do.
-function connectedAddresses(s: NetworkAgentState, names: readonly string[]): string[] {
+// The addresses of the machines among the names, in the order the machines joined. A machine that has
+// joined stays listed while it is down: it comes back, or its replacement takes its name and so its
+// address, and a device that doesn't allow it goes silent when it does. The list grows as machines join.
+function joinedAddresses(s: NetworkAgentState, names: readonly string[]): string[] {
   const wanted = new Set(names)
   return s.machines
-    .filter(({ name, status }) => status === 'connected' && wanted.has(name))
+    .filter(({ name }) => wanted.has(name))
     .map(({ name }) => machineAddress(s, name))
 }
 
+// The failover machines: those in the failover list, which holds the machines waiting offline for
+// their replacements as well, and those standing in now, which a takeover names (`by`) because a
+// failover machine that takes over leaves the list for the failed machine's place (takeOver,
+// failover.ts). Exported for the Overview's access-list problem (fleetAlerts.ts), which reads the
+// failover machine whether it waits or stands in.
+export function failoverNames(s: NetworkAgentState): string[] {
+  return [...s.fleet.roles.failover, ...s.recovery.takeovers.map(({ by }) => by)]
+}
+
 // What the devices must allow: one entry for each cluster in force ("Devices in West", in step 2's
-// order) with every connected machine named for it, whatever its role, and the connected failover
-// machines, and last "Devices in no cluster", with the connected machines named for no cluster,
+// order) with every machine that has joined named for it, whatever its role and whether it is down, and
+// the failover machines, and last "Devices in no cluster", with the machines named for no cluster,
 // whatever their role, and the failover machines. With no cluster in force that one entry is "All
 // devices", since a setup with no clusters has no devices outside one to name. A cluster that no
-// machine has connected for has an entry with no address.
+// machine has joined for has an entry with no address.
 export function allowList(s: NetworkAgentState): AllowEntry[] {
-  const { failover } = s.fleet.roles
+  const failover = failoverNames(s)
   const noCluster = s.machines.filter(({ clusters }) => clusters.length === 0).map(({ name }) => name)
   const clusters = clustersInForce(s)
   return [
     ...clusters.map(({ id, name }) => ({
       label: `Devices in ${name}`,
-      addresses: connectedAddresses(s, [...clusterMachines(s, id), ...failover]),
+      addresses: joinedAddresses(s, [...clusterMachines(s, id), ...failover]),
     })),
     {
       label: clusters.length === 0 ? 'All devices' : 'Devices in no cluster',
-      addresses: connectedAddresses(s, [...noCluster, ...failover]),
+      addresses: joinedAddresses(s, [...noCluster, ...failover]),
     },
   ]
 }

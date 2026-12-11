@@ -19,7 +19,8 @@ import {
 } from './summary'
 import { formatCount } from './targets'
 import {
-  connectInRegion, dcFlow, dcLive, filledSample, fleetOf, running, savedAs, startedFleet,
+  connectInRegion, dcFlow, dcLive, filledSample, fleetOf, live as pingingLive, running, savedAs,
+  startedFleet,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -234,6 +235,19 @@ test('devices that are only pinged are monitored, so they are counted', () => {
   expect(agentIntegration(live(phones))?.deleteMessage).toBe(
     'This stops monitoring 9,870 devices and disconnects 1 machine. The saved setup and its history are deleted.',
   )
+})
+
+// The devices that answer only ping and that the customer chose to monitor (monitoredPingResponders)
+// are monitored too: live() has 542 of them, so its 9,870 rise to 10,412, which is the devices line of
+// the Overview, the Integrations row and the number Delete says.
+test('the devices that answer only ping and are monitored count too', () => {
+  const s = pingingLive()
+
+  expect(agentIntegration(s)).toMatchObject({
+    summary: '10,412 devices · 24 machines · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 10,412 devices and disconnects 24 machines. The saved setup and its history are deleted.',
+  })
 })
 
 test("a machine that is offline is still one of the setup's machines", () => {

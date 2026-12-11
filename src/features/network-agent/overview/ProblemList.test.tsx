@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { startRoles } from '../logic/containers'
 import { problems } from '../logic/fleetAlerts'
@@ -12,7 +13,11 @@ import { discovered, live, settle, upgrading } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { ProblemList, ProblemRow } from './ProblemList'
 
-beforeEach(() => localStorage.clear())
+// The notes add a pin and a card to a row, and these tests are about the rows.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 
 const DEVICE = 'Device or network issue'
 const AGENT = 'Agent or machine issue'

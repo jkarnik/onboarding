@@ -76,6 +76,21 @@ test('a device that blocks ping and stops answering SNMP too is offline', () => 
   expect(deviceStatus(id, { ...s, devices: { ...s.devices, snmpStopped: [id] } })).toBe('online')
 })
 
+// A device whose credential the Demo has changed to one that answers none (credentialChanged 'none')
+// is not polled any more (answeredTo is null), so it has no SNMP answer to keep it online: it reads
+// offline once it blocks ping too, as one in snmpStopped does.
+test('a device that blocks ping and answers no credential is offline, as one that stopped SNMP is', () => {
+  const s = live(), id = monitoredLoads(s)[1].device.id
+  const none = { ...s.devices, pingBlocked: [id], credentialChanged: { [id]: 'none' as const } }
+  expect(deviceStatus(id, { ...s, devices: none })).toBe('offline')
+  // Answering no credential alone is a problem of its own: the device still answers ping.
+  const alone = { ...s.devices, credentialChanged: { [id]: 'none' as const } }
+  expect(deviceStatus(id, { ...s, devices: alone })).toBe('online')
+  // A credential switched to another that works still answers, so the device stays online.
+  const switched = { ...s.devices, pingBlocked: [id], credentialChanged: { [id]: 'switched' as const } }
+  expect(deviceStatus(id, { ...s, devices: switched })).toBe('online')
+})
+
 test('a device that is only pinged has no SNMP answer to keep it online', () => {
   const s = live(), [responder] = pingRespondersFound(s)
   expect(deviceStatus(responder.id, s)).toBe('online')

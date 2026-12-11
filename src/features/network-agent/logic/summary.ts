@@ -1,6 +1,7 @@
 import type { MonitorState, NetworkAgentAccount, NetworkAgentState, SetupStepKey } from '../types'
 import { deviceCounts } from './deviceRows'
 import { listenersInForce } from './discovery'
+import { monitoredPingResponders } from './exclusions'
 import { workWaits } from './failover'
 import { SETUP_STEPS, stepIndex } from './setup'
 import { setupView } from './setups'
@@ -55,13 +56,15 @@ function statusOf(s: NetworkAgentState): AgentIntegrationStatus | null {
   }
 }
 
-// The devices being monitored: those on SNMP and those on Ping only. A device that a rule excludes
-// or the customer ignores is found but not monitored, so it is in neither count, and Delete does not
-// claim to stop monitoring it. While discovery runs, only the devices found so far are counted. The
-// row's devices and the number Delete says come from here, so the two cannot differ.
+// The devices being monitored: those on SNMP and those on Ping only, and the devices that answer only
+// ping that the customer chose to monitor (monitoredPingResponders), which the table does not list.
+// A device that a rule excludes or the customer ignores is found but not monitored, so it is in none
+// of these counts, and Delete does not claim to stop monitoring it. While discovery runs, only the
+// devices found so far are counted. The row's devices and the number Delete says come from here, so
+// the two cannot differ, and the Overview's devices line (deviceStatusCounts) counts the same devices.
 export function monitoredDevices(s: NetworkAgentState): number {
   const { snmp, ping } = deviceCounts(s)
-  return snmp + ping
+  return snmp + ping + monitoredPingResponders(s).length
 }
 
 function statusLabelOf(s: NetworkAgentState, status: AgentIntegrationStatus): string {

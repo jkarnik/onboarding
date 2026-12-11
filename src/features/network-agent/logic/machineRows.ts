@@ -161,7 +161,9 @@ export interface FleetMachineRow {
 // What the share of a machine says while its work is paused for its own upgrade.
 export const PAUSED_FOR_UPGRADE = 'paused for its upgrade'
 
-// What the row of a machine that holds no role says, which only a saved fleet can have.
+// What the row of a machine that holds no role says: a machine the setup has not given a role yet, as
+// a saved fleet can have, or a cluster's failed machine whose place the failover machine stands in at,
+// or another of the cluster's machines has taken.
 const NO_ROLE = 'No role yet'
 const NO_SHARE = 'none'
 

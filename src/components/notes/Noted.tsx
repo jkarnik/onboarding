@@ -1,5 +1,6 @@
-import { useCallback, useId, useLayoutEffect, useRef } from 'react'
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { NoteCard, NotePinBadge } from './NoteCard'
 import { useNotesLayout } from './NotesLayout'
 import { useNotesOn } from './notesStore'
@@ -26,6 +27,23 @@ const OFF: CSSProperties = { display: 'contents' }
 // the pin: a click at the pin's place goes to what is under it.
 const CORNER: CSSProperties = { position: 'absolute', top: -8, right: -8, pointerEvents: 'none' }
 
+// The pins of a block, in a column: the corner's box lays them out one under the other, 4px apart, and
+// is as tall as they are. A block noted twice (`stacked`) has both pins in it.
+const PIN_GAP = 4
+const COLUMN: CSSProperties = {
+  ...CORNER, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: PIN_GAP,
+}
+
+// The box of the stacked note reaches at least to the end of the two pins and a gap more, so that
+// the pin of what comes next stands clear of them: the pins are 20px each, they start 8px above the
+// box, and the next element's own pin starts 8px above that element.
+const PIN_SIZE = 20
+const STACK_ROOM = PIN_SIZE + PIN_GAP + PIN_SIZE - 8 + PIN_GAP
+
+// The column of pins of the block note nearest round the element, or null where there is none. A
+// `stacked` note puts its pin in it.
+const PinColumn = createContext<HTMLElement | null>(null)
+
 // Space around the card. Under a block it is 8px below the content. Under an inline element it
 // takes the whole row, and the row's gap gives the space above it.
 const CARD_BLOCK: CSSProperties = { marginTop: 8 }
@@ -40,6 +58,12 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 //
 // The pin takes no clicks, but it does cover the box's top right corner. A control that sits there
 // is better noted `inline`, so that its pin stands beside it and not over it.
+//
+// A block noted inside another noted block, at the same top right corner (two notes on one element),
+// is given `stacked`: its pin joins the outer note's, in the column they make at the corner, 4px under
+// it, and its box is tall enough for the column, so the pin of the element after it is clear of both
+// at any width. It does nothing to an `inline` element, whose pin is beside it already, or to a note
+// with no block note round it.
 //
 // Cautions for a screen:
 // - Wrap a whole block, a button, a heading or a line of text of its own, never a word inside a
@@ -58,9 +82,10 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 // - A Noted inside a Modal shows only its pin on a wide page, because its card goes to the page's
 //   rail, behind the dialog. It gets its card under the element if the dialog has a `NotesLayout`
 //   of its own.
-export function Noted({ note, inline = false, children }: {
+export function Noted({ note, inline = false, stacked = false, children }: {
   note: Note
   inline?: boolean
+  stacked?: boolean
   children: ReactNode
 }) {
   const on = useNotesOn()
@@ -88,11 +113,20 @@ export function Noted({ note, inline = false, children }: {
 
   const pin = number === undefined ? null : <NotePinBadge number={number} kind={note.kind} />
   const Box = inline ? 'span' : 'div'
-  const look = on ? (inline ? INLINE : BLOCK) : OFF
+  // A stacked note's pin goes in the column of the note round it. The column is a box of that note,
+  // known once the note has been drawn, so the pin stands at the corner of its own box until then.
+  const outer = useContext(PinColumn)
+  const [own, setOwn] = useState<HTMLElement | null>(null)
+  const column = stacked && !inline ? outer : null
+  const look = on ? (inline ? INLINE : column ? { ...BLOCK, minHeight: STACK_ROOM } : BLOCK) : OFF
+  let pinned: ReactNode = null
+  if (pin && inline) pinned = pin
+  else if (pin && column) pinned = createPortal(pin, column)
+  else if (pin) pinned = <span ref={setOwn} style={COLUMN}>{pin}</span>
   return (
     <Box ref={keepBox} style={look}>
-      {children}
-      {pin && (inline ? pin : <span style={CORNER}>{pin}</span>)}
+      <PinColumn.Provider value={inline ? null : (column ?? own)}>{children}</PinColumn.Provider>
+      {pinned}
       {number !== undefined && cardHere && (
         <div style={inline ? CARD_INLINE : CARD_BLOCK}>
           <NoteCard note={note} number={number} />
