@@ -3,6 +3,7 @@ import type { NetworkAgentState } from '../types'
 import { takeWaitingWork } from './failover'
 import { setupHistory } from './history'
 import { isMachineFailed, upgradeOnJoin } from './machines'
+import { clusterStandIns, handPlace } from './roles'
 import { setupIdNumber } from './setupNames'
 import { joinsOnNewVersion } from './upgrade'
 
@@ -84,9 +85,14 @@ export function startReplacement(s: NetworkAgentState, name: string): NetworkAge
 // nyc-netagent-02", is saved after it, by the store, so no later version moves the one cited.
 // On the roles it comes back where the failed machine was. After a takeover that is the failover list,
 // so it is the new failover machine, and the record of the takeover goes. Without one it is the
-// machine's own slot, whose work waited for it. A failover machine that comes back free takes any work
-// still waiting at once (takeWaitingWork, failover.ts), restored from the version the replacement is
-// restored from: the newest one saved before the join.
+// machine's own slot, whose work waited for it. A cluster's machine never takes failover: while the
+// failover machine stands in at its place (clusterStandIns, roles.ts) it takes the place back in the
+// same update, with the addresses the place holds, and the failover machine goes back to the end of
+// the failover list (handPlace), free. Once another of the cluster's machines has taken the place it
+// comes back in no role, and settling gives it whatever its cluster is short of then (settleRoles). A
+// failover machine that comes back free takes any work still waiting at once (takeWaitingWork,
+// failover.ts), restored from the version the replacement is restored from: the newest one saved
+// before the join.
 // A replacement for a name that no machine has joined under, which only a save edited by hand has, has
 // nobody to take the place of: it ends and nothing else changes. With no replacement waiting the same
 // state comes back.
@@ -95,8 +101,11 @@ export function joinReplacement(s: NetworkAgentState): NetworkAgentState {
   if (replacing === null) return s
   const at = s.machines.findIndex((machine) => machine.name === replacing.name)
   if (at === -1) return { ...s, recovery: { ...s.recovery, replacing: null } }
+  const standIn = clusterStandIns(s).find(({ failed }) => failed === replacing.name)
   return takeWaitingWork({
     ...s,
+    fleet: standIn === undefined
+      ? s.fleet : { ...s.fleet, roles: handPlace(s.fleet.roles, standIn, replacing.name) },
     machines: s.machines.map((machine, i) =>
       i === at ? { ...machine, status: 'connected' as const } : machine,
     ),

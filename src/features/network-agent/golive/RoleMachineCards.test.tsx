@@ -5,13 +5,14 @@ import { newClusterDraft, saveCluster } from '../logic/clusterEdits'
 import { clusterPlans } from '../logic/clusterPlan'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from '../logic/containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { failMachine } from '../logic/failover'
 import { advanceJoining, addEveryMachine, joinMachine } from '../logic/joining'
 import { setFlowRate, setSyslog } from '../logic/monitor'
 import { settleRoles } from '../logic/roles'
 import { roleNeeds, totalNeeded } from '../logic/sizing'
 import {
-  dcJoined, discovered, sampleReady, settle, startedPingingFleet, withClustersLive, withDataCenter,
-  withPingOnly, withStatus,
+  dcFlow, dcJoined, dcLive, discovered, sampleReady, settle, startedPingingFleet, withClustersLive,
+  withDataCenter, withPingOnly, withStatus,
 } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { RoleMachineCards } from './RoleMachineCards'
@@ -624,3 +625,25 @@ test('a shared machine that is down still has its clause beside one that is up',
     'Data center and Stores south share a machine',
   ])
 })
+
+// While the failover machine stands in at a cluster's place it is still the setup's failover machine
+// (roleFill), so the group of failover reads full, and its card there says which machine it stands
+// in for. It holds the cluster's place too, and has that card as well. The machine that failed holds
+// no role, so it has no card, and the heading counts each machine once: one is not connected.
+test("the failover machine standing in for a cluster's machine says so, and the failover group is full", () => {
+  const s = dcLive(), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
+  renderWith(failMachine(s, f0))
+
+  const needed = totalNeeded(s)
+  expect(screen.getByRole('heading', { level: 3, name: `Machines · ${needed - 1} of ${needed} connected` }))
+    .toBeInTheDocument()
+  const [spare] = cards('Failover · 1 of 1')
+  expect(within(spare).getByText(standIn)).toBeInTheDocument()
+  expect(within(spare).getByText('Connected')).toBeInTheDocument()
+  expect(within(spare).getByText(`Failover machine · stands in for ${f0}`)).toBeInTheDocument()
+  expect(within(spare).queryByText(/^holds /)).not.toBeInTheDocument()
+  const [place] = cards('Flow · Data center · 3 of 3')
+  expect(within(place).getByText(standIn)).toBeInTheDocument()
+  expect(within(place).getByText('holds 10.30.1.31 UDP 9995')).toBeInTheDocument()
+  expect(screen.queryByText(f0)).not.toBeInTheDocument()
+}, 20_000)

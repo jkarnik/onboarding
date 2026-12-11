@@ -224,8 +224,13 @@ test('a split cluster\'s devices are shared among its machines, none over capaci
 })
 
 test('clusters named together share SNMP polling only; their flow waits for a machine of its own', () => {
+  // West and North take a /25 each, 232 devices together, so the machine they share takes them both
+  // (at 23% of what it takes) and a machine named for West alone is for its flow (Q25).
   const keepFlow: Change = (t) => setClusterFlowRate(setClusterFlow(t, 'west', true), 'west', '500')
-  const shared = joinMachine(withClustersLive(keepFlow), { clusters: ['west', 'north'] })
+  const fitting: Change = (t) => setClusterTargets(
+    setClusterTargets(keepFlow(t), 'west', '10.64.60.0/25'), 'north', '10.64.60.128/25',
+  )
+  const shared = joinMachine(withClustersLive(fitting), { clusters: ['west', 'north'] })
   expect(roleOf(shared, lastMachine(shared).name)?.role).toBe('snmp')
   expect(clusterRoleFill(shared, 'west').flow).toMatchObject({ need: 1, connected: 0 })
   const own = joinMachine(shared, { clusters: ['west'] })

@@ -1,8 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
-import { clusterGroups, clusterPlans } from './clusterPlan'
+import { clusterGroups, clusterPlans, clusterShares } from './clusterPlan'
 import { machineShare, startRoles } from './containers'
-import { applyLiveMonitor } from './discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
 import { monitoredLoads } from './load'
@@ -18,7 +18,8 @@ import { roleOf } from './roles'
 import { PING_PER_MACHINE, provisionRows, roleNeeds } from './sizing'
 import {
   DATA_CENTER_ONLY, HQ_ONLY, dcFlow, dcLive, dcPartlyLive, discovered, nameOf, pollEvery,
-  savedAs, settle, smallClusters, startedFleet, withClustersLive, withDataCenter,
+  sampleReady, savedAs, savedCluster, settle, smallClusters, startedFleet, withClustersLive,
+  withDataCenter,
 } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
@@ -697,4 +698,89 @@ test('growing adds to the clusters already grown, and keeps them', () => {
   const small = sharingPair()
   const grown = growSmallClusters({ ...small, fleet: { ...small.fleet, grownClusters: ['other'] } })
   expect(grown.fleet.grownClusters).toEqual(['other', ...PAIR])
+})
+
+// A machine for one of two sharing clusters (Q25): a cluster's own machine comes first, so the way
+// out the alert tells the customer, "Set up another machine for one of them", takes its slot. The
+// pair share nyc-netagent-02 (the first machine, -01, polls for the setup); a machine joined next is -03.
+const [SHARING_MACHINE, NEXT_MACHINE] = [nameOf(2), nameOf(3)]
+const [NORTH, SOUTH] = PAIR
+
+test('a machine named for one of two sharing clusters polls it, and the shared machine keeps the other', () => {
+  const grown = growSmallClusters(sharingPair())
+  expect(clusterCapacityAlerts(grown).map(({ percent }) => percent)).toEqual([90])
+  const s = joinMachine(grown, { clusters: [SOUTH] })
+  // The new machine holds Stores south's SNMP polling, as its first place.
+  expect(roleOf(s, NEXT_MACHINE)?.role).toBe('snmp')
+  expect(placesOf(s, 'snmp', SOUTH)[0]).toBe(roleOf(s, NEXT_MACHINE)?.slot)
+  // The shared machine polls Stores north's block alone, and the new one Stores south's.
+  const [north, south] = clusterPlans(s)
+  expect(clusterShares(s)).toMatchObject({ [SHARING_MACHINE]: north.devices, [NEXT_MACHINE]: south.devices })
+  // The two are no longer a group, and nothing alerts: each is at 45% of what its machine takes.
+  expect(clusterGroups(s).map(({ clusterIds, machines }) => [clusterIds, machines])).toEqual([
+    [[NORTH], [SHARING_MACHINE]], [[SOUTH], [NEXT_MACHINE]],
+  ])
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+test('a second machine named for both of the sharing clusters holds no role, and the alert stays', () => {
+  const grown = growSmallClusters(sharingPair())
+  const s = joinMachine(grown, { clusters: PAIR })
+  expect(roleOf(s, NEXT_MACHINE)).toBeNull()
+  expect(s.fleet.roles).toEqual(grown.fleet.roles)
+  expect(clusterCapacityAlerts(s)).toEqual(clusterCapacityAlerts(grown))
+  expect(clusterGroups(s)).toEqual(clusterGroups(grown))
+})
+
+test('a machine named for both clusters, once each has a machine of its own, holds no role', () => {
+  const own = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['north'] })
+  const s = joinMachine(own, { clusters: WEST_NORTH })
+  expect(roleOf(s, nameOf(4))).toBeNull()
+  expect(s.fleet.roles).toEqual(own.fleet.roles)
+  expect(clusterGroups(s).map(({ clusterIds }) => clusterIds)).toEqual([['west'], ['north']])
+  expect(clusterCapacityAlerts(s)).toEqual(clusterCapacityAlerts(own))
+})
+
+test('the small pair, not grown, still polls on the one machine they share', () => {
+  const s = sharingPair()
+  const [north, south] = clusterPlans(s)
+  expect(roleOf(s, SHARING_MACHINE)?.role).toBe('snmp')
+  expect(clusterShares(s)[SHARING_MACHINE]).toBe(north.devices + south.devices)
+  const [group, ...others] = clusterGroups(s)
+  expect([group.clusterIds, group.machines, group.needs, others]).toEqual([PAIR, [SHARING_MACHINE], 2, []])
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+test('a shared machine no cluster needs any more is given up, and each cluster polls on its own', () => {
+  // The grown pair has outgrown the machine they share. Stores south's own machine joined, and then
+  // Stores north's: the shared machine has nothing left to poll.
+  const south = joinMachine(growSmallClusters(sharingPair()), { clusters: [SOUTH] })
+  const s = settle(joinMachine(south, { clusters: [NORTH] }))
+  expect(roleOf(s, SHARING_MACHINE)).toBeNull()
+  expect(roleOf(s, NEXT_MACHINE)?.role).toBe('snmp')
+  expect(roleOf(s, nameOf(4))?.role).toBe('snmp')
+  expect(clusterGroups(s).map(({ clusterIds }) => clusterIds)).toEqual([[NORTH], [SOUTH]])
+})
+
+test('a machine named for one of two clusters the shared machine takes is for its flow, not its polling', () => {
+  // The pair take a /25 each, as before, and Stores north keeps 500 flow records a second on machines
+  // of its own. The machine they share is at 23% of what it takes, so it goes on polling both, and
+  // the machine named for Stores north alone takes its flow (Q25: only a shared machine the clusters
+  // have outgrown is passed over for the cluster's own).
+  const keeping = savedCluster(sampleReady(), 'Stores north', '10.64.60.0/25', {
+    flow: true, flowRate: '500',
+  })
+  const pair = settle(skipDiscovery(startDiscovery(
+    savedCluster(keeping, 'Stores south', '10.64.60.128/25'),
+  )))
+  const shared = joinMachine(settle(startRoles(pair)), { clusters: PAIR })
+  const s = joinMachine(shared, { clusters: [NORTH] })
+  expect(roleOf(s, NEXT_MACHINE)?.role).toBe('flow')
+  expect(roleOf(s, SHARING_MACHINE)?.role).toBe('snmp')
+  const [north, south] = clusterPlans(s)
+  expect(clusterShares(s)[SHARING_MACHINE]).toBe(north.devices + south.devices)
+  expect(clusterGroups(s).map(({ clusterIds, machines }) => [clusterIds, machines])).toEqual([
+    [PAIR, [SHARING_MACHINE]],
+  ])
+  expect(clusterCapacityAlerts(s)).toEqual([])
 })
