@@ -12,7 +12,7 @@ import { joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { fillSampleMonitor, replaceCredential } from './monitor'
 import { clusterMachines } from './places'
-import { REPLACEMENT_TOKEN, joinReplacement } from './recovery'
+import { REPLACEMENT_TOKEN, joinReplacement, startReplacement } from './recovery'
 import { roleOf } from './roles'
 import {
   answeredToNow, cutSecretAccess, pollingMachine, rerunCommands, rerunGroups, rerunLine, rerunMachines,
@@ -475,6 +475,50 @@ test('several machines are named together, and their devices counted together', 
   const idle = s.fleet.roles.snmp.find((name) => secretDevices(s, name).length === 0)!
   const mixed = { ...s, fleet: { ...s.fleet, secretUnreadable: [idle, nameOf(1)] } }
   expect(secretAlerts(mixed)[0].machines).toEqual([nameOf(1)])
+})
+
+// A machine that was cut off from the secret, then failed and was replaced: the replacement is a new
+// machine that ran today's command, so it reads the secret, and nothing blames it. The cut button is off
+// while a machine is cut off or has failed, and on again once the replacement stands in.
+test('a replacement for a machine that was cut off reads the secret again', () => {
+  const cut = cutSecretAccess(secretLive())
+  expect(cut.fleet.secretUnreadable).toEqual([nameOf(1)])
+  const failed = failMachine(cut, nameOf(1))
+  // Cut off, then failed: still off, as one machine is cut off at a time.
+  expect(failed.fleet.secretUnreadable).toEqual([nameOf(1)])
+  expect(cutSecretAccess(failed)).toBe(failed)
+
+  const waiting = startReplacement(failed, nameOf(1))
+  expect(waiting.recovery.replacing).not.toBeNull()
+  const joined = settleSecretAccess(waiting, joinReplacement(waiting))
+  expect(joined.recovery.replaced).toEqual([nameOf(1)])
+  expect(joined.fleet.secretUnreadable).toEqual([])
+  // The Demo's cut is on again, and a machine that polls a device of the secret can be cut off.
+  expect(cutSecretAccess(joined)).not.toBe(joined)
+
+  // The replacement is the failover machine now. When -02 fails it takes over -02's devices, and
+  // nothing blames it for a secret it reads.
+  const next = failMachine(joined, nameOf(2))
+  const [takeover] = next.recovery.takeovers
+  expect(takeover).toMatchObject({ failed: nameOf(2), by: nameOf(1) })
+  expect(secretAlerts(next)).toEqual([])
+  expect(problems(next).some((p) => p.text.includes("can't read"))).toBe(false)
+  // The alert still works for a machine cut off now, so the name was not just hidden.
+  expect(secretAlerts(cutSecretAccess(joined))).toHaveLength(1)
+})
+
+test('a replacement leaves another machine that was cut off cut off, and no one cut off changes nothing', () => {
+  const s = secretLive()
+  const two = { ...s, fleet: { ...s.fleet, secretUnreadable: [nameOf(1), nameOf(2)] } }
+  const failed = failMachine(two, nameOf(1))
+  const waiting = startReplacement(failed, nameOf(1))
+  const joined = settleSecretAccess(waiting, joinReplacement(waiting))
+  // -02 was cut off and was not replaced, so it still can't read the secret.
+  expect(joined.fleet.secretUnreadable).toEqual([nameOf(2)])
+  // Nobody was cut off and no machine has a record, so the very state the join made comes back.
+  const waitingPlain = startReplacement(failMachine(secretLive(), nameOf(1)), nameOf(1))
+  const joinedPlain = joinReplacement(waitingPlain)
+  expect(settleSecretAccess(waitingPlain, joinedPlain)).toBe(joinedPlain)
 })
 
 test('a machine that has failed, or whose devices answer to nothing kept there, raises no alert', () => {

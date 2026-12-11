@@ -59,24 +59,36 @@ function recordSettings(
   return { ...next, fleet: { ...next.fleet, commandRerun: record } }
 }
 
-// The state with the machines replaced by `next` given no record, as a replacement ran today's command.
-// `replaced` only grows, so the names it gained are the ones at its end.
+// The state with the machines replaced by `next` given no record, as a replacement ran today's command,
+// and no longer cut off from the secret, as it reads it (the Demo's cut, cutSecretAccess). A replacement
+// joins under the failed machine's own name. `replaced` only grows, so the names it gained are the ones
+// at its end. The very state comes back when neither list holds one.
 function withoutReplaced(prev: NetworkAgentState, next: NetworkAgentState): NetworkAgentState {
   const gained = next.recovery.replaced.slice(prev.recovery.replaced.length)
-  if (!gained.some((name) => keyOf(next, name) !== null)) return next
-  const record = { ...next.fleet.commandRerun }
+  const { commandRerun, secretUnreadable } = next.fleet
+  const rerun = gained.some((name) => keyOf(next, name) !== null)
+  const unreadable = gained.some((name) => secretUnreadable.includes(name))
+  if (!rerun && !unreadable) return next
+  const record = { ...commandRerun }
   for (const name of gained) delete record[name]
-  return { ...next, fleet: { ...next.fleet, commandRerun: record } }
+  return {
+    ...next,
+    fleet: {
+      ...next.fleet, commandRerun: record,
+      secretUnreadable: secretUnreadable.filter((name) => !gained.includes(name)),
+    },
+  }
 }
 
 // What the store does to every state a change makes (changeSetup), since many reducers change the
 // settings of the commands and none should have to say who must run them again. When `next`'s settings
 // differ from `prev`'s, each machine of `prev` that has no record is given `prev`'s key, so it is on the
 // list while today's settings are not its own. A machine that joined in `next` has none, as it ran the
-// new command. Names `next` replaced leave the record. Where the settings are the very ones a machine
-// ran, as when a cloud is chosen and then the first one again, nobody is listed. A record that `next`
-// holds is kept, so a state laid over the setup as a whole keeps the list it was saved with. With
-// nothing to settle `next` itself comes back.
+// new command. Names `next` replaced leave the record and the machines that can't read the secret
+// (`fleet.secretUnreadable`). Where the settings are the very ones a machine ran, as when a cloud is
+// chosen and then the first one again, nobody is listed. A record that `next` holds is kept, so a state
+// laid over the setup as a whole keeps the list it was saved with. With nothing to settle `next` itself
+// comes back.
 export function settleSecretAccess(
   prev: NetworkAgentState, next: NetworkAgentState,
 ): NetworkAgentState {
@@ -161,8 +173,7 @@ const pollers = oncePerState((s): ReadonlyMap<string, string> => {
   return byDevice
 })
 
-// The machine that polls the device with SNMP now, after any takeover, or null when none does. It reads
-// no credential, so answeredTo's file can use it with no cycle.
+// The machine that polls the device with SNMP now, after any takeover, or null when none does.
 export function pollingMachine(device: Readonly<Pick<Device, 'id'>>, s: NetworkAgentState): string | null {
   return pollers(s).get(device.id) ?? null
 }
