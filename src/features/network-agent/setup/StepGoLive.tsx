@@ -6,6 +6,7 @@ import { buttonLinkStyle } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { AllowList } from '../golive/AllowList'
 import { ClusterCommands } from '../golive/ClusterCommands'
+import { ClusterDiagrams } from '../golive/ClusterDiagrams'
 import { ProvisionTable } from '../golive/ProvisionTable'
 import { RoleMachineCards } from '../golive/RoleMachineCards'
 import { RoutingDiagram } from '../golive/RoutingDiagram'
@@ -140,13 +141,14 @@ function Diagrams() {
 
 // Step 6, the last one: what to provision, how the plan reaches New Relic, the command that joins a
 // machine and the machines as they join. From the top: the table by role with how it was sized, the
-// two diagrams, the command, each cluster's command when the setup has clusters, the addresses the
-// devices must allow, the cards of the machines grouped by role, what is said once monitoring has
-// started, and the footer. The plan is not saved. The step works nothing out: the logic works the plan
-// out from the devices, how they are monitored and the machines that have joined, and the step lays out
-// what the logic says. So the page follows a machine that joins (its card turns Connected where it
-// stands, and its address joins the lists to allow), the start and the ticks that bring the containers
-// up, and a new polling interval or profile from step 5, which re-size the plan.
+// two diagrams, a row of diagrams for each cluster that keeps flow or syslog on machines of its own,
+// the command, each cluster's command when the setup has clusters, the addresses the devices must
+// allow, the cards of the machines grouped by role, what is said once monitoring has started, and the
+// footer. The plan is not saved. The step works nothing out: the logic works the plan out from the
+// devices, how they are monitored and the machines that have joined, and the step lays out what the
+// logic says. So the page follows a machine that joins (its card turns Connected where it stands, and
+// its address joins the lists to allow), the start and the ticks that bring the containers up, and a
+// new polling interval or profile from step 5, which re-size the plan.
 // The footer's Continue is the start, worded by the plan: what fits now while a machine that does work
 // is still to join, the whole plan once every one is in. It is off until something fits, with the
 // reason beside it (see `whyOff`). Pressing it starts monitoring and the step stays, and what the plan
@@ -164,6 +166,7 @@ export function StepGoLive({ onBack }: StepProps) {
         <ProvisionTable />
       </Noted>
       <Diagrams />
+      <ClusterDiagrams />
       <Noted note={SETUP_NOTES.goLiveCommand}>
         <Command />
       </Noted>

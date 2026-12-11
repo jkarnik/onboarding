@@ -2,12 +2,15 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { updateState } from '../data/networkAgentStore'
+import { clusterPlans } from '../logic/clusterPlan'
 import { applyLiveMonitor } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
 import { joinMachine } from '../logic/joining'
 import { setFlow, setFlowRate } from '../logic/monitor'
 import { settleRoles } from '../logic/roles'
-import { discovered, raised, savedAs, settle, startedFleet } from '../logic/testStates'
+import {
+  dcJoined, discovered, raised, savedAs, settle, startedFleet, withClusters, withDataCenter,
+} from '../logic/testStates'
 import type { Machine, NetworkAgentState } from '../types'
 import { RoutingDiagram } from './RoutingDiagram'
 
@@ -35,10 +38,10 @@ const withStatus = (
   ...s, machines: s.machines.map((m) => (m.name === nameOf(n) ? { ...m, status } : m)),
 })
 
-// A diagram on its own, for the demo saved as `state` first.
-function renderDiagram(state: NetworkAgentState, kind: 'flow' | 'syslog') {
+// A diagram on its own, for the demo saved as `state` first: the setup's, or a cluster's with its id.
+function renderDiagram(state: NetworkAgentState, kind: 'flow' | 'syslog', clusterId?: string) {
   updateState(() => state)
-  return render(<RoutingDiagram kind={kind} />)
+  return render(<RoutingDiagram kind={kind} clusterId={clusterId} />)
 }
 
 const TIP = 'Tip: give each address a DNS name or a virtual IP, so devices never need re-pointing.'
@@ -55,7 +58,7 @@ const syslogIp = (slot: number): string => `10.20.0.${41 + slot}`
 // The items of the list a diagram names "Flow machines" or "Flow addresses" (or syslog's), by the
 // kind its region is named for.
 function itemsOf(diagram: HTMLElement, what: 'machines' | 'addresses'): HTMLElement[] {
-  const kind = /^How (\w+) reaches/.exec(diagram.getAttribute('aria-label') ?? '')?.[1]
+  const kind = /^How (?:.+ )?(\w+) reaches/.exec(diagram.getAttribute('aria-label') ?? '')?.[1]
   const name = `${kind === 'syslog' ? 'Syslog' : 'Flow'} ${what}`
   return within(within(diagram).getByRole('list', { name })).getAllByRole('listitem')
 }
@@ -400,4 +403,106 @@ test('is one element, whatever it draws, so a note can pin on it', () => {
 
   const after = renderDiagram(joined(20), 'flow')
   expect(after.container.children).toHaveLength(1)
+})
+
+// With a cluster's id the diagram is the cluster's. Data center (dcJoined) keeps 4,000 flow records
+// and 800 syslog messages a second on machines of its own, in its range 10.30.1.*: after the setup's
+// first machine come its k SNMP polling machines, then its 3 flow machines (-<k+2> to -<k+4>, at
+// 10.30.1.31 to .33 UDP 9995) and its 1 syslog machine (at 10.30.1.41 UDP 514).
+const DC = 'data-center'
+const dcFlowDiagram = () =>
+  screen.getByRole('region', { name: "How Data center's flow reaches New Relic" })
+
+test("a cluster's diagram draws its machines, each at its own address", () => {
+  const s = dcJoined()
+  const first = 2 + clusterPlans(s)[0].machines
+  renderDiagram(s, 'flow', DC)
+
+  const diagram = dcFlowDiagram()
+  const inside = within(diagram)
+  expect(
+    inside.getByText("How Data center's flow reaches New Relic · 4,000 records a second"),
+  ).toBeInTheDocument()
+  // The first box is the cluster's devices, with phase 12's line under it.
+  expect(inside.getByText("Data center's devices")).toBeInTheDocument()
+  expect(inside.getByText("each device sends to one flow machine's address")).toBeInTheDocument()
+  expect(inside.queryByText('Your devices')).not.toBeInTheDocument()
+  // Its three machines are a box each, at their own addresses, and the one that would join is dashed.
+  const boxes = machineItems(diagram)
+  expect(boxes).toHaveLength(4)
+  boxes.slice(0, 3).forEach((box, i) => {
+    expect(box).toHaveTextContent(`${nameOf(first + i)} · 1 container · ~1,333 records a second`)
+    expect(within(box).getByText(`10.30.1.${31 + i} UDP 9995`).tagName).toBe('CODE')
+    expect(box).toHaveStyle({ borderStyle: 'solid' })
+  })
+  expect(boxes[3]).toHaveTextContent('Another flow machine')
+  expect(boxes[3]).toHaveTextContent('joins when volume passes ~5,100 records a second')
+  expect(boxes[3]).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
+  // Under the picture: its addresses with Copy, each named for the address it copies, and the tip.
+  const items = addressItems(diagram)
+  expect(items).toHaveLength(3)
+  items.forEach((item, i) => {
+    expect(within(item).getByText(`10.30.1.${31 + i} UDP 9995`).tagName).toBe('CODE')
+    expect(within(item).getByText(`on ${nameOf(first + i)}`)).toBeInTheDocument()
+    expect(within(item).getByRole('button', { name: `Copy 10.30.1.${31 + i}` })).toBeInTheDocument()
+  })
+  expect(inside.getByText(LEAD)).toBeInTheDocument()
+  expect(inside.getByText(TIP)).toBeInTheDocument()
+})
+
+test("a cluster's missing machines are dashed, and a machine that joins fills its box in place", () => {
+  // Data center's first flow machine is in: it takes all 4,000 records a second, with 2 still needed.
+  let s = withDataCenter()
+  const k = clusterPlans(s)[0].machines
+  for (let i = 0; i < k + 1; i++) s = joinMachine(s, { clusters: [DC] })
+  renderDiagram(s, 'flow', DC)
+
+  const diagram = dcFlowDiagram()
+  const [held, second, third, next] = machineItems(diagram)
+  expect(machineItems(diagram)).toHaveLength(4)
+  expect(held).toHaveTextContent(`${nameOf(2 + k)} · 1 container · ~4,000 records a second`)
+  expect(within(held).getByText('10.30.1.31 UDP 9995')).toBeInTheDocument()
+  for (const needed of [second, third]) {
+    expect(needed).toHaveTextContent(new RegExp(`^${NEEDED_FLOW}$`))
+    expect(needed).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
+  }
+  expect(next).toHaveTextContent('joins when volume passes ~5,100 records a second')
+  // Only the machine that is in has an address to copy.
+  expect(addressItems(diagram)).toHaveLength(1)
+
+  // The next machine joins while the diagram is on the page and takes the second box where it stands.
+  act(() => updateState((t) => joinMachine(t, { clusters: [DC] })))
+  expect(machineItems(diagram)[1]).toBe(second)
+  expect(second).toHaveTextContent(`${nameOf(3 + k)} · 1 container · ~2,000 records a second`)
+  expect(second).toHaveStyle({ borderStyle: 'solid' })
+  expect(addressItems(diagram)).toHaveLength(2)
+})
+
+test("a cluster's diagram draws nothing for a kind it doesn't keep or for an id that is no cluster", () => {
+  // West keeps neither flow nor syslog.
+  const west = renderDiagram(withClusters(), 'flow', 'west')
+  expect(west.container).toBeEmptyDOMElement()
+  west.unmount()
+  // The setup doesn't collect syslog, so Data center's Yes to it keeps nothing.
+  const noSyslog = renderDiagram(withDataCenter({ syslog: false }), 'syslog', DC)
+  expect(noSyslog.container).toBeEmptyDOMElement()
+  noSyslog.unmount()
+  const stranger = renderDiagram(withDataCenter(), 'flow', 'nowhere')
+  expect(stranger.container).toBeEmptyDOMElement()
+})
+
+test("the setup's first box says other devices while a cluster keeps the kind", () => {
+  const withDc = renderDiagram(withDataCenter(), 'flow')
+  const flow = screen.getByRole('region', { name: 'How flow reaches New Relic' })
+  expect(within(flow).getByText('Your other devices')).toBeInTheDocument()
+  expect(within(flow).queryByText('Your devices')).not.toBeInTheDocument()
+  // Phase 12's line stays under it.
+  expect(within(flow).getByText("each device sends to one flow machine's address")).toBeInTheDocument()
+  withDc.unmount()
+
+  // With clusters that keep nothing the box is phase 12's.
+  renderDiagram(withClusters(), 'flow')
+  const plain = screen.getByRole('region', { name: 'How flow reaches New Relic' })
+  expect(within(plain).getByText('Your devices')).toBeInTheDocument()
+  expect(within(plain).queryByText('Your other devices')).not.toBeInTheDocument()
 })
