@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
 import { draftedProfilePath } from './logic/draftedProfile'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
-import { completeStep, startSetup } from './logic/setup'
+import { completeStep, setSetupMode, startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
 import {
   connectInRegion, discovered, eventFound, filledSample, readyToStart, running,
@@ -406,7 +406,8 @@ test('the summary, Back to overview: the live Overview opens, and Edit setup lea
 })
 
 // A discovered demo in setup, with the saved step moved up to Review and customize as the four Continue
-// buttons before it would leave it, so that the step opens.
+// buttons before it would leave it, so that the step opens. A new setup is simple, which has no Customize
+// button on its table, so this one is advanced.
 function atReview() {
   updateState(startSetup)
   updateState(connectInRegion)
@@ -416,6 +417,7 @@ function atReview() {
   for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {
     updateState((s) => completeStep(s, step))
   }
+  updateState((s) => setSetupMode(s, 'advanced'))
 }
 
 // The editor, opened from the table of step 5 or of the Profiles page, leads back to the page it was

@@ -14,7 +14,7 @@ import { collectorPlan } from '../logic/plan'
 import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
-import { startSetup } from '../logic/setup'
+import { setSetupMode, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { connectInRegion, customizedOf, filledSample } from '../logic/testStates'
 import { PollingDefaults } from './PollingDefaults'
@@ -40,14 +40,20 @@ const ALL_MONITORING = 9
 // are found, and with them the 31 profiles in use (the cameras' is not one: the sample's rules exclude
 // every camera). Then `ticks` ticks of the ticker. With none, the three drafts have not started, and
 // their rows say they are being drafted. After ALL_MONITORING each row says it is proposed to the
-// library and has Edit.
-function discovered(ticks = 0) {
+// library and has Edit. A new setup is simple, so this is the simple one; `discovered` is the advanced
+// one, where the table has its lists and its buttons.
+function discoveredSimple(ticks = 0) {
   updateState(startSetup)
   updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   for (let i = 0; i < ticks; i++) updateState(advance)
+}
+
+function discovered(ticks = 0) {
+  discoveredSimple(ticks)
+  updateState((s) => setSetupMode(s, 'advanced'))
 }
 
 // A new scan of only these targets, run to the end, in place of the one before.
@@ -689,4 +695,126 @@ test('says so when no profile is in use yet', () => {
 
   expect(screen.getByText('No profiles in use yet.')).toBeInTheDocument()
   expect(screen.queryByRole('table', { name: 'Profiles' })).not.toBeInTheDocument()
+})
+
+// Step 5 in a simple setup (spec §10): what a simple setup does not have is not shown, not even folded
+// away. A new setup is simple, so these tests leave the mode as `discoveredSimple` has it. A simple
+// setup can still have a Local profile made by customizing, from when it was advanced or from another
+// setup, so each of these adds one (the Ruckus ICX switches'), lets every draft come into use and merges
+// the Northlink draft, so that a standard profile that can be customized is in the table too.
+const CUSTOMIZING = ['Customize', 'Edit', 'Reset to standard']
+const DRAFT_NAMES = ['RUCKUS ICX 8200-48PF', LTE_NAME, 'Voltrix PDU-24']
+
+function simpleWithLocalProfile() {
+  discoveredSimple(ALL_MONITORING)
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  updateState((s) => mergeDraftPr(s, LTE_ID))
+  expect(getState().mode).toBe('simple')
+}
+
+// Every button in the table's rows, as the words on it, once each.
+const buttonWords = () => [...new Set(
+  bodyRows().flatMap((row) => within(row).queryAllByRole('button').map((button) => button.textContent)),
+)].sort()
+
+test('a simple setup has no Customize, Edit or Reset to standard, and no Ping or SNMP list', () => {
+  simpleWithLocalProfile()
+  renderTable()
+
+  for (const name of CUSTOMIZING) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  expect(buttonWords()).toEqual(['View drafted profile'])
+  // The lists, with the words before them and the Default they start at, are not in the table.
+  expect(within(profilesTable()).queryAllByRole('combobox')).toHaveLength(0)
+  for (const words of ['Ping', 'SNMP', 'Default']) {
+    expect(within(profilesTable()).queryByText(words)).not.toBeInTheDocument()
+  }
+  // Which profile each device got is still the table's: the same 32 rows as the advanced one has.
+  expect(bodyRows()).toHaveLength(32)
+  expect(cellsOf(rowOf(POLY_NAME))[2]).toHaveTextContent(/^5,030 devices$/)
+})
+
+test("the same table in an advanced setup has the buttons and the lists a simple one hasn't", () => {
+  simpleWithLocalProfile()
+  updateState((s) => setSetupMode(s, 'advanced'))
+  renderTable()
+
+  expect(buttonWords()).toEqual(['Customize', 'Edit', 'Reset to standard', 'View drafted profile'])
+  expect(actionsOf(RUCKUS_LOCAL)).toEqual(['Edit', 'Reset to standard'])
+  expect(actionsOf(LTE_NAME)).toEqual([VIEW, 'Customize'])
+  expect(pingOf(POLY_NAME)).toHaveDisplayValue('Default')
+  expect(snmpOf(POLY_NAME)).toHaveDisplayValue('Default')
+  expect(within(profilesTable()).getAllByRole('combobox')).toHaveLength(2 * 31)
+  expect(bodyRows()).toHaveLength(32)
+})
+
+// A row keeps a second line only for View drafted profile, so the three drafts have two lines and every
+// other profile one, as a greyed row has.
+test('in a simple setup a row has a second line only for View drafted profile', () => {
+  simpleWithLocalProfile()
+  renderTable()
+
+  for (const row of bodyRows()) {
+    const name = nameOf(row) as string
+    if (DRAFT_NAMES.includes(name)) {
+      expect(linesOf(row)).toHaveLength(2)
+      expect(within(linesOf(row)[1]).getAllByRole('button').map((b) => b.textContent)).toEqual(['View drafted profile'])
+    } else {
+      expect(linesOf(row)).toHaveLength(1)
+    }
+    expect(within(linesOf(row)[0]).queryAllByRole('button')).toHaveLength(0)
+  }
+})
+
+// A Local profile made by customizing shows read-only in a simple setup: its row as an advanced setup
+// draws it, with Edit and Reset to standard gone, over the greyed row of the profile it extends.
+test('in a simple setup a Local profile made by customizing shows read-only', () => {
+  simpleWithLocalProfile()
+  renderTable()
+
+  const local = rowOf(RUCKUS_LOCAL)
+  const [profile, type, devices, metrics] = cellsOf(local)
+  expect(profile.textContent).toBe(`${RUCKUS_LOCAL}extends ${RUCKUS_NAME} · +4 metrics`)
+  expect(type).toHaveTextContent(/^Local$/)
+  expect(devices).toHaveTextContent(/^192 devices$/)
+  expect(metrics.textContent).toBe('114+4 added')
+  expect(linesOf(local)).toHaveLength(1)
+  expect(within(local).queryAllByRole('button')).toHaveLength(0)
+  expect(within(local).queryAllByRole('combobox')).toHaveLength(0)
+  expect(local.nextElementSibling).toBe(rowOf(RUCKUS_NAME))
+  expect(rowOf(RUCKUS_NAME).style.opacity).toBe('0.55')
+})
+
+// The draft of pull request #482 (the Ruckus ICX 8200-48PF's) keeps its way to the drafted profile
+// screen: the screen is in both kinds of setup, and only its Edit goes.
+test.each([REVIEW, PROFILES])("in a simple setup the draft of pull request #482 still opens its screen: %s", async (page) => {
+  const user = userEvent.setup()
+  discoveredSimple(ALL_MONITORING)
+  renderTable(page, page)
+
+  expect(getState().mode).toBe('simple')
+  expect(actionsOf('RUCKUS ICX 8200-48PF')).toEqual([VIEW])
+  const button = within(rowOf('RUCKUS ICX 8200-48PF')).getByRole('button', { name: VIEW })
+  expect(button).toHaveAccessibleDescription('RUCKUS ICX 8200-48PF')
+
+  await user.click(button)
+
+  expect(where()).toBe(draftedProfilePath('ruckus-icx-8200-48pf', page))
+  expect(backOf()).toBe(page)
+})
+
+test("in a simple setup a draft still being drafted has View drafted profile and its words alone", () => {
+  discoveredSimple()
+  renderTable()
+
+  expect(cellsOf(rowOf(LTE_NAME))[0].textContent).toBe(`${LTE_NAME}being drafted from an SNMP walk`)
+  expect(actionsOf(LTE_NAME)).toEqual([VIEW])
+  expect(within(rowOf(LTE_NAME)).queryAllByRole('combobox')).toHaveLength(0)
+})
+
+test('a simple setup pins the drafts note and not the customize one', () => {
+  simpleWithLocalProfile()
+  renderNoted()
+
+  expect(cardNames()).toEqual(['Note 1: Drafted profiles'])
+  expect(screen.queryByRole('img', { name: 'Note 2' })).not.toBeInTheDocument()
 })

@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Location } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
-import { updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
+import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { PING_ALWAYS_ON, setOverride } from '../logic/polling'
 import { backPathFrom } from '../logic/profileEditor'
-import { completeStep, setupPath, startSetup } from '../logic/setup'
+import { completeStep, setSetupMode, setupPath, startSetup } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import { connectInRegion, discovered as sampleDiscovered, filledSample } from '../logic/testStates'
@@ -34,10 +34,16 @@ function discovering() {
 }
 
 // The same demo with discovery run to the end, so all 10,214 devices are found, and the 31 profiles
-// the 9,870 the sample's rules leave use.
-function discovered() {
+// the 9,870 the sample's rules leave use. A new setup is simple, so this is the simple one, which has no
+// lists and no Customize, Edit or Reset to standard in its table; `discovered` is the advanced one.
+function discoveredSimple() {
   discovering()
   updateState(skipDiscovery)
+}
+
+function discovered() {
+  discoveredSimple()
+  updateState((s) => setSetupMode(s, 'advanced'))
 }
 
 // The first tick of the ticker starts the walks, and a walk and a draft take four ticks each: after
@@ -180,6 +186,38 @@ test('shows the same defaults and table', () => {
   expect(screen.getAllByRole('combobox', { name: /^SNMP for / })).toHaveLength(31)
 })
 
+// A simple setup's page has the same defaults, the offline count included, over a table that says which
+// profile each device got and has no lists, no Customize, Edit or Reset to standard, and no note on them.
+test('in a simple setup it has the defaults and a table with no lists or customizing', () => {
+  discoveredSimple()
+  expect(getState().mode).toBe('simple')
+  renderAt()
+
+  const defaults = screen.getByRole('heading', { level: 2, name: DEFAULTS })
+  expect(screen.getByRole('checkbox', { name: 'SNMP' })).toBeChecked()
+  expect(screen.getByRole('combobox', { name: 'Ping interval' })).toHaveDisplayValue('1 min')
+  expect(screen.getByRole('combobox', { name: 'SNMP interval' })).toHaveDisplayValue('1 min')
+  expect(screen.getByRole('combobox', { name: 'Missed pings before offline' })).toHaveDisplayValue('3 missed pings')
+  expect(follows(defaults, profilesTable())).toBeTruthy()
+
+  expect(bodyRows()).toHaveLength(31)
+  expect(bodyRows().slice(0, 3).map(nameOf)).toEqual(MODELS)
+  expect(within(profilesTable()).queryAllByRole('combobox')).toHaveLength(0)
+  expect(screen.queryAllByRole('combobox', { name: /^(Ping|SNMP) for / })).toEqual([])
+  for (const name of ['Customize', 'Edit', 'Reset to standard']) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  }
+})
+
+test('in a simple setup its notes leave out the one on Customize and Local profiles', () => {
+  discoveredSimple()
+  for (let i = 0; i < ALL_MONITORING; i++) updateState(advance)
+  renderAt(PROFILES, { notes: true })
+
+  expect(cardNames()).toContain('Note 5: Drafted profiles')
+  expect(cardNames().join('\n')).not.toContain('Customize and Local profiles')
+})
+
 // The page's notes are in one layout with the title row, so that a note in the title row (the setup
 // picker's) is numbered with the rest. jsdom does no layout and the layout counts a width it cannot
 // measure as wide, so the cards are in its rail, numbered down the page from the defaults: theirs are 1
@@ -304,12 +342,13 @@ test('shows the notice from the editor once, over the table', () => {
 // override of their own, which the Lab has not set. The Lab's discovery is done too, unless `labDone` is
 // false, when it has only been added.
 const LAB = 'Acme Retail – Lab'
+const advancedSample = () => setSetupMode(sampleDiscovered(), 'advanced')
 function twoSetups({ labDone = true } = {}) {
   updateAccount((a) => pickSetup(startNewSetup(startNewSetup(a)), 'setup-1'))
   updateSetup('setup-1', (s) => ({
-    ...setOverride(sampleDiscovered(), 'poly-vvx', 'snmp', 120), id: s.id, name: s.name,
+    ...setOverride(advancedSample(), 'poly-vvx', 'snmp', 120), id: s.id, name: s.name,
   }))
-  if (labDone) updateSetup('setup-2', (s) => ({ ...sampleDiscovered(), id: s.id, name: s.name }))
+  if (labDone) updateSetup('setup-2', (s) => ({ ...advancedSample(), id: s.id, name: s.name }))
 }
 
 const setupList = () => screen.getByRole('combobox', { name: 'Setup' })
