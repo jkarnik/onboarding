@@ -536,9 +536,9 @@ test('the offline count comes after the polling defaults and before a profile\'s
 
 // Clusters, once live. Each is told from the clusters in force before a change and after it, so what a
 // cluster of step 2 says is in force at the save of step 2 (a new cluster at the save that puts it in
-// force), and a rename or a removal at once. Here a save of step 2 that changes only a cluster is not
-// one that applyLiveMonitor takes (sameAnswers, logic/discovery.ts, leaves the clusters out until phase
-// 04's lane compares them), so these tests save as it will: `saveStep2` puts step 2 in the snapshot.
+// force), and a rename or a removal at once. A save of step 2 that changes only a cluster is one that
+// applyLiveMonitor takes (sameAnswers, logic/discovery.ts, compares the clusters), so each of these
+// tests saves as step 2's button does (`save`).
 
 const DATA_CENTER_RANGES = '10.10.0.0/20\n10.10.16.0/21'
 const NEVER = '10.10.8.61-10.10.8.110'
@@ -565,8 +565,9 @@ const editCluster = (patch: Partial<Cluster>, id = 'data-center'): Change => (s)
 const dropCluster = (id: string): Change => (s) => removeCluster(s, id)
 const renameTo = (id: string, name: string): Change => (s) => renameCluster(s, id, name)
 
-// A save of step 2 once live: the edits, in turn, and then step 2 as the snapshot in force.
-const saveStep2 = (...edits: Change[]): Change => (s) => {
+// Step 2 with the edits laid over it, in turn, put in the snapshot in force as it stands. It is only for
+// the sample before its first discovery is done, which a save (applyLiveMonitor) does not take.
+const putStep2InForce = (...edits: Change[]): Change => (s) => {
   const step2 = edits.reduce((now, edit) => edit(now), s)
   return { ...step2, discovery: { ...step2.discovery, snapshot: snapshotOfStep2(step2) } }
 }
@@ -575,7 +576,7 @@ const saveStep2 = (...edits: Change[]): Change => (s) => {
 // into the snapshot of a first discovery that is done (phase 09 owns clusters added later), so the
 // snapshot takes step 2 as a save does, and monitoring starts with it as its baseline.
 const startedWithClusters = (edit: Change): NetworkAgentState =>
-  recorded(saveStep2(edit)(readyToStart()), startRoles)
+  recorded(putStep2InForce(edit)(readyToStart()), startRoles)
 
 // What the history says after the versions the start already had, from the one before `from`.
 const after = (s: NetworkAgentState, from: NetworkAgentState): string[] =>
@@ -585,8 +586,8 @@ const inDataCenter = (what: string): string => `${what} in the cluster Data cent
 
 test('Data center\'s Never scan and IP exclusion are one version each, then flow and syslog move onto its machines', () => {
   const live = startedWithClusters(addDataCenter)
-  const lists = recorded(live, saveStep2(editCluster({ neverScanText: NEVER, excludeText: EXCLUDED })))
-  const on = recorded(lists, saveStep2(editCluster({
+  const lists = recorded(live, save(editCluster({ neverScanText: NEVER, excludeText: EXCLUDED })))
+  const on = recorded(lists, save(editCluster({
     flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
   })))
 
@@ -601,13 +602,13 @@ test('Data center\'s Never scan and IP exclusion are one version each, then flow
 })
 
 test('a volume changed while it keeps the kind, a line taken off and the kind moved back are versions', () => {
-  const on = recorded(startedWithClusters(addDataCenter), saveStep2(editCluster({
+  const on = recorded(startedWithClusters(addDataCenter), save(editCluster({
     excludeText: EXCLUDED, flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
   })))
-  const flowUp = recorded(on, saveStep2(editCluster({ flowRate: '5,000', excludeText: '' })))
-  const flowOff = recorded(flowUp, saveStep2(editCluster({ flow: false })))
-  const syslogUp = recorded(flowOff, saveStep2(editCluster({ syslogRate: '1,200' })))
-  const syslogOff = recorded(syslogUp, saveStep2(editCluster({ syslog: false })))
+  const flowUp = recorded(on, save(editCluster({ flowRate: '5,000', excludeText: '' })))
+  const flowOff = recorded(flowUp, save(editCluster({ flow: false })))
+  const syslogUp = recorded(flowOff, save(editCluster({ syslogRate: '1,200' })))
+  const syslogOff = recorded(syslogUp, save(editCluster({ syslog: false })))
 
   expect(after(flowUp, on)).toEqual([
     inDataCenter(`Stopped excluding ${EXCLUDED}`),
@@ -622,8 +623,8 @@ test('a volume changed while it keeps the kind, a line taken off and the kind mo
 
 test('a cluster added after go live is "Added the cluster" alone, and its lists are told from the next save', () => {
   const live = startedWith(advanced)
-  const added = recorded(live, saveStep2(addDataCenter))
-  const listed = recorded(added, saveStep2(editCluster({ neverScanText: NEVER })))
+  const added = recorded(live, save(addDataCenter))
+  const listed = recorded(added, save(editCluster({ neverScanText: NEVER })))
   const removed = recorded(listed, dropCluster('data-center'))
 
   expect(afterStart(added)).toEqual(['Added the cluster Data center'])
@@ -640,7 +641,7 @@ test('a cluster that comes with lists and flow is only "Added the cluster", and 
   const full: Change = (s) => saveCluster(advanced(s), {
     ...newClusterDraft(), name: 'Data center', targetsText: DATA_CENTER_RANGES, ...kept,
   })
-  const added = recorded(startedWith(advanced), saveStep2(full))
+  const added = recorded(startedWith(advanced), save(full))
 
   expect(afterStart(added)).toEqual(['Added the cluster Data center'])
   expect(after(recorded(added, dropCluster('data-center')), added)).toEqual([
@@ -665,7 +666,7 @@ test('a tick, and a change that leaves the snapshot and the clusters as they are
   const live = startedWithClusters(addDataCenter)
 
   expect(recorded(live, (s) => ({ ...s })).history).toBe(live.history)
-  expect(recorded(live, saveStep2()).history).toBe(live.history)
+  expect(recorded(live, save()).history).toBe(live.history)
 })
 
 // West stores, in a range of its own, added to an advanced setup.
@@ -690,9 +691,9 @@ test('a cluster renamed is told at once, by its old and its new name, and its id
 
 test('ranges are "Changed West stores\' ranges" once saved, and a line order, blank line or repeat is none', () => {
   const live = startedWithClusters(addWest)
-  const longer = recorded(live, saveStep2(edited({ targetsText: '10.20.0.0/16\n10.21.0.0/16' })))
-  const same = recorded(longer, saveStep2(edited({ targetsText: '\n10.21.0.0/16\n 10.20.0.0/16 \n10.21.0.0/16' })))
-  const shorter = recorded(same, saveStep2(edited({ targetsText: '10.21.0.0/16' })))
+  const longer = recorded(live, save(edited({ targetsText: '10.20.0.0/16\n10.21.0.0/16' })))
+  const same = recorded(longer, save(edited({ targetsText: '\n10.21.0.0/16\n 10.20.0.0/16 \n10.21.0.0/16' })))
+  const shorter = recorded(same, save(edited({ targetsText: '10.21.0.0/16' })))
 
   expect(afterStart(longer)).toEqual(["Changed West stores' ranges"])
   expect(same.history).toBe(longer.history)
@@ -701,8 +702,8 @@ test('ranges are "Changed West stores\' ranges" once saved, and a line order, bl
 
 test('the cluster\'s own credentials and the setup\'s are told as a switch, each way', () => {
   const live = startedWithClusters(addWest)
-  const own = recorded(live, saveStep2(edited(westOwn)))
-  const setup = recorded(own, saveStep2(edited({ credentials: 'setup' })))
+  const own = recorded(live, save(edited(westOwn)))
+  const setup = recorded(own, save(edited({ credentials: 'setup' })))
 
   expect(afterStart(own)).toEqual(['Switched West stores to its own credentials'])
   expect(after(setup, own)).toEqual(["Switched West stores to the setup's credentials"])
@@ -710,7 +711,7 @@ test('the cluster\'s own credentials and the setup\'s are told as a switch, each
 
 test('one save tells a cluster\'s versions in the order of its line, then another cluster\'s, then the removed', () => {
   const live = startedWithClusters((s) => addDataCenter(addWest(s)))
-  const saved = recorded(live, saveStep2(
+  const saved = recorded(live, save(
     renameTo('west-stores', 'Pacific stores'),
     editCluster({
       flow: true, flowRate: '4,000', syslog: true, syslogRate: '800', excludeText: EXCLUDED, neverScanText: NEVER,
@@ -727,7 +728,7 @@ test('one save tells a cluster\'s versions in the order of its line, then anothe
     "Moved Data center's flow onto its own machines",
     "Moved Data center's syslog onto its own machines",
   ])
-  const gone = recorded(saved, saveStep2(dropCluster('west-stores'), (s) => saveCluster(s, {
+  const gone = recorded(saved, save(dropCluster('west-stores'), (s) => saveCluster(s, {
     ...newClusterDraft(), name: 'North', targetsText: '10.30.0.0/16',
   }), editCluster({ neverScanText: '' })))
   expect(after(gone, saved)).toEqual([
@@ -735,9 +736,8 @@ test('one save tells a cluster\'s versions in the order of its line, then anothe
   ])
 })
 
-// The line under step 2's button, before a save. In this worktree it comes only with a change that the
-// setup's own answers show (liveMonitorAction), so a setup change goes with the cluster's: a never-scan
-// range of the setup, which the line names first.
+// The line under step 2's button, before a save. Most of its tests put a never-scan range of the setup
+// with the cluster's changes, since the line names the setup's own first.
 const SETUP_NEVER = neverScan('10.64.60.0/24')
 const lineAfter = (live: NetworkAgentState, ...edits: Change[]): string | null =>
   liveSaveLine(edits.reduce((s, edit) => edit(s), live))
@@ -782,4 +782,92 @@ test('a rename and a removal are in force at once, so the line has no word for t
   expect(lineAfter(live, SETUP_NEVER, renameTo('west-stores', 'Pacific stores'), dropCluster('data-center')))
     .toBe('Applies at once, with no restarts. Stops scanning 10.64.60.0/24.')
   expect(lineAfter(recorded(live, save(SETUP_NEVER, edited({ neverScanText: NEVER }))))).toBeNull()
+})
+
+// A save that changes only a cluster is a save (applyLiveMonitor, with sameAnswers comparing the
+// clusters), so it has its versions in the history and its line under the button, with no change of the
+// setup's own beside it.
+
+test('a save that changes only a cluster has its versions, and the line under the button names them', () => {
+  const live = startedWithClusters(addDataCenter)
+  const change = editCluster({ excludeText: EXCLUDED, flow: true, flowRate: '4,000' })
+
+  expect(lineAfter(live, change)).toBe(
+    'Applies at once, with no restarts. Excludes 10.10.19.0/27 in the cluster Data center; ' +
+    "moves Data center's flow onto its own machines.",
+  )
+  expect(afterStart(recorded(live, save(change)))).toEqual([
+    inDataCenter(`Excluded ${EXCLUDED}`), "Moved Data center's flow onto its own machines",
+  ])
+})
+
+// A cluster's own credentials edited while it stays on its own are in the credentials fingerprint
+// (04 Task 1), so that save says what a change of the setup's list says. The switch to its own list, and
+// back, is the cluster's own version alone, whatever the fingerprint does.
+const rotated: Partial<Cluster> = {
+  ownCredentials: [{ id: 'west-stores-cred-1', version: 'v2c', community: 'rotated-ro-9Xk4' }],
+}
+const addedToOwn: Partial<Cluster> = {
+  ownCredentials: [
+    ...(westOwn.ownCredentials ?? []),
+    { id: 'west-stores-cred-2', version: 'v2c', community: 'second-ro-3Lm8' },
+  ],
+  nextCredentialSeq: 3,
+}
+
+test('a cluster\'s own credentials edited or added to, staying its own, are "Changed the SNMP credentials"', () => {
+  const live = startedWithClusters((s) => edited(westOwn)(addWest(s)))
+  const edit = edited(rotated)
+  const line = 'Applies at once, with no restarts. Changes the SNMP credentials.'
+
+  expect(lineAfter(live, edit)).toBe(line)
+  expect(afterStart(recorded(live, save(edit)))).toEqual(['Changed the SNMP credentials'])
+  expect(lineAfter(live, edited(addedToOwn))).toBe(line)
+  expect(afterStart(recorded(live, save(edited(addedToOwn))))).toEqual(['Changed the SNMP credentials'])
+})
+
+test('a switch of the cluster to its own credentials, and back, is the switch alone', () => {
+  const live = startedWithClusters(addWest)
+  const own = recorded(live, save(edited(westOwn)))
+  const back = recorded(own, save(edited({ credentials: 'setup' })))
+
+  expect(lineAfter(live, edited(westOwn)))
+    .toBe('Applies at once, with no restarts. Switches West stores to its own credentials.')
+  expect(afterStart(own)).toEqual(['Switched West stores to its own credentials'])
+  expect(after(back, own)).toEqual(["Switched West stores to the setup's credentials"])
+})
+
+test('the setup\'s credentials edited in place are still "Changed the SNMP credentials" with a cluster on its own', () => {
+  const live = startedWithClusters((s) => edited(westOwn)(addWest(s)))
+  const rotatedSetup = recorded(live, save(rotateCommunity('rotated-setup-1Zq7')))
+
+  expect(afterStart(rotatedSetup)).toEqual(['Changed the SNMP credentials'])
+})
+
+// Every change that step 2 can save has words, so the line under the button always names at least one:
+// it is never the first sentence alone. A cluster's own credentials edited while it stays on its own, the
+// one change that had none, is "Changes the SNMP credentials" now (see above).
+const SAVED_CHANGES: ReadonlyArray<readonly [string, Change]> = [
+  ['a range of the setup', addRange('10.20.0.0/16')],
+  ['the setup\'s never-scan list', SETUP_NEVER],
+  ['syslog off', syslog(false)],
+  ['a community of the setup, edited in place', rotateCommunity('rotated-setup-1Zq7')],
+  ['a community of the setup, added', addCommunity('another-ro-5Tp2')],
+  ['a cluster\'s ranges', edited({ targetsText: '10.20.0.0/16\n10.21.0.0/16' })],
+  ['a cluster\'s never-scan list', edited({ neverScanText: NEVER })],
+  ['a cluster\'s IP exclusions', edited({ excludeText: EXCLUDED })],
+  ['a cluster\'s flow', edited({ flow: true, flowRate: '4,000' })],
+  ['a cluster\'s syslog', edited({ syslog: true, syslogRate: '800' })],
+  ['a cluster\'s own credentials, edited in place', edited(rotated)],
+  ['a cluster\'s own credentials, one more', edited(addedToOwn)],
+  ['a new cluster', (s) => saveCluster(s, { ...newClusterDraft(), name: 'North', targetsText: '10.30.0.0/16' })],
+]
+
+test.each(SAVED_CHANGES)('the line for %s names the change', (_what, change) => {
+  const live = startedWithClusters((s) => edited(westOwn)(addWest(s)))
+  const line = lineAfter(live, change)
+
+  expect(line).not.toBeNull()
+  expect(line).not.toBe('Applies at once, with no restarts.')
+  expect(line).toMatch(/^Applies at once, with no restarts\. \S.*\.$/)
 })

@@ -642,15 +642,31 @@ function collectionEdit(key: string, name: string, was?: boolean, now?: boolean)
 
 const CREDENTIALS_CHANGED = 'Changed the SNMP credentials'
 
+// The ids of the clusters that try a list of credentials of their own in a snapshot, in no order (a
+// cluster that tries the setup's list has `credentialIds` null), as one text to compare. A snapshot made
+// before clusters were kept has none, as for the clusters of step 2 (sameClusters, discovery.ts).
+function ownListIds(snapshot: DiscoverySnapshot): string {
+  const own = (snapshot.clusters ?? []).filter(({ credentialIds }) => credentialIds !== null)
+  return own.map(({ id }) => id).sort().join('\n')
+}
+
 // Whether two snapshots try different credentials: other ids, the same ids in another order (they are
 // tried in order), or one edited in place, which only the fingerprint tells. A snapshot made before the
-// fingerprint was kept has none, and then only the ids can tell.
+// fingerprint was kept has none, and then only the ids can tell. The fingerprint holds the lists of the
+// clusters that try their own too (04 Task 1), so it changes when a cluster switches between the setup's
+// list and its own, or comes or goes with one, though no credential was edited: each of those is told as
+// the cluster's own version (clusterChanges), so the fingerprint speaks only when the same clusters have
+// lists of their own on both sides. Then it tells the setup's list edited in place, and a cluster's own
+// list edited in place or given another credential, while it stays on its own: "Changed the SNMP
+// credentials". A save that does a switch and edits a list in place tells the switch alone, as the
+// fingerprint can't tell the two apart.
 function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   const sameIds =
     a.credentialIds.length === b.credentialIds.length &&
     a.credentialIds.every((id, i) => id === b.credentialIds[i])
+  if (!sameIds) return true
   const [x, y] = [a.credentialsFingerprint, b.credentialsFingerprint]
-  return !sameIds || (x !== undefined && y !== undefined && x !== y)
+  return x !== undefined && y !== undefined && x !== y && ownListIds(a) === ownListIds(b)
 }
 
 // What a volume of flow or syslog counts, and the kinds' answers a volume goes with: a snapshot's, or a
@@ -876,9 +892,9 @@ const NAMED_CHANGES = 3
 // ones the button reads "Discover the new ranges" for, is "Scans <range>"; one that brings none, such as
 // an address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
 // named, then "and N more". Every change that is saved has words in the history (the ranges in another
-// order are no change to step 2, so nothing is saved for them), so the line names at least one. Only a
-// change to a cluster's own credentials that keeps them its own has none, and the line is then the
-// first sentence alone. Before go live the button applies an edit too, once the first discovery is done,
+// order are no change to step 2, so nothing is saved for them), so the line names at least one: a
+// cluster's own credentials edited while it stays on its own are in the credentials fingerprint, and
+// are "Changes the SNMP credentials". Before go live the button applies an edit too, once the first discovery is done,
 // but nothing is monitored or listening yet for these words to be about, so there is no line.
 export function liveSaveLine(s: NetworkAgentState): string | null {
   const saved = s.discovery.snapshot
@@ -891,7 +907,6 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
     if (range !== null && what === RANGES.put(range) && scanned(range)) return `Scans ${range}`
     return what.replace(/^\w+/, (verb) => PRESENT_TENSE[verb] ?? verb)
   })
-  if (changes.length === 0) return APPLIES_AT_ONCE
   const named = changes.slice(0, NAMED_CHANGES)
   const rest = changes.length - named.length
   const parts = rest > 0 ? [...named, `and ${rest} more`] : named
