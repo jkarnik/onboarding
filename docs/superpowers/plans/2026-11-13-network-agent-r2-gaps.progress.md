@@ -94,7 +94,7 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | 02 step 1 | gaps `a02` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **landed** (3d0adc1; landing merge 2eb379f, suite 203 / 4,670 at the lane) |
 | 05 ping sizing | gaps `a05` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | **landed** (3767b58; landing merges 140de6b, 1aee4e6, suite 208 / 4,829 at the lane) |
 | 03 step 2 | gaps `a03` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | **landed** (landing merges 89015f9, 844c5c4 and their commits; suite 208 / 4,768 at the lane) |
-| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | all tasks done (T5 deffa11); deployment and 4b merged; phase-end review running (opus) |
+| 04 step 4 | — | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | landed (2861832); phase end clean after one fix wave (deffa11..225832b); landing merge with 08's carries (69add9f..b52a279, 5,117 tests) |
 | 06 step 6 with clusters | gaps `a06` (network-agent-r2-gaps-06, from 04's lane at b60c8bc) and side `a06-B` (…-06-B) | main `.superpowers/sdd/2026-11-13-…-06-step-6-clusters/` | T1 and T4 done (T4 merged, a6ff6bd); T2 built (d8de987), review running; T2b in a06 and T7 in a06-B running |
 | 08 registry, summary, history | — | main `.superpowers/sdd/2026-11-13-…-08-registry-summary-history/` | landed (9829212); phase end clean after one fix wave (c5818e1..6f33ebf, 4,961 tests) |
 | 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
@@ -107,6 +107,7 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 2026-12-10 ~01:00: the machine's load reached 93 (13 test processes at once; a suite took 35 minutes). Ruling: one full suite per task or fix round, in the foreground, never two at once (implementer.md), and about six agents at a time — cost if wrong: none. ~01:30: HTTP 418 (VPN off) stopped four agents; all resumed by name once the API answered.
 - 2026-12-10 ~20:05 — 05 landed (3767b58). 08 started beside 04 (its two chains share no file, so they run at once); 06 waits for 04's Task 4b.
 - 2026-12-11 ~04:25 — 08 landed (9829212) after its phase end and one fix wave; the 04/08 cross-carries go to 04's landing merge. 04 in its phase-end fix wave; 06 T1, T4 and T7 done, T2 in fix round 1, T2b running.
+- 2026-12-11 ~06:45 — 04 landed (2861832) after its phase end, its landing merge with 08 in and the 04/08 carries. 06 T1–T4b, T5b and T7 done; T5 running; 06 merges deployment (04 and 08 in) before it lands.
 
 **2026-12-10 ~16:10 — two more tasks beside others.**
 - Ruling: 09 T12 runs now in a side worktree beside 15 T8 — why: their files don't overlap and T12's inputs are in f3b07f4 — cost if wrong: one conflict at the side merge. 
