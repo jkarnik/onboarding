@@ -1,4 +1,5 @@
 import type { Cluster, NetworkAgentState, RecoveryState } from '../types'
+import { keepsKind } from './clusterPlan'
 import { clustersInForce, possessive } from './clusters'
 import { isConnected, machineShare } from './containers'
 import { devicesPolledBy } from './deviceStatus'
@@ -29,7 +30,9 @@ import { standsInFor } from './upgrade'
 // What is saved is the machine's status, the roles and the takeovers (RecoveryState in types.ts), and
 // the banners are worked out from them. It must not import the store or the normalizers: recovery.ts
 // imports it, and the normalizer of the recovery state imports recovery.ts. It reads who stands in
-// from upgrade.ts, which must not import it back. Every function here is pure.
+// from upgrade.ts, which must not import it back. The Demo can also put a cluster in another network than
+// the failover machine's (putInOtherNetwork), which records the cluster in `otherNetwork` of the fleet.
+// Every function here is pure.
 
 // Whether the Demo's "Fail a machine" can fail a machine now: monitoring has started, and the
 // machine has joined, is connected and has not failed already.
@@ -135,6 +138,25 @@ export function failMachine(s: NetworkAgentState, name: string): NetworkAgentSta
   )
   const recovery = { ...s.recovery, failed: [...s.recovery.failed, name], restored: null }
   return takeWaitingWork({ ...s, machines, recovery })
+}
+
+// Whether the Demo's "Put a cluster in another network" can put the cluster there now: it is in force
+// (clustersInForce), it keeps flow or syslog on machines of its own (keepsKind), as only such a
+// cluster has addresses the failover machine could be unable to take, and it is not in the list yet.
+export function canPutInOtherNetwork(s: NetworkAgentState, clusterId: string): boolean {
+  const cluster = clustersInForce(s).find(({ id }) => id === clusterId)
+  if (cluster === undefined || s.fleet.otherNetwork.includes(clusterId)) return false
+  return keepsKind(s, cluster, 'flow') || keepsKind(s, cluster, 'syslog')
+}
+
+// The Demo's "Put a cluster in another network": the cluster's id joins `otherNetwork`, at the end of
+// the list, so the failover machine is in another network than the cluster's machines. Nothing else
+// is touched: what it means for a failure is worked out from the list where it is shown. For a
+// cluster that can't be put there (canPutInOtherNetwork) the same state comes back, so the store
+// skips the save.
+export function putInOtherNetwork(s: NetworkAgentState, clusterId: string): NetworkAgentState {
+  if (!canPutInOtherNetwork(s, clusterId)) return s
+  return { ...s, fleet: { ...s.fleet, otherNetwork: [...s.fleet.otherNetwork, clusterId] } }
 }
 
 // The work of a slot, with its share in the words of the machine cards: "SNMP polling (710

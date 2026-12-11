@@ -1,7 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { CONTAINER_START_TICKS, containerStatus, machineShare, startRoles } from './containers'
-import { canFailMachine, failMachine, failureBanners, replacementTakes } from './failover'
+import {
+  canFailMachine, canPutInOtherNetwork, failMachine, failureBanners, putInOtherNetwork, replacementTakes,
+} from './failover'
 import { setupHistory } from './history'
 import { addEveryMachine, joinMachine } from './joining'
 import { clusterMachines } from './places'
@@ -768,4 +770,29 @@ test("a cluster's replacement takes its place back from the failover machine", (
   )
   const taken = joinMachine(failMachine(s, flow), { clusters: ['data-center'] })
   expect(replacementTakes(taken, flow)).toBe('it joins as a machine for Data center.')
+})
+
+// The Demo's "Put a cluster in another network": the cluster's machines are in a network the failover
+// machine can't take addresses of. Only a cluster in force that keeps flow or syslog on machines of its
+// own has addresses to lose, and one that is already in the list is not added twice. Anything else
+// gives the state back as it is, so the store skips the save. Data center keeps flow and syslog;
+// West and North keep neither (withClustersLive).
+test('Data center can be put in another network, once', () => {
+  const s = dc()
+  expect(canPutInOtherNetwork(s, 'data-center')).toBe(true)
+  const put = putInOtherNetwork(s, 'data-center')
+  expect(put.fleet.otherNetwork).toEqual(['data-center'])
+  expect({ ...put, fleet: { ...put.fleet, otherNetwork: [] } }).toEqual(s)
+
+  expect(canPutInOtherNetwork(put, 'data-center')).toBe(false)
+  expect(putInOtherNetwork(put, 'data-center')).toBe(put)
+})
+
+test('a cluster that keeps neither flow nor syslog, or that is not in force, cannot be put there', () => {
+  const s = withClustersLive()
+  expect(canPutInOtherNetwork(s, 'west')).toBe(false)
+  expect(putInOtherNetwork(s, 'west')).toBe(s)
+  expect(canPutInOtherNetwork(s, 'north')).toBe(false)
+  expect(canPutInOtherNetwork(dc(), 'nowhere')).toBe(false)
+  expect(putInOtherNetwork(dc(), 'nowhere')).toBe(dc())
 })
