@@ -31,6 +31,7 @@ import { RecoveryPanel } from './RecoveryPanel'
 import { SavedSetup } from './SavedSetup'
 import { ScheduledAlert } from './ScheduledAlert'
 import { SharedDevices } from './SharedDevices'
+import { TrapsLine } from './TrapsLine'
 import { UpgradeBanner } from './UpgradeBanner'
 
 // The line under the heading, in the grey of the intro on the other pages. The devices line follows it
@@ -250,6 +251,7 @@ export function FleetOverview() {
       </div>
       {summary !== '' && <p style={SUMMARY}>{summary}</p>}
       <DevicesLine />
+      <TrapsLine />
       <Alerts focusGoesTo={machinesHeading} />
       <Section title="Machines" headingRef={machinesHeading} note={LIVE_NOTES.overviewMachines}>
         <Machines />

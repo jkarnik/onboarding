@@ -16,6 +16,7 @@ import { fillSampleMonitor } from './logic/monitor'
 import { growSmallClusters, raiseFlowVolume } from './logic/roleCapacity'
 import { clusterRoleFill } from './logic/roles'
 import { triggerScheduledDiscovery } from './logic/scheduled'
+import { sendTraps, trapsInForce } from './logic/traps'
 import { failImagePull, offerUpgrade, releaseMissingVersion } from './logic/upgrade'
 import type { NetworkAgentState } from './types'
 
@@ -41,6 +42,14 @@ function raiseFlow(s: NetworkAgentState): NetworkAgentState {
 // turns the button off.
 function growStores(s: NetworkAgentState): NetworkAgentState {
   return s.golive.started ? growSmallClusters(s) : s
+}
+
+// Sends traps once monitoring has started, while traps are in force: the setup takes 1,204 more today,
+// and the senders New devices lists grow. Before the start nothing receives a trap, and with traps off
+// (or SNMP off everywhere) no machine listens for them. Otherwise it hands back the state it was given,
+// which is what turns the button off.
+function sendTrapsNow(s: NetworkAgentState): NetworkAgentState {
+  return s.golive.started && trapsInForce(s) ? sendTraps(s) : s
 }
 
 // The machines the Demo can pick to fail: the ones that are connected and have not failed already,
@@ -253,6 +262,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(growStores)}
       >
         Grow the small store clusters
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={sendTrapsNow(state) === state}
+        onClick={() => updateState(sendTrapsNow)}
+      >
+        Send traps
       </Button>
       <Button
         variant="ghost"

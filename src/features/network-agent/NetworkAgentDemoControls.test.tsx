@@ -21,7 +21,7 @@ import { failMachine } from './logic/failover'
 import { problems, refuseFailoverSample } from './logic/fleetAlerts'
 import { REGION_FIRST, connectAgentNow, setInstallRegion } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
-import { fillSampleMonitor, setTargetsText } from './logic/monitor'
+import { fillSampleMonitor, setTargetsText, setTraps } from './logic/monitor'
 import { placesOf } from './logic/places'
 import { startReplacement } from './logic/recovery'
 import {
@@ -35,9 +35,10 @@ import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
   DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, dcJoined, discovered,
-  filledSample, lastMachine, liveCompany, nameOf, running, sampleReady, savedAs, settle, smallClusters,
-  startedFleet, withClustersLive, withDataCenter, withMachines, withStatus,
+  filledSample, lastMachine, liveCompany, liveOver, nameOf, running, sampleReady, savedAs, settle,
+  smallClusters, startedFleet, withClustersLive, withDataCenter, withMachines, withStatus,
 } from './logic/testStates'
+import { sendTraps, trapsInForce } from './logic/traps'
 import {
   IMAGE_ARRIVES_TICKS, failImagePull, offerUpgrade, releaseMissingVersion, upgradeAll,
 } from './logic/upgrade'
@@ -1436,4 +1437,42 @@ test('Change a credential on the devices is off until monitoring has started, an
     },
   ])
   expect(credentialButton()).toBeDisabled()
+})
+
+// "Send traps" (step 7): the setup takes 1,204 more traps today, and three senders no setup monitors join
+// the ones New devices lists. It waits for monitoring to start, and is on only while traps are in force.
+const sendTrapsButton = () => screen.getByRole('button', { name: 'Send traps' })
+
+test('Send traps adds 1,204 to the traps of today each time, while traps are in force', async () => {
+  const user = userEvent.setup()
+  updateState(() => setTraps(liveOver(), true))
+  render(<NetworkAgentDemoControls />)
+  expect(trapsInForce(getState())).toBe(true)
+  expect(sendTrapsButton()).toBeEnabled()
+  expect(getState().devices.traps.today).toBe(0)
+
+  await user.click(sendTrapsButton())
+
+  expect(getState().devices.traps.today).toBe(1204)
+  expect(getState()).toEqual(sendTraps(setTraps(liveOver(), true)))
+  expect(sendTrapsButton()).toBeEnabled()
+
+  await user.click(sendTrapsButton())
+
+  expect(getState().devices.traps.today).toBe(2408)
+})
+
+test('Send traps is off with traps off, and until monitoring has started', () => {
+  updateState(() => liveOver())
+  const off = render(<NetworkAgentDemoControls />)
+  expect(trapsInForce(getState())).toBe(false)
+  expect(sendTrapsButton()).toBeDisabled()
+  off.unmount()
+
+  // Traps answered Yes in step 2, but monitoring has not started: no traps come in yet.
+  updateState(() => setTraps(discovered(), true))
+  render(<NetworkAgentDemoControls />)
+  expect(trapsInForce(getState())).toBe(true)
+  expect(getState().golive.started).toBe(false)
+  expect(sendTrapsButton()).toBeDisabled()
 })
