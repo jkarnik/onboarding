@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { SETUP_NOTES } from './setupNotes'
+import { SETUP_NOTES, setupNote } from './setupNotes'
 
 // The elements the design lists for the six setup steps, by the key their note is kept under.
 const KEYS = [
@@ -170,4 +170,76 @@ test("step 6's cluster, ping-only, trap and access-list notes carry the titles t
   expect(open.text).toContain('Can it be merged into the SNMP poller?')
   expect(open.text).toContain("for a cluster's ping-only devices")
   expect(SETUP_NOTES.goLiveTrapAddresses.parts[0].text).toContain("takes every other device's traps")
+})
+
+// Step 5's notes on the polling defaults in a simple setup, which has no polling per profile (the
+// profiles table has no lists there). The notes of an advanced setup are the ones in SETUP_NOTES.
+const DEFAULTS_KEYS = ['reviewDefaults', 'reviewPingAlways', 'reviewOfflineAfter', 'reviewEntity'] as const
+
+const wordsOf = (key: (typeof DEFAULTS_KEYS)[number], mode: 'simple' | 'advanced') => {
+  const note = setupNote(key, mode)
+  return [note.title, ...note.parts.map((part) => part.text)].join(' ')
+}
+
+test("in a simple setup the defaults' notes say nothing about a profile's own interval, override or SNMP", () => {
+  for (const key of DEFAULTS_KEYS) {
+    expect(wordsOf(key, 'simple'), key).not.toMatch(/profile|override|own interval|per profile/i)
+  }
+})
+
+test("in a simple setup the defaults' notes keep their other sentences and their shape", () => {
+  for (const key of DEFAULTS_KEYS) {
+    const simple = setupNote(key, 'simple')
+    const base = SETUP_NOTES[key]
+    expect(simple.id, key).toBe(base.id)
+    expect(simple.kind, key).toBe(base.kind)
+    expect(simple.parts.map((part) => part.label), key).toEqual(base.parts.map((part) => part.label))
+    for (const part of simple.parts) expect(part.text.trim(), `${key} ${part.label}`).not.toBe('')
+  }
+  expect(setupNote('reviewDefaults', 'simple').title).toBe('Defaults')
+  expect(setupNote('reviewDefaults', 'simple').parts[1].text).toBe(
+    'A change reaches the machines with no restart, and the plan in step 6 re-sizes: ' +
+    'polling twice as often doubles the SNMP load.',
+  )
+  expect(setupNote('reviewPingAlways', 'simple').parts).toEqual([
+    SETUP_NOTES.reviewPingAlways.parts[0],
+    {
+      label: 'Backend',
+      text: 'Every monitored device is pinged. SNMP can still be off by default, which makes devices ping only.',
+    },
+  ])
+  expect(setupNote('reviewOfflineAfter', 'simple').parts).toEqual([
+    SETUP_NOTES.reviewOfflineAfter.parts[0],
+    { label: 'Backend', text: 'One number for the whole setup.' },
+  ])
+  // The engineering note and the other notes of the step have nothing per profile to leave out.
+  expect(setupNote('reviewEntity', 'simple')).toBe(SETUP_NOTES.reviewEntity)
+})
+
+test("in an advanced setup the defaults' notes are the ones in SETUP_NOTES, word for word", () => {
+  for (const key of DEFAULTS_KEYS) expect(setupNote(key, 'advanced'), key).toBe(SETUP_NOTES[key])
+  expect(SETUP_NOTES.reviewDefaults.title).toBe('Defaults and overrides')
+  expect(SETUP_NOTES.reviewDefaults.parts.map((part) => part.text)).toEqual([
+    "A profile shows Default until it's given its own interval, or has SNMP turned off " +
+      'for it, which makes its devices ping only.',
+    "Each device's polling comes from its profile's override, else from the defaults. " +
+      'A change reaches the machines with no restart, and the plan in step 6 re-sizes: ' +
+      'polling twice as often doubles the SNMP load.',
+  ])
+  expect(SETUP_NOTES.reviewPingAlways.parts[1].text).toBe(
+    'Every monitored device is pinged. SNMP can still be off by default or per profile, ' +
+      'which makes devices ping only.',
+  )
+  expect(SETUP_NOTES.reviewOfflineAfter.parts[1].text).toBe(
+    'One number for the whole setup. A profile that pings at its own interval goes offline ' +
+      'after that interval times the count.',
+  )
+})
+
+// The note that explains the two setup types keeps its words about polling per profile: it says what
+// simple leaves out.
+test('the simple-or-advanced note is the same in both setups', () => {
+  expect(setupNote('installMode', 'simple')).toBe(SETUP_NOTES.installMode)
+  expect(setupNote('installMode', 'advanced')).toBe(SETUP_NOTES.installMode)
+  expect(SETUP_NOTES.installMode.parts[0].text).toContain('polling per profile')
 })
