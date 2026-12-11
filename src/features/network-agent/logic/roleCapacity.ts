@@ -1,6 +1,8 @@
 import type { NetworkAgentState } from '../types'
-import { canShare, carriedClusters, clusterGroups, clusterPlans } from './clusterPlan'
-import type { ClusterPlan } from './clusterPlan'
+import {
+  canShare, carriedClusters, carriedLoadIn, clusterGroups, clusterPlans,
+} from './clusterPlan'
+import type { CarriedCluster, ClusterPlan } from './clusterPlan'
 import { clustersInForce, keptVolume, possessive } from './clusters'
 import { addressHolders, machineShare } from './containers'
 import {
@@ -217,13 +219,17 @@ function clusterAlert(
 // load.ts, the figure settling reads too). A group with no machine yet is waiting for it, which the
 // problems say (fleetAlerts.ts). A cluster alone says how full its machines are, as a role does;
 // clusters that share a machine say they need more than it takes, and which way out there is: a
-// machine for one of them, whose command is the cluster's own.
+// machine for one of them, whose command is the cluster's own. While the setup's machines carry
+// devices of the group (carriedOver, clusterPlan.ts), as when a cluster added after go live has some
+// of its machines in, the load is what the machines in hold, less the carried devices' load, so being
+// short of machines, which the carry is and the Overview says (fleetAlerts.ts), is no alert here. A
+// cluster in force at go live carries nothing, and reads its whole load over the machines it has.
 function groupAlerts(s: NetworkAgentState): RoleCapacityAlert[] {
   const inForce = clustersInForce(s)
   return clusterGroups(s).flatMap(({ clusterIds, machines: held, load }) => {
     const machines = held.length
     if (machines === 0) return []
-    const percent = groupUse(load, machines)
+    const percent = groupUse(load - carriedLoadIn(s, clusterIds), machines)
     if (percent < ALERT_AT) return []
     const names = inForce.filter(({ id }) => clusterIds.includes(id)).map(({ name }) => name)
     if (names.length === 1) {
@@ -242,16 +248,18 @@ const KEPT_KINDS: readonly DataKind[] = ['flow', 'syslog']
 // the setup's (alertOf), over the machines at the cluster's own places of the role: its kept
 // volume (keptVolume) over what they take at one core each, at ALERT_AT or more, or when its plan
 // needs more machines of the kind than it has, and at 100% with none yet. While the setup's machines
-// carry part of the kind (carriedClusters), the alert reads only what the cluster's own machines hold,
-// its kept volume less the part carried, over the places it holds: it has none with no machine yet and
-// none for being short of machines, which the carry is and the Overview says (fleetAlerts.ts). The
-// machines named are the cluster's own (nearTextOf).
-function kindAlert(s: NetworkAgentState, plan: ClusterPlan, kind: DataKind): RoleCapacityAlert | null {
+// carry part of the kind (`carries`, from carriedClusters), the alert reads only what the cluster's
+// own machines hold, its kept volume less the part carried, over the places it holds: it has none
+// with no machine yet and none for being short of machines, which the carry is and the Overview says
+// (fleetAlerts.ts). The machines named are the cluster's own (nearTextOf).
+function kindAlert(
+  s: NetworkAgentState, plan: ClusterPlan, kind: DataKind, carries: readonly CarriedCluster[],
+): RoleCapacityAlert | null {
   const need = kind === 'flow' ? plan.flowMachines : plan.syslogMachines
   if (need === 0) return null
   const { id, name } = plan.cluster
   const subject = `${possessive(name)} ${kind}`
-  const carry = carriedClusters(s).find(({ cluster }) => cluster.id === id)
+  const carry = carries.find(({ cluster }) => cluster.id === id)
   const carried = carry?.kinds.includes(kind) ? carry.volume[kind] : null
   const machines = placesOf(s, kind, id).length
   if (machines === 0) {
@@ -271,8 +279,9 @@ function kindAlert(s: NetworkAgentState, plan: ClusterPlan, kind: DataKind): Rol
 // roles. There are none before monitoring has started.
 export function clusterCapacityAlerts(s: NetworkAgentState): RoleCapacityAlert[] {
   if (!s.golive.started) return []
+  const carries = carriedClusters(s)
   const kept = clusterPlans(s).flatMap(
-    (plan) => KEPT_KINDS.flatMap((kind) => kindAlert(s, plan, kind) ?? []),
+    (plan) => KEPT_KINDS.flatMap((kind) => kindAlert(s, plan, kind, carries) ?? []),
   )
   return [...groupAlerts(s), ...kept]
 }

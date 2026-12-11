@@ -770,8 +770,8 @@ test('devices moved to ping only after go live stay on their SNMP machines, at a
   const falls = now.collectors.map(({ load }, i) => before.collectors[i].load - load)
   expect(Math.min(...falls)).toBeGreaterThanOrEqual(0)
   expect(falls.reduce((sum, fall) => sum + fall, 0)).toBeCloseTo(58 * (1 - PING_LOAD), 6)
-  // What a machine can take is the average of the devices polled with SNMP, and those are the same, as
-  // are the machines polling half as often would take: a ping does not follow the interval.
+  // What a machine can take is the average of the devices polled with SNMP, which is the same, and so is
+  // how many machines polling half as often would take: a ping does not follow the interval.
   expect(now.capacity).toBe(before.capacity)
   expect(now.whatIf).toEqual(before.whatIf)
 })
@@ -820,7 +820,7 @@ test('SNMP again puts a device back as revision 2 polls it', () => {
   expect(collectorPlan(joinedBack).devices).toBe(collectorPlan(started).devices - 57)
 })
 
-test("a moved device on a cluster's machine, or not found before go live, isn't held on the setup's", () => {
+test("a moved device in a cluster is held on the setup's until its machine is in, and one not found before go live isn't", () => {
   const { started, ids } = movedAfterGoLive()
   // Five devices in West's /22 are moved to ping only, and then West takes its range. West's machine is
   // not in yet: they stay on the machines that pinged them, as West's other devices do (the plan holds

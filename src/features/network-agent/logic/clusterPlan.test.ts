@@ -5,8 +5,8 @@ import {
   setClusterTargets,
 } from './clusterEdits'
 import {
-  canShare, carriedClusters, carriedDevices, carriedOver, carriedVolume, clusterGroups, clusterPlans,
-  clusterShareAt, clusterShares, clusterSplits, clusterWaiting, clusterWhatIf, keepsKind,
+  canShare, carriedClusters, carriedDevices, carriedLoadIn, carriedOver, carriedVolume, clusterGroups,
+  clusterPlans, clusterShareAt, clusterShares, clusterSplits, clusterWaiting, clusterWhatIf, keepsKind,
 } from './clusterPlan'
 import { deviceCluster } from './clusters'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
@@ -314,6 +314,16 @@ test("a grown cluster's carried devices count at four times once its first machi
   expect(plan.devices).toBe(9870 - own)
   expect(plan.load).toBe(9870 - 868 + 4 * carried)
   expect(roleNeeds(grown).snmp).toBe(plan.collectors.length)
+})
+
+test("the load of a cluster's carried devices is theirs as the cluster loads them, and none for another id", () => {
+  const added = westAdded(fleet())
+  expect(carriedLoadIn(added, ['west'])).toBe(868)
+  expect(carriedLoadIn(added, ['north'])).toBe(0)
+  expect(carriedLoadIn(grownWest(added), ['west'])).toBe(4 * 868)
+  const joined = grownWest(withWestMachine(added))
+  expect(carriedLoadIn(joined, ['west'])).toBe(4 * carriedOver(joined).length)
+  expect(carriedLoadIn(withWestMachine(added), ['west'])).toBe(0)
 })
 
 test('a device monitored for the first time in a cluster waits for its machine', () => {
