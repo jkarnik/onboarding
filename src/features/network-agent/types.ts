@@ -147,23 +147,36 @@ export interface SnapshotCluster {
 // setup with none. A save made before it was kept has none, and a snapshot without it compares as
 // unchanged in that respect.
 //
+// `traps` is step 2's traps answer, which once the first discovery is done is the one in force, as flow
+// and syslog are (trapsAnswerInForce, logic/discovery.ts): it waits for Save changes. A save made before
+// it was kept has none, and loads with step 2's own answer, which was in force then (normalizeDiscovery).
+//
 // `credentialMatches` keeps which of the sample's credentials each of the credentials in `credentialIds`
 // and in the clusters' own lists is (credentialMatch, logic/deviceCredentials.ts), by the key matchKey
 // makes from the credential's id and its cluster: the name of a credential the sample knows, never its
 // community string. It is what the last discovery found, so the devices found and each device's answer
 // come from it, and a credential edited in place after the first discovery moves nothing before step 2
 // is saved. A save made before it was kept has none, and then every device in the ranges is found.
+//
+// `credentialFingerprints` keeps a fingerprint of each of those credentials alone, by the same key, so
+// the history can tell which list was edited in place when one save changes several: the setup's, or
+// a cluster's own beside a cluster that switches, comes or goes (credentialsDiffer, logic/history.ts).
+// `credentialsFingerprint` holds all of them together, and is what the live step 2 compares. A save
+// made before it was kept has none, and then a switch or a cluster that comes or goes hides an edit
+// made beside it.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
   credentialIds: string[]
   flow: boolean
   syslog: boolean
+  traps?: boolean
   credentialsFingerprint?: string
   flowRate?: string
   syslogRate?: string
   clusters?: SnapshotCluster[]
   credentialMatches?: Record<string, string>
+  credentialFingerprints?: Record<string, string>
 }
 
 // The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.

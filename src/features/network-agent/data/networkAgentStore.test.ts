@@ -436,6 +436,7 @@ const SNAPSHOT: DiscoverySnapshot = {
   credentialIds: ['cred-1', 'cred-2'],
   flow: true,
   syslog: true,
+  traps: false,
 }
 
 // The three models the first discovery finds, part of the way through the pipeline: one still
