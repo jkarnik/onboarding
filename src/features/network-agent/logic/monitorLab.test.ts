@@ -10,7 +10,7 @@ import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { connectAgentNow, regionLocked, setInstallRegion } from './install'
 import { addEveryMachine } from './joining'
 import { fillSampleMonitor, startDiscoveryProblem } from './monitor'
-import { startSetup } from './setup'
+import { setSetupMode, startSetup } from './setup'
 import { pickedSetup, setupView, startNewSetup } from './setups'
 import { alsoMonitoredBy, OUTSIDE_AGENT } from './sharedDevices'
 import { roleNeeds, totalNeeded } from './sizing'
@@ -110,6 +110,17 @@ test('in a second setup Fill in gives the Lab sample', () => {
   expect(fillSampleMonitor(filled)).toBe(filled)
   // The state that went in is not changed.
   expect(lab.monitor).toEqual(initialState().monitor)
+})
+
+test('in an advanced second setup the Lab sample keeps cred-2 in the secret manager too', () => {
+  const filled = fillSampleMonitor(connectInRegion(setSetupMode(newLab(), 'advanced')))
+  expect(filled.monitor.targetsText).toBe(LAB_TARGETS_TEXT)
+  expect(filled.monitor.credentials).toEqual([
+    SAMPLE_CREDENTIALS[0], { id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' },
+  ])
+  expect(filled.monitor.secretManager).toEqual({ kind: 'aws', vaultName: '', projectId: '' })
+  expect(startDiscoveryProblem(filled)).toBeNull()
+  expect(fillSampleMonitor(filled)).toBe(filled)
 })
 
 test('only the first setup gets the Production sample; any other gets the Lab sample', () => {

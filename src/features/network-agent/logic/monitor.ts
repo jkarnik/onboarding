@@ -1,5 +1,5 @@
 import {
-  LAB_POLLING_DEFAULTS, LAB_TARGETS_TEXT, SAMPLE_CREDENTIALS, SAMPLE_IP_EXCLUSION,
+  LAB_POLLING_DEFAULTS, LAB_TARGETS_TEXT, SAMPLE_CREDENTIALS, SAMPLE_IP_EXCLUSION, SAMPLE_SECRET,
   SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
 import type {
@@ -182,13 +182,28 @@ function isFirstSetup(s: NetworkAgentState): boolean {
   return seq === null || seq === 1
 }
 
+// The sample's credentials and secret manager as the fill sets them, the credentials as copies so the
+// saved state never shares an object with the sample data. In an advanced setup the SNMPv3 user (cred-2)
+// is kept in the sample's secret manager, AWS Secrets Manager: only the secret's name is saved, and the
+// manager is AWS with no vault or project. A simple setup has no secret manager to choose, so its fill
+// types the user in and leaves the manager as the customer has it. Production's and the Lab's both fill
+// this, since both fill the sample's credentials.
+function sampleKeeping(s: NetworkAgentState): Pick<MonitorState, 'credentials' | 'secretManager'> {
+  if (s.mode !== 'advanced') {
+    return { credentials: SAMPLE_CREDENTIALS.map((c) => ({ ...c })), secretManager: s.monitor.secretManager }
+  }
+  const credentials = SAMPLE_CREDENTIALS.map((c): SnmpCredential =>
+    c.version === 'v3' ? { id: c.id, version: 'v3', secretName: SAMPLE_SECRET.name } : { ...c },
+  )
+  return { credentials, secretManager: { kind: SAMPLE_SECRET.kind, vaultName: '', projectId: '' } }
+}
+
 // Production's sample: the sample ranges and credentials, flow and syslog on with 12,000 flow
 // records and 3,000 syslog messages a second expected. Its IP exclusion (10.10.30.0/24, the lab's 64
 // devices) is set along with them, in place of the IP exclusions there were: it is a `range` rule,
 // which lives in the review slice with the rules of step 4 (see withSampleIpExclusion).
 function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
-  // Copies, so the saved state never shares an object with the sample data.
-  const credentials = SAMPLE_CREDENTIALS.map((c) => ({ ...c }))
+  const { credentials, secretManager } = sampleKeeping(s)
   const monitor: MonitorState = {
     targetsText: SAMPLE_TARGETS_TEXT,
     neverScanText: '',
@@ -204,8 +219,7 @@ function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
     nextClusterSeq: s.monitor.nextClusterSeq,
     // Off until phase 11's fill turns it on.
     traps: false,
-    // The sample leaves the secret manager as the customer has it.
-    secretManager: s.monitor.secretManager,
+    secretManager,
   }
   const review = withSampleIpExclusion(s.review)
   return sameJson(monitor, s.monitor) && sameJson(review, s.review) ? s : { ...s, monitor, review }
@@ -236,7 +250,7 @@ function withSampleIpExclusion(review: ReviewState): ReviewState {
 // chose for single devices. Discovery finds 68 devices, and the plan is 1 SNMP machine and the
 // failover machine.
 function fillLabSample(s: NetworkAgentState): NetworkAgentState {
-  const credentials = SAMPLE_CREDENTIALS.map((c) => ({ ...c }))
+  const { credentials, secretManager } = sampleKeeping(s)
   const monitor: MonitorState = {
     targetsText: LAB_TARGETS_TEXT,
     neverScanText: '',
@@ -251,8 +265,7 @@ function fillLabSample(s: NetworkAgentState): NetworkAgentState {
     nextClusterSeq: s.monitor.nextClusterSeq,
     // Off until phase 11's fill turns it on.
     traps: false,
-    // The sample leaves the secret manager as the customer has it.
-    secretManager: s.monitor.secretManager,
+    secretManager,
   }
   const rules = s.review.rules.filter(({ kind }) => kind !== 'range')
   const review = { ...s.review, rules }

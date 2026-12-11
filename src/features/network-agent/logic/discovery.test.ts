@@ -1417,6 +1417,14 @@ test('step 2\'s fingerprint reads the vault\'s name and the project\'s ID trimme
   expect(fingerprint(withManager(inGcp, { projectId: 'acme-net-test' }))).not.toBe(fingerprint(inGcp))
 })
 
+test('step 2\'s fingerprint reads a secret\'s name trimmed, so a space typed at its end changes nothing', () => {
+  const fingerprint = (s: NetworkAgentState) => snapshotOfStep2(s).credentialsFingerprint
+  const inAws = kept(sample())
+  expect(fingerprint(kept(sample(), 'snmp/acme-retail-v3 '))).toBe(fingerprint(inAws))
+  expect(fingerprint(kept(sample(), '  snmp/acme-retail-v3'))).toBe(fingerprint(inAws))
+  expect(fingerprint(kept(sample(), 'snmp/acme-retail-v3b'))).not.toBe(fingerprint(inAws))
+})
+
 test('step 2\'s fingerprint ignores the manager while nothing is kept there, as a save from before it has it', () => {
   const fingerprint = (s: NetworkAgentState) => snapshotOfStep2(s).credentialsFingerprint
   const before = sample()

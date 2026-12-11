@@ -315,10 +315,11 @@ function fingerprintOf(text: string): string {
 }
 
 // What tells one credential from another, field by field in a fixed order, so that the same credential
-// built again with its keys in another order is the same.
+// built again with its keys in another order is the same. A secret's name is trimmed, as the commands
+// read it, so a space typed at either end is no change.
 function credentialParts(c: SnmpCredential): string[] {
   if (c.version === 'v2c') return [c.version, c.id, c.community]
-  if (inSecretManager(c)) return [c.version, c.id, 'secret', c.secretName]
+  if (inSecretManager(c)) return [c.version, c.id, 'secret', c.secretName.trim()]
   return [c.version, c.id, c.user, c.authProtocol, c.authPassphrase, c.privProtocol, c.privPassphrase]
 }
 
