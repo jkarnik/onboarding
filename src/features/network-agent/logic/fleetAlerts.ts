@@ -30,13 +30,16 @@ import { clusterTrapAddress, trapAddress } from './trapAddresses'
 // devices lists their `devices`, by hostname, for the Overview to show under it, and a problem about
 // clusters lists their ids as `clusters`, so the Overview shows the command that sets up a machine for
 // them. An empty list shows the setup's own command, the one for a machine of no cluster, and no
-// `clusters` shows none.
+// `clusters` shows none. The Overview words the line above a command itself, for a new machine when
+// clusters are listed and for running it again on each machine when none is, and a problem that asks for
+// something else says it in its own `lead`.
 export interface Problem {
   readonly kind: 'device' | 'agent'
   readonly label: 'Device or network issue' | 'Agent or machine issue'
   readonly text: string
   readonly devices?: readonly string[]
   readonly clusters?: readonly string[]
+  readonly lead?: string
 }
 
 // A problem of each kind, with the label that goes with its kind.
@@ -186,18 +189,21 @@ function carriedProblems(s: NetworkAgentState): Problem[] {
   })
 }
 
+// What the Overview says above the command of a problem that asks for a new machine.
+const NEW_MACHINE_LEAD = 'Run this command on a new machine.'
+
 // The devices moved to ping only after go live that the setup's SNMP machines still ping, once monitoring
 // has started (pingedMeanwhile, plan.ts): one agent or machine issue that says so while no Ping only
 // machine is connected ("58 devices moved to ping only are pinged by their SNMP machines until a Ping only
 // machine connects."). It lists no cluster (`clusters: []`), so the Overview shows the setup's own
-// command, the one a machine takes the Ping only role with. It goes once a machine holds that role, and a
-// device that SNMP polls again leaves its count.
+// command, the one a machine takes the Ping only role with, led in as one for a new machine. It goes once
+// a machine holds that role, and a device that SNMP polls again leaves its count.
 function pingedMeanwhileProblems(s: NetworkAgentState): Problem[] {
   const n = s.golive.started ? pingedMeanwhile(s).length : 0
   if (n === 0) return []
   const text = `${countOf(n, 'device')} moved to ping only ${n === 1 ? 'is' : 'are'} pinged by ` +
     `${n === 1 ? 'its' : 'their'} SNMP machines until a Ping only machine connects.`
-  return [{ ...agentProblem(text), clusters: [] }]
+  return [{ ...agentProblem(text), clusters: [], lead: NEW_MACHINE_LEAD }]
 }
 
 // The kinds of data the cluster's devices may still send to the machines it had for them: those it kept

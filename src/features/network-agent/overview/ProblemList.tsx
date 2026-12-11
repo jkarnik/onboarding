@@ -25,7 +25,8 @@ import { AlertRow } from './AlertRow'
 // clusters shows the command that sets up a machine for them under the sentence (InstallCommand, with
 // the clusters' ids as its NR_CLUSTERS), as the Overview's "Add a machine" does for a cluster. A problem
 // that lists no cluster, `clusters: []`, shows the setup's own command, the one with no NR_CLUSTERS, and
-// one with no `clusters` at all shows none.
+// one with no `clusters` at all shows none. A problem that has a `lead` of its own shows it above the
+// command in place of the usual one.
 
 // The colour of the chip of each kind of problem, from the theme. The chip is 12px text, which needs
 // 4.5:1 against the panel it stands on: the amber has 5.7:1, and the red is the theme's red for words
@@ -57,7 +58,7 @@ const LEAD: CSSProperties = { margin: '0 0 10px' }
 
 // What the lead says: for a problem about clusters, the command of a new machine set up for them; for
 // a problem that lists none (`clusters: []`), the setup's own command, which machines that were set up
-// for a cluster and have no work run again without one.
+// for a cluster and have no work run again without one. A problem's own `lead` replaces either.
 const NEW_MACHINE = 'Run this command on a new machine.'
 const AGAIN = 'Run this command again on each machine, without a cluster.'
 
@@ -98,7 +99,7 @@ export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
   const [open, setOpen] = useState(false)
   const listId = useId(), textId = useId()
   const color = CHIP_COLOR[problem.kind]
-  const { devices, clusters } = problem
+  const { devices, clusters, lead } = problem
   const seeThem = devices === undefined || devices.length === 0 ? undefined : (
     <SeeThem
       count={devices.length} open={open} listId={listId} textId={textId}
@@ -112,7 +113,7 @@ export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
       {devices !== undefined && <div id={listId}>{open && <DeviceList devices={devices} />}</div>}
       {clusters !== undefined && (
         <div style={COMMAND}>
-          <p style={LEAD}>{clusters.length > 0 ? NEW_MACHINE : AGAIN}</p>
+          <p style={LEAD}>{lead ?? (clusters.length > 0 ? NEW_MACHINE : AGAIN)}</p>
           <InstallCommand clusters={clusters} />
         </div>
       )}

@@ -903,6 +903,10 @@ const MOVED_TEXT = (devices: string, be: string, their: string) =>
   `${devices} moved to ping only ${be} pinged by ${their} SNMP machines until a Ping only machine connects.`
 const movedProblems = (s: NetworkAgentState) =>
   problems(s).filter(({ text }) => text.includes('moved to ping only'))
+// The lead above its command: it is for a new Ping only machine, and not the again-on-each-machine lead
+// the problems of machines left over from a cluster have.
+const NEW_MACHINE = 'Run this command on a new machine.'
+const movedAgent = (text: string) => ({ ...agent(text), clusters: [], lead: NEW_MACHINE })
 // The started fleet with `count` PDUs moved to ping only after go live, and the ids of those.
 function movedAfterGoLive(count: number): { moved: NetworkAgentState; ids: string[] } {
   const ids = withPingOnly(up(), count).review.pingOnly
@@ -918,7 +922,7 @@ test('58 devices moved to ping only after go live are an agent issue until a Pin
   // After the other agent and machine issues' place in the list, with the setup's own command.
   expect(problems(moved)).toEqual([
     STORE, NO_PING,
-    { ...agent(MOVED_TEXT('58 devices', 'are', 'their')), clusters: [] },
+    movedAgent(MOVED_TEXT('58 devices', 'are', 'their')),
   ])
   // None before they are moved.
   expect(movedProblems(up())).toEqual([])
@@ -927,7 +931,7 @@ test('58 devices moved to ping only after go live are an agent issue until a Pin
 test('one device moved is said in the singular', () => {
   const { moved } = movedAfterGoLive(1)
   expect(movedProblems(moved)).toEqual([
-    { ...agent(MOVED_TEXT('1 device', 'is', 'its')), clusters: [] },
+    movedAgent(MOVED_TEXT('1 device', 'is', 'its')),
   ])
 })
 
@@ -945,7 +949,7 @@ test('devices put back to SNMP leave the count, and the last one leaves no probl
   const { moved, ids } = movedAfterGoLive(58)
   expect(textsOf(snmpAgain(moved, ids[0]))).toContain(MOVED_TEXT('57 devices', 'are', 'their'))
   expect(movedProblems(ids.slice(0, 57).reduce(snmpAgain, moved))).toEqual([
-    { ...agent(MOVED_TEXT('1 device', 'is', 'its')), clusters: [] },
+    movedAgent(MOVED_TEXT('1 device', 'is', 'its')),
   ])
   expect(movedProblems(ids.reduce(snmpAgain, moved))).toEqual([])
 })

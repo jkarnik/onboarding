@@ -218,6 +218,36 @@ test("a problem with an empty list of clusters shows the setup's own command", (
   expect(screen.queryByText('Run this command on a new machine.')).not.toBeInTheDocument()
 })
 
+// A problem may say what to do with the command in its own `lead`, which stands above the command in
+// place of "Run this command again on each machine, without a cluster.": the devices moved to ping only
+// ask for a new Ping only machine. A problem of machines left over from a cluster keeps the usual lead.
+test("a problem's own lead stands in place of the setup command's usual one, and the others keep theirs", () => {
+  updateState(() => withOffline(0))
+  const waiting: Problem = {
+    kind: 'agent', label: 'Agent or machine issue', clusters: [], lead: 'Run this command on a new machine.',
+    text: '58 devices moved to ping only are pinged by their SNMP machines until a Ping only machine connects.',
+  }
+  const removed: Problem = {
+    kind: 'agent', label: 'Agent or machine issue', clusters: [],
+    text: 'nyc-netagent-05 was set up for Data center, which no longer exists.',
+  }
+  render(<><ProblemRow problem={waiting} /><ProblemRow problem={removed} /></>)
+
+  const [first, second] = [rowOf('58 devices moved'), rowOf('nyc-netagent-05')]
+  const [newMachine, again] = [
+    'Run this command on a new machine.', 'Run this command again on each machine, without a cluster.',
+  ]
+  expect(within(first).getByText(newMachine)).toBeInTheDocument()
+  expect(within(first).queryByText(again)).not.toBeInTheDocument()
+  expect(within(second).getByText(again)).toBeInTheDocument()
+  expect(within(second).queryByText(newMachine)).not.toBeInTheDocument()
+  // Above its command, in each row.
+  for (const [row, lead] of [[first, newMachine], [second, again]] as const) {
+    const [command, text] = [within(row).getByText(/docker run/), within(row).getByText(lead)]
+    expect(text.compareDocumentPosition(command) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+})
+
 test('a problem without clusters shows no command', () => {
   updateState(() => withOffline(0))
   render(<ProblemList />)
