@@ -197,6 +197,11 @@ test("in a simple setup the defaults' notes keep their other sentences and their
     for (const part of simple.parts) expect(part.text.trim(), `${key} ${part.label}`).not.toBe('')
   }
   expect(setupNote('reviewDefaults', 'simple').title).toBe('Defaults')
+  // A simple setup has ping-only devices too, and those are not polled with SNMP.
+  expect(setupNote('reviewDefaults', 'simple').parts[0].text).toBe(
+    'Every device is pinged, and every device not on ping only is also polled with SNMP, at the ' +
+    'intervals chosen here. With SNMP turned off, every device is ping only.',
+  )
   expect(setupNote('reviewDefaults', 'simple').parts[1].text).toBe(
     'A change reaches the machines with no restart, and the plan in step 6 re-sizes: ' +
     'polling twice as often doubles the SNMP load.',

@@ -60,30 +60,53 @@ function normalizeSnapshotClusters(saved: readonly unknown[]): SnapshotCluster[]
   return clusters
 }
 
-// The matches a saved snapshot kept for its credentials: the entries whose value is text, so one
-// that can't be read is left out, and its credential is read as one the sample has not met. Null
-// when the value is not a record.
-function normalizeMatches(saved: unknown): Record<string, string> | null {
+// The entries of a saved record whose value is text that `fits`, so one that can't be read is left out.
+// Null when the value is not a record.
+function normalizeEntries(saved: unknown, fits: (text: string) => boolean): Record<string, string> | null {
   if (!isRecord(saved)) return null
-  const matches: Record<string, string> = {}
-  for (const [key, match] of Object.entries(saved)) if (typeof match === 'string') matches[key] = match
-  return matches
+  const kept: Record<string, string> = {}
+  for (const [key, text] of Object.entries(saved)) if (typeof text === 'string' && fits(text)) kept[key] = text
+  return kept
 }
+
+// The matches a saved snapshot kept for its credentials: any text, and a credential whose match can't be
+// read is read as one the sample has not met.
+const normalizeMatches = (saved: unknown) => normalizeEntries(saved, () => true)
+
+// The matches a saved snapshot found its devices with beyond the credentials it lists (`foundWith`): the
+// entries that read as an owner, a bar and a match, each once. Anything else is dropped, and a value that
+// is no list has none.
+function normalizeFoundWith(saved: unknown): string[] {
+  if (!Array.isArray(saved)) return []
+  const entries = saved.filter((entry): entry is string => typeof entry === 'string' && /^[^|]*\|[^|]+$/.test(entry))
+  return [...new Set(entries)]
+}
+
+// The fingerprints a saved snapshot kept for each of its credentials: those shaped as the discovery
+// writes them. A credential whose fingerprint can't be read has none, which reads as one that was not
+// edited in place.
+const normalizeFingerprints = (saved: unknown) => normalizeEntries(saved, (text) => FINGERPRINT.test(text))
 
 // The snapshot a saved value stands for, built again from its known fields, or null when the value
 // has no targets text to work from. The other fields come out at their defaults when they are
 // missing or of the wrong kind: nothing never scanned, no credentials, and flow and syslog off. The
-// credentials fingerprint, the two expected volumes, the clusters and the credentials' matches have no
-// default: a snapshot made before they were kept has none of them, and the live step 2 reads a snapshot
-// without one as unchanged in that respect (without the matches, every device in the ranges is found),
-// so one that is missing or damaged is left out and not made up. A volume is text as typed, so any text
-// is kept, whether or not it is a number. Fields that are not part of a snapshot are not kept, so the
-// extra flow answer a round 1 save may hold is dropped. The go-live normalizer repairs its
-// baseline with this too, because the baseline is a snapshot.
-export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
+// credentials fingerprint, the two expected volumes, the clusters and the credentials' matches and
+// fingerprints have no default (nor do the matches the devices were found with beyond the lists, left out
+// when there are none): a snapshot made before they were kept has none of them, and the live
+// step 2 reads a snapshot without one as unchanged in that respect (without the matches, every device in
+// the ranges is found), so one that is missing or damaged is left out and not made up. A volume is text
+// as typed, so any text is kept, whether or not it is a number. Fields that are not part of a snapshot
+// are not kept, so the extra flow answer a round 1 save may hold is dropped. The go-live normalizer
+// repairs its baseline with this too, because the baseline is a snapshot.
+// The traps answer is kept when it is true or false. One that is missing or damaged is `traps` when
+// that is given, which is step 2's own answer for the discovery's snapshot: a save made before the
+// answer was kept had traps in force at once, so step 2's was the answer in force. With no `traps`
+// given, as for the baseline, which nothing compares the answer of, it is left out.
+export function normalizeSnapshot(saved: unknown, traps?: boolean): DiscoverySnapshot | null {
   if (!isRecord(saved) || typeof saved.targetsText !== 'string') return null
   const {
     credentialIds, credentialsFingerprint, flowRate, syslogRate, clusters, credentialMatches,
+    credentialFingerprints, foundWith,
   } = saved
   const snapshot: DiscoverySnapshot = {
     targetsText: saved.targetsText,
@@ -94,6 +117,8 @@ export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
     flow: booleanOr(saved.flow, false),
     syslog: booleanOr(saved.syslog, false),
   }
+  const answer = typeof saved.traps === 'boolean' ? saved.traps : traps
+  if (answer !== undefined) snapshot.traps = answer
   if (typeof credentialsFingerprint === 'string' && FINGERPRINT.test(credentialsFingerprint)) {
     snapshot.credentialsFingerprint = credentialsFingerprint
   }
@@ -102,6 +127,10 @@ export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
   if (Array.isArray(clusters)) snapshot.clusters = normalizeSnapshotClusters(clusters)
   const matches = normalizeMatches(credentialMatches)
   if (matches !== null) snapshot.credentialMatches = matches
+  const prints = normalizeFingerprints(credentialFingerprints)
+  if (prints !== null) snapshot.credentialFingerprints = prints
+  const found = normalizeFoundWith(foundWith)
+  if (found.length > 0) snapshot.foundWith = found
   return snapshot
 }
 
@@ -125,9 +154,11 @@ function normalizeExtraScan(saved: unknown): ExtraScan | null {
   return { ranges, ticks: Math.min(tickCountOr(saved.ticks, 0), EXTRA_SCAN_TICKS) }
 }
 
-export function normalizeDiscovery(saved: unknown, initial: DiscoveryState): DiscoveryState {
+// `traps` is step 2's traps answer as repaired (normalizeMonitor), which a snapshot saved before it kept
+// the answer takes (normalizeSnapshot).
+export function normalizeDiscovery(saved: unknown, initial: DiscoveryState, traps: boolean): DiscoveryState {
   if (!isRecord(saved)) return initial
-  const snapshot = normalizeSnapshot(saved.snapshot)
+  const snapshot = normalizeSnapshot(saved.snapshot, traps)
   const status = isOneOf(DISCOVERY_STATUSES, saved.status) ? saved.status : initial.status
   // A discovery that is running or done has a snapshot to run over, and one that has not started
   // has none. A save that says otherwise is taken as not started, and step 2 starts it again.

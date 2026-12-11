@@ -126,6 +126,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       otherNetwork: [],
       commandRerun: {},
       secretUnreadable: [],
+      removedClusters: {},
     },
     devices: {
       offline: [],
@@ -443,6 +444,7 @@ const SNAPSHOT: DiscoverySnapshot = {
   credentialIds: ['cred-1', 'cred-2'],
   flow: true,
   syslog: true,
+  traps: false,
 }
 
 // The three models the first discovery finds, part of the way through the pipeline: one still
@@ -3290,6 +3292,7 @@ const NO_FLEET: FleetState = {
   otherNetwork: [],
   commandRerun: {},
   secretUnreadable: [],
+  removedClusters: {},
 }
 // These save the three machines beside the fleet, so that every name in it is a saved machine, and
 // say monitoring has started, so that the containers in it are kept (see the cross-slice tests
@@ -3405,6 +3408,7 @@ test('keeps a valid fleet as it is', () => {
     otherNetwork: [],
     commandRerun: { [NYC_01]: 'none', [NYC_02]: 'azure:acme-netops' },
     secretUnreadable: [NYC_03],
+    removedClusters: {},
   }
 
   expect(fleetOf(fleet)).toEqual(fleet)
@@ -3459,6 +3463,7 @@ test('repairs a hand-edited fleet', () => {
     otherNetwork: [],
     commandRerun: {},
     secretUnreadable: [],
+    removedClusters: {},
   })
 })
 
@@ -3664,6 +3669,7 @@ test('keeps the fleet through a reload', () => {
     otherNetwork: [],
     commandRerun: { [NYC_02]: 'none' },
     secretUnreadable: [NYC_01],
+    removedClusters: {},
   }
   // A region is picked before any machine joins, and a save with machines and none loads as US.
   updateState((s) => ({
@@ -3694,6 +3700,7 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
       otherNetwork: ['stores'],
       commandRerun: { [NYC_01]: 'none' },
       secretUnreadable: [NYC_01],
+      removedClusters: {},
     },
   }))
   expect(getState().fleet.roles.snmp).toEqual([NYC_01])
@@ -3926,6 +3933,7 @@ const FLEET_WITH_CONTAINERS = {
   otherNetwork: [],
   commandRerun: {},
   secretUnreadable: [],
+  removedClusters: {},
 }
 
 test.each<[string, unknown]>([

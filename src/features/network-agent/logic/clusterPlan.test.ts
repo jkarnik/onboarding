@@ -1,25 +1,33 @@
 import { beforeEach, expect, test } from 'vitest'
+import type { NetworkAgentState } from '../types'
 import {
-  removeCluster, setClusterFlow, setClusterFlowRate, setClusterTargets,
+  addCluster, removeCluster, setClusterFlow, setClusterFlowRate, setClusterSyslog, setClusterSyslogRate,
+  setClusterTargets,
 } from './clusterEdits'
 import {
-  canShare, clusterGroups, clusterPlans, clusterShares, clusterSplits, clusterWhatIf, keepsKind,
+  canShare, carriedClusters, carriedDevices, carriedOver, carriedVolume, clusterGroups, clusterPlans,
+  clusterShareAt, clusterShares, clusterSplits, clusterWaiting, clusterWhatIf, keepsKind,
 } from './clusterPlan'
 import { deviceCluster } from './clusters'
-import { skipDiscovery, startDiscovery } from './discovery'
-import { moveToPingOnly } from './exclusions'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
+import { includeDevice, moveToPingOnly } from './exclusions'
 import { failMachine } from './failover'
+import { buildInventory } from './inventory'
 import { joinMachine } from './joining'
 import { COLLECTOR_LIMIT, PING_LOAD, capacityAtSettings, monitoredLoads } from './load'
 import { clusterMachines } from './places'
 import { collectorPlan } from './plan'
 import { PING_RESPONDERS } from './pingResponders'
 import { clusterRoleFill, roleOf, settleRoles } from './roles'
-import { FLOW_PER_MACHINE, pingOnlyCount, provisionRows, totalNeeded } from './sizing'
+import {
+  FLOW_PER_MACHINE, pingOnlyCount, provisionRows, roleLoads, roleNeeds, totalNeeded,
+} from './sizing'
+import { inTargets, ipToNumber, parseTargets } from './targets'
 import type { Change } from './testStates'
 import {
-  changeCluster, lastMachine, nameOf, sampleReady, savedCluster, settle, smallClusters, withClusters,
-  withClustersLive, withDataCenter, withFailoverMachine, withStatus,
+  changeCluster, lastMachine, live, nameOf, sampleReady, savedCluster, settle, smallClusters,
+  startedFleet, withClusters, withClustersLive, withDataCenter, withDataCenterLive,
+  withFailoverMachine, withStatus,
 } from './testStates'
 
 // The plan of each cluster, on the sample with discovery done: West (10.64.0.0/22, 868 devices) and
@@ -235,6 +243,270 @@ test('clusters named together share SNMP polling only; their flow waits for a ma
   expect(clusterRoleFill(shared, 'west').flow).toMatchObject({ need: 1, connected: 0 })
   const own = joinMachine(shared, { clusters: ['west'] })
   expect(own.fleet.roles.flow).toEqual([lastMachine(own).name])
+})
+
+// A cluster added or widened after go live: its devices that were monitored before keep being polled by
+// the machines that polled them until the cluster's machine for their block connects (carriedOver), and
+// the ones monitored for the first time wait for it (clusterWaiting). The whole fleet, started, is built
+// once and shared: no test changes a state in place. 868 of its devices sit in West's /22.
+let started: NetworkAgentState | undefined
+function fleet(): NetworkAgentState {
+  if (started === undefined) started = startedFleet()
+  return started
+}
+
+// The state with West (10.64.0.0/22) added to step 2 and saved, which is what the live save does, and
+// the same with a machine joined for it.
+const westAdded = (s: NetworkAgentState): NetworkAgentState =>
+  applyLiveMonitor(setClusterTargets(addCluster(s, 'West'), 'west', '10.64.0.0/22'))
+const withWestMachine = (s: NetworkAgentState): NetworkAgentState =>
+  settleRoles(joinMachine(s, { clusters: ['west'] }))
+
+// The address of each device of the inventory, by id, read once.
+let addresses: ReadonlyMap<string, string> | undefined
+function addressOf(): ReadonlyMap<string, string> {
+  if (addresses === undefined) addresses = new Map(buildInventory().map(({ id, ip }) => [id, ip]))
+  return addresses
+}
+
+test('devices a new cluster takes stay where they are until its machine connects', () => {
+  const s = fleet()
+  const added = westAdded(s)
+  expect(carriedOver(added)).toHaveLength(868)
+  expect(collectorPlan(added).devices).toBe(collectorPlan(s).devices)
+  const joined = withWestMachine(added)
+  expect(carriedOver(joined)).toEqual([])
+  expect(clusterShares(joined)[lastMachine(joined).name]).toBe(868)
+})
+
+// A cluster added after go live and then grown (the Demo's "Grow the small store clusters"): its devices
+// send four times what they did, and while they are carried over the setup's machines poll them, so the
+// setup's plan keeps every one of them and loads each four times (Ruling, merge concern 3).
+const grownWest = (s: NetworkAgentState): NetworkAgentState =>
+  ({ ...s, fleet: { ...s.fleet, grownClusters: ['west'] } })
+
+test("a grown cluster's carried devices stay in the setup's plan at four times the load", () => {
+  const added = westAdded(fleet())
+  const before = collectorPlan(added)
+  expect([before.devices, before.load, before.collectors.length]).toEqual([9870, 9870, 12])
+  const grown = grownWest(added)
+  expect(carriedOver(grown)).toHaveLength(868)
+  const plan = collectorPlan(grown)
+  expect([plan.devices, plan.load]).toEqual([9870, 9870 + 3 * 868])
+  expect(plan.load).toBe(12474)
+  // The carried devices are whole units of load, which pack worse than at one times: 18 collectors
+  // for the setup, not 12, and the machines the plan asks for are those collectors.
+  expect(plan.collectors).toHaveLength(18)
+  expect(roleNeeds(grown).snmp).toBe(18)
+  // Only the carried devices load more: West's own plan holds the same devices at four times.
+  expect(clusterPlans(grown)[0]).toMatchObject({ devices: 868, load: 4 * 868 })
+})
+
+test("a grown cluster's carried devices count at four times once its first machine is in", () => {
+  const joined = withWestMachine(westAdded(fleet()))
+  const grown = grownWest(joined)
+  const carried = carriedOver(grown).length
+  expect(carriedOver(joined)).toEqual([])
+  // Grown, West's plan needs more than one machine, so the blocks past its first have none yet.
+  expect(carried).toBeGreaterThan(0)
+  const plan = collectorPlan(grown)
+  const own = clusterShares(grown)[lastMachine(grown).name]
+  expect(plan.devices).toBe(9870 - own)
+  expect(plan.load).toBe(9870 - 868 + 4 * carried)
+  expect(roleNeeds(grown).snmp).toBe(plan.collectors.length)
+})
+
+test('a device monitored for the first time in a cluster waits for its machine', () => {
+  const camera = buildInventory().find((d) => d.ip.startsWith('10.64.1.') && d.category === 'camera')!
+  const added = includeDevice(westAdded(fleet()), camera.id)
+  expect(carriedOver(added)).not.toContain(camera.id)
+  expect(clusterWaiting(added, 'west')).toContain(camera.id)
+})
+
+// Data center (10.10.0.0/20 and 10.10.16.0/21: 2,280 devices, three blocks of SNMP polling) added and
+// saved.
+const dataCenterAdded = (s: NetworkAgentState): NetworkAgentState => {
+  const added = setClusterTargets(addCluster(s, 'Data center'), 'data-center', '10.10.0.0/20\n10.10.16.0/21')
+  return applyLiveMonitor(added)
+}
+
+const withDataCenterMachine = (s: NetworkAgentState): NetworkAgentState =>
+  settleRoles(joinMachine(s, { clusters: ['data-center'] }))
+
+test("a cluster of several blocks frees each block's devices as the machine for it connects", () => {
+  const s = fleet()
+  const added = dataCenterAdded(s)
+  expect(clusterPlans(added)[0]).toMatchObject({ devices: 2280, machines: 3 })
+  expect(carriedOver(added)).toHaveLength(2280)
+  // One of its machines is in: its block is let go, and the other two stay with the setup's machines.
+  const first = withDataCenterMachine(added)
+  const machine = lastMachine(first).name
+  const share = clusterShares(first)[machine]
+  const ranges = clusterShareAt(first, roleOf(first, machine)!.slot)!.ranges
+  const polled = parseTargets(ranges.join('\n')).entries
+  const carried = carriedOver(first)
+  expect(share).toBeGreaterThan(0)
+  expect(carried).toHaveLength(2280 - share)
+  expect(carried.some((id) => inTargets(polled, ipToNumber(addressOf().get(id)!)!))).toBe(false)
+  expect(collectorPlan(first).devices).toBe(collectorPlan(s).devices - share)
+  expect(clusterWaiting(first, 'data-center')).toEqual([])
+  // The next machines let go of the rest, block by block.
+  const second = withDataCenterMachine(first)
+  expect(carriedOver(second).length).toBeGreaterThan(0)
+  expect(carriedOver(second).length).toBeLessThan(carried.length)
+  expect(carriedOver(withDataCenterMachine(second))).toEqual([])
+})
+
+test('a cluster widened after go live carries the devices it takes, and none it had', () => {
+  const west = withWestMachine(westAdded(fleet()))
+  const wide = applyLiveMonitor(setClusterTargets(west, 'west', '10.64.0.0/21'))
+  expect(clusterPlans(wide)[0]).toMatchObject({ devices: 1720, machines: 2 })
+  // North's /22 is the block that has no machine yet; West's own /22 is polled by its machine.
+  const north = parseTargets('10.64.4.0/22').entries
+  const carried = carriedOver(wide)
+  expect(carried).toHaveLength(852)
+  expect(carried.every((id) => inTargets(north, ipToNumber(addressOf().get(id)!)!))).toBe(true)
+  expect(carriedOver(west)).toEqual([])
+})
+
+test('nothing is carried before monitoring starts, and the devices a cluster takes wait', () => {
+  const s = withClusters()
+  expect(carriedOver(s)).toEqual([])
+  expect(clusterWaiting(s, 'west')).toHaveLength(868)
+  expect(clusterWaiting(s, 'no-such-cluster')).toEqual([])
+})
+
+test("the setup's plan keeps the carried devices until the cluster's machine is in", () => {
+  const s = fleet()
+  const added = westAdded(s)
+  const blocksOf = (t: NetworkAgentState): string[][] =>
+    collectorPlan(t).collectors.map(({ ranges }) => ranges.map(({ cidr }) => cidr))
+  expect(blocksOf(added)).toEqual(blocksOf(s))
+  expect(collectorPlan(added).load).toBe(collectorPlan(s).load)
+  expect(roleNeeds(added)).toEqual(roleNeeds(s))
+  expect(collectorPlan(withWestMachine(added)).devices).toBe(collectorPlan(s).devices - 868)
+})
+
+// The whole fleet with the 542 devices that answer only ping monitored too (`live`), built once.
+let pinging: NetworkAgentState | undefined
+function pingingFleet(): NetworkAgentState {
+  if (pinging === undefined) pinging = live()
+  return pinging
+}
+
+test("carried devices that are only pinged stay on the setup's Ping only machines", () => {
+  const s = pingingFleet()
+  const added = westAdded(s)
+  const west = parseTargets('10.64.0.0/22').entries
+  const responders = PING_RESPONDERS.filter(({ ip }) => inTargets(west, ipToNumber(ip)!))
+  expect(responders).toHaveLength(32)
+  expect(carriedOver(added)).toHaveLength(868 + 32)
+  expect(pingOnlyCount(added)).toBe(pingOnlyCount(s))
+  expect(roleNeeds(added).ping).toBe(roleNeeds(s).ping)
+  expect(collectorPlan(added).devices).toBe(collectorPlan(s).devices)
+  expect(pingOnlyCount(withWestMachine(added))).toBe(pingOnlyCount(s) - 32)
+})
+
+test('devices moved to ping only that a new cluster takes are carried as ping only', () => {
+  const west = parseTargets('10.64.0.0/22').entries
+  const moving = monitoredLoads(fleet())
+    .filter(({ device }) => inTargets(west, ipToNumber(device.ip)!))
+    .slice(0, 5)
+    .map(({ device }) => device.id)
+  const s = moveToPingOnly(fleet(), moving)
+  const added = westAdded(s)
+  expect(pingOnlyCount(s)).toBe(5)
+  expect(pingOnlyCount(added)).toBe(5)
+  expect(collectorPlan(added).devices).toBe(collectorPlan(s).devices)
+  expect(pingOnlyCount(withWestMachine(added))).toBe(0)
+})
+
+test('the devices carried to each cluster are counted by how the setup polls them', () => {
+  const added = westAdded(pingingFleet())
+  // 868 are polled with SNMP, and the 32 of the devices that answer only ping are pinged.
+  const [west, ...others] = carriedDevices(added)
+  expect([west.cluster.id, west.snmp, west.ping]).toEqual(['west', 868, 32])
+  expect(others).toEqual([])
+  expect(west.snmp + west.ping).toBe(carriedOver(added).length)
+  expect(carriedDevices(withWestMachine(added))).toEqual([])
+  expect(carriedDevices(fleet())).toEqual([])
+})
+
+// A cluster whose flow or syslog moves onto machines of its own after go live (spec §4, "Editing
+// later"): its devices keep sending to the setup's machines until the customer points them at the
+// cluster's machines' addresses, as those connect, so the setup's machines keep that share of the
+// volume meanwhile (carriedClusters, carriedVolume). Data center (10.10.0.0/20 and 10.10.16.0/21,
+// the setup's credentials, number 1) is added to the whole fleet, started, keeping `flowRate` flow
+// records a second, and saved as the live Save changes saves it. Its plan: 3 SNMP polling machines,
+// then 3 for its 4,000 flow and 1 for its syslog, in the order the machines that join are given work.
+const addDcLive = (s: NetworkAgentState, flowRate: string): NetworkAgentState => {
+  let added = addCluster(s, 'Data center')
+  added = setClusterTargets(added, 'data-center', '10.10.0.0/20\n10.10.16.0/21')
+  added = setClusterFlow(added, 'data-center', true)
+  added = setClusterFlowRate(added, 'data-center', flowRate)
+  return applyLiveMonitor(added)
+}
+
+// The state with `count` more machines joined for Data center.
+const withDcMachines = (s: NetworkAgentState, count: number): NetworkAgentState => {
+  let joined = s
+  for (let i = 0; i < count; i++) joined = joinMachine(joined, { clusters: ['data-center'] })
+  return joined
+}
+
+test("a cluster's flow moved onto its own machines stays on the setup's machines until its own take it", () => {
+  const s = addDcLive(fleet(), '4000')
+  expect(carriedVolume(s, 'flow')).toBe(4000)
+  expect(roleLoads(s).flow).toBe(12000)
+  // Its 3 SNMP polling machines and its first flow machine are in: one of 3 places of flow is held.
+  const t = withDcMachines(s, clusterPlans(s)[0].machines + 1)
+  expect(carriedVolume(t, 'flow')).toBe(2667)
+  const all = withDcMachines(t, 2)
+  expect([carriedVolume(all, 'flow'), roleLoads(all).flow]).toEqual([0, 8000])
+})
+
+test('a cluster that kept its flow when monitoring started carries nothing', () => {
+  const s = withDataCenterLive()
+  expect(carriedVolume(s, 'flow')).toBe(0)
+  expect(carriedVolume(s, 'syslog')).toBe(0)
+  expect(carriedClusters(s)).toEqual([])
+})
+
+test('carriedClusters says which kinds wait, and how many of the places are held', () => {
+  let s = addDcLive(fleet(), '4000')
+  s = setClusterSyslogRate(setClusterSyslog(s, 'data-center', true), 'data-center', '800')
+  s = applyLiveMonitor(s)
+  const [carried, ...others] = carriedClusters(s)
+  expect(others).toEqual([])
+  expect(carried).toMatchObject({
+    kinds: ['flow', 'syslog'], held: 0, need: 4, volume: { flow: 4000, syslog: 800 },
+  })
+  expect(carried.cluster.id).toBe('data-center')
+  // Its SNMP polling machines and flow machines are in, so its flow is let go and the syslog waits.
+  const flowIn = withDcMachines(s, clusterPlans(s)[0].machines + 3)
+  expect(carriedClusters(flowIn)).toMatchObject([
+    { kinds: ['syslog'], held: 0, need: 1, volume: { flow: 0, syslog: 800 } },
+  ])
+  expect([carriedVolume(flowIn, 'flow'), carriedVolume(flowIn, 'syslog')]).toEqual([0, 800])
+  expect(carriedClusters(withDcMachines(flowIn, 1))).toEqual([])
+})
+
+test('nothing is carried before monitoring starts, or for a kind the setup did not collect then', () => {
+  expect(carriedClusters(withDataCenter())).toEqual([])
+  const s = addDcLive(fleet(), '4000')
+  expect(carriedVolume(s, 'flow')).toBe(4000)
+  const baseline = s.golive.baseline!
+  const flowWasOff = { ...s, golive: { ...s.golive, baseline: { ...baseline, flow: false } } }
+  expect(carriedVolume(flowWasOff, 'flow')).toBe(0)
+})
+
+test('the carry lasts only while the cluster keeps the kind', () => {
+  const s = addDcLive(fleet(), '4000')
+  expect(carriedClusters(s)).toHaveLength(1)
+  const dropped = applyLiveMonitor(setClusterFlow(s, 'data-center', false))
+  expect(carriedClusters(dropped)).toEqual([])
+  expect(carriedVolume(dropped, 'flow')).toBe(0)
+  expect(carriedClusters(withDcMachines(s, 6))).toEqual([])
 })
 
 test('a cluster can share a machine when it takes half of one at most and keeps no flow or syslog', () => {

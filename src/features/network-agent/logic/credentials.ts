@@ -109,7 +109,8 @@ const VERSION_LABEL: Record<SnmpCredential['version'], string> = {
 }
 
 // What kind of credential this is, as shown on its row. Both labels spell the protocol "SNMPv…",
-// the one spelling used on the screen. An SNMPv3 credential is "SNMPv3 user" wherever it is kept.
-export function credentialLabel(c: SnmpCredential): string {
+// the one spelling used on the screen. An SNMPv3 credential is "SNMPv3 user" wherever it is kept. Only
+// the version is read, so a credential that is gone from step 2 can be named from what is left of it.
+export function credentialLabel(c: Pick<SnmpCredential, 'version'>): string {
   return VERSION_LABEL[c.version]
 }

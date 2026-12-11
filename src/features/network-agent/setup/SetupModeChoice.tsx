@@ -26,8 +26,9 @@ const MODES: Array<{ mode: SetupMode; title: string; recommended: boolean; text:
 
 const SWITCH_LINE = "You can switch a simple setup to advanced at any time, and nothing you've set up is lost."
 
-// Why Simple wasn't picked, under the cards: the words the setup summary gives beside Switch to simple.
-const REFUSAL: CSSProperties = { margin: '8px 0 0', color: 'var(--red)', fontSize: 13 }
+// Why Simple wasn't picked, under the cards: the words the setup summary gives beside Switch to simple,
+// in the red for small text (--red is too faint for it, theme.css).
+const REFUSAL: CSSProperties = { margin: '8px 0 0', color: 'var(--red-text)', fontSize: 13 }
 
 // A card is a panel like the ones in step 1 (StepInstall's PANEL), and the picked one has the accent border.
 const CARD: CSSProperties = {

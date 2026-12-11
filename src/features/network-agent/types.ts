@@ -1,5 +1,6 @@
 import type { DraftModelId } from './data/profiles'
 import type { SnmpCredential } from './logic/credentials'
+import type { DataKind } from './logic/sizing'
 
 export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'exclude' | 'review' | 'go-live'
 
@@ -164,23 +165,44 @@ export interface SnapshotCluster {
 // setup with none. A save made before it was kept has none, and a snapshot without it compares as
 // unchanged in that respect.
 //
+// `traps` is step 2's traps answer, which once the first discovery is done is the one in force, as flow
+// and syslog are (trapsAnswerInForce, logic/discovery.ts): it waits for Save changes. A save made before
+// it was kept has none, and loads with step 2's own answer, which was in force then (normalizeDiscovery).
+//
 // `credentialMatches` keeps which of the sample's credentials each of the credentials in `credentialIds`
 // and in the clusters' own lists is (credentialMatch, logic/deviceCredentials.ts), by the key matchKey
 // makes from the credential's id and its cluster: the name of a credential the sample knows, never its
 // community string. It is what the last discovery found, so the devices found and each device's answer
 // come from it, and a credential edited in place after the first discovery moves nothing before step 2
 // is saved. A save made before it was kept has none, and then every device in the ranges is found.
+//
+// `credentialFingerprints` keeps a fingerprint of each of those credentials alone, by the same key, so
+// the history can tell which list was edited in place when one save changes several: the setup's, or
+// a cluster's own beside a cluster that switches, comes or goes (credentialsDiffer, logic/history.ts).
+// `credentialsFingerprint` holds all of them together, and is what the live step 2 compares. A save
+// made before it was kept has none, and then a switch or a cluster that comes or goes hides an edit
+// made beside it.
+//
+// `foundWith` keeps, from go live on, the credentials the snapshots before this one held and this one no
+// longer does, because one was removed or edited in place to another: the owner of its list (a cluster's
+// id, empty for the setup's), a bar, and the sample's credential it matches (the `credentialMatches`
+// value). A device found stays found (spec §5): one that accepts a match kept for the list it is tried
+// with is found as one that accepts a credential the list holds, while its address is scanned, and it
+// goes through the list it has now (answeredTo), only pinged when none works. Left out when none is kept.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
   credentialIds: string[]
   flow: boolean
   syslog: boolean
+  traps?: boolean
   credentialsFingerprint?: string
   flowRate?: string
   syslogRate?: string
   clusters?: SnapshotCluster[]
   credentialMatches?: Record<string, string>
+  credentialFingerprints?: Record<string, string>
+  foundWith?: string[]
 }
 
 // The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.
@@ -456,8 +478,10 @@ export interface UpgradeState {
 // of the setup the work was restored from and when it was saved, as the history gave them when the
 // takeover happened, so a version saved later never changes what the banner cites. They are both
 // null for a takeover saved without them, whose banner cites the latest saved version. A failed
-// machine is in the list once, and its entry goes when its replacement joins. A failed machine
-// without one keeps its own role and slot while it is down, and the work of that slot waits.
+// machine is in the list once, and its entry goes when its replacement joins, when the plan gives the
+// place up (settleRoles, roles.ts), or when another machine of its cluster takes the place back from
+// the failover machine that stands in (handBack, roles.ts). A failed machine without an entry keeps
+// its own role and slot while it is down, and the work of that slot waits.
 export interface RecoveryState {
   failed: string[]
   replacing: { name: string; token: string; ticks: number } | null
@@ -510,9 +534,11 @@ export type MachineRole = 'snmp' | 'ping' | 'flow' | 'syslog' | 'failover'
 // with, by the machine's name, so that a later change to them knows who must run it again: the value
 // is the key of those settings, and a machine is there only if it joined before a change.
 // `secretUnreadable` are the machines the Demo has cut off from the secret manager, so that they can no
-// longer read their credentials. Nothing is held, joining, raised, grown, moved, started, to run again
-// or cut off before the customer or the Demo does it, so a new setup has empty lists, 0, false, no
-// containers and no settings of any command.
+// longer read their credentials. `removedClusters` are the clusters removed after go live while a
+// machine was still named for them, by id: what each was, so the machine can be told what it was set
+// up for, and so its id is never given to a new cluster. Nothing is held, joining, raised, grown, moved,
+// started, to run again, cut off or removed before the customer or the Demo does it, so a new setup has
+// empty lists, 0, false, no containers, no settings of any command and no removed cluster.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
@@ -522,13 +548,23 @@ export interface FleetState {
   otherNetwork: string[]
   commandRerun: Record<string, string>
   secretUnreadable: string[]
+  removedClusters: Record<string, RemovedCluster>
+}
+
+// A cluster removed after go live that a machine is still named for: its `name`, and the `kept` kinds
+// of data it kept on machines of its own when it was removed, in the order flow, syslog, so the
+// Overview can say where its devices point now (spec §4, "Editing later").
+export interface RemovedCluster {
+  name: string
+  kept: DataKind[]
 }
 
 // What the Demo has made happen to devices, by device id (`dev-<n>`), each id once. `offline` are the
-// devices that stopped answering ping, `snmpStopped` those that stopped answering SNMP, `pingBlocked`
-// those that answer SNMP but no longer ping, and `refuseFailover` those the failover machine can't
-// reach. `credentialChanged` has the devices whose credential was changed on the device: 'switched'
-// when another of the allowed credentials still works, 'none' when none does. `traps.today` is how
+// devices that are down, which answer neither ping nor SNMP, `snmpStopped` those that stopped answering
+// SNMP, `pingBlocked` those that answer SNMP but no longer ping, and `refuseFailover` those the
+// failover machine can't reach. `credentialChanged` has the devices whose credential was changed on
+// the device: 'switched' when another of the allowed credentials still works, 'none' when none does,
+// which stops their SNMP polling (answeredTo, deviceCredentials.ts). `traps.today` is how
 // many traps the setup has taken today, a whole number from 0 up, and `traps.unknownSenders` the
 // addresses that sent traps and are no device the setup monitors, as dotted IP addresses. A new setup
 // has empty lists, `{}`, and `{ today: 0, unknownSenders: [] }`.

@@ -6,9 +6,10 @@ import type {
   Cluster, DiscoverySnapshot, ExclusionRule, NetworkAgentState, PollKind, PollSetting, SavedVersion,
 } from '../types'
 import { clustersInForce, possessive } from './clusters'
+import { matchKey } from './deviceCredentials'
 import {
   devicesInForce, discoveryView, foundDevices, isMerged, liveMonitorAction, pingRespondersFound,
-  scannedBySave, snapshotOfStep2, standardNameOf,
+  scannedBySave, snapshotOfStep2, standardNameOf, trapsAnswerInForce,
 } from './discovery'
 import { excludingRule, monitoredPingResponders, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
@@ -653,23 +654,53 @@ function ownListIds(snapshot: DiscoverySnapshot): string {
   return own.map(({ id }) => id).sort().join('\n')
 }
 
-// Whether two snapshots try different credentials: other ids, the same ids in another order (they are
-// tried in order), or one edited in place, which only the fingerprint tells. A snapshot made before the
-// fingerprint was kept has none, and then only the ids can tell. The fingerprint holds the lists of the
-// clusters that try their own too (04 Task 1), so it changes when a cluster switches between the setup's
-// list and its own, or comes or goes with one, though no credential was edited: each of those is told as
-// the cluster's own version (clusterChanges), so the fingerprint speaks only when the same clusters have
-// lists of their own on both sides. Then it tells the setup's list edited in place, and a cluster's own
-// list edited in place or given another credential, while it stays on its own: "Changed the SNMP
-// credentials". A save that does a switch and edits a list in place tells the switch alone, as the
-// fingerprint can't tell the two apart.
+// Whether two lists of credential ids are the same ids in the same order (they are tried in order).
+const sameIdList = (ids: readonly string[], others: readonly string[]): boolean =>
+  ids.length === others.length && ids.every((id, i) => id === others[i])
+
+// Whether a credential of a list that has the same ids in both snapshots was edited in place: it has
+// another fingerprint of its own in the second. The list is the setup's (`owner` null) or a cluster's own.
+// A credential that has no fingerprint on either side can't tell, and is no difference.
+function editedInPlace(
+  a: DiscoverySnapshot, b: DiscoverySnapshot, owner: string | null, ids: readonly string[],
+): boolean {
+  return ids.some((id) => {
+    const key = matchKey(owner, id)
+    const [was, now] = [a.credentialFingerprints?.[key], b.credentialFingerprints?.[key]]
+    return was !== undefined && now !== undefined && was !== now
+  })
+}
+
+// Whether a cluster that tries its own list in both snapshots has another list in the second: other ids,
+// or one of them edited in place.
+function ownListChanged(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
+  return (a.clusters ?? []).some((was) => {
+    const now = (b.clusters ?? []).find(({ id }) => id === was.id)
+    if (was.credentialIds === null || now === undefined || now.credentialIds === null) return false
+    return !sameIdList(was.credentialIds, now.credentialIds) || editedInPlace(a, b, was.id, was.credentialIds)
+  })
+}
+
+// Whether two snapshots try different credentials. The setup's list is compared apart from each
+// cluster's own, so what a cluster does with its list (it switches between the setup's and its own, or
+// comes or goes with one) is told as the cluster's own version (clusterChanges), and never hides a change
+// to a list beside it in the same save. The setup's list differs when it has other ids, or the same ones
+// in another order, or a credential edited in place, which only the fingerprint of each credential tells.
+// A cluster's own list differs the same way, for a cluster that tries its own on both sides, and is
+// told as "Changed the SNMP credentials" too. A snapshot made before the credentials were kept one by one
+// has only the fingerprint of them all, and one made before that, none, so then only the ids can tell.
+// The fingerprint of them all holds the clusters' own lists as well, so it changes when a cluster
+// switches or comes or goes with a list, though no credential was edited, and speaks only when the same
+// clusters have lists of their own on both sides: there, a save that does a switch and edits a list in
+// place tells the switch alone.
 function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
-  const sameIds =
-    a.credentialIds.length === b.credentialIds.length &&
-    a.credentialIds.every((id, i) => id === b.credentialIds[i])
-  if (!sameIds) return true
+  if (!sameIdList(a.credentialIds, b.credentialIds)) return true
   const [x, y] = [a.credentialsFingerprint, b.credentialsFingerprint]
-  return x !== undefined && y !== undefined && x !== y && ownListIds(a) === ownListIds(b)
+  if (x === undefined || y === undefined || x === y) return false
+  if (a.credentialFingerprints === undefined || b.credentialFingerprints === undefined) {
+    return ownListIds(a) === ownListIds(b)
+  }
+  return editedInPlace(a, b, null, a.credentialIds) || ownListChanged(a, b)
 }
 
 // What a volume of flow or syslog counts, and the kinds' answers a volume goes with: a snapshot's, or a
@@ -766,11 +797,18 @@ function volumesBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[
   return volumeEdits(was, now)
 }
 
-// "Turned traps on" and "Turned traps off": the answer of step 2 to receiving traps, which is in force at
-// once and not at a save, so a change to it is a version as it is made. A draft shows none.
+// "Turned traps on" and "Turned traps off": the traps answer going from one to the other, or none when it
+// stays as it was or is not known on either side (a snapshot saved before the answer was kept has none).
+function trapsEdit(was: boolean | undefined, now: boolean | undefined): Item[] {
+  if (was === undefined || now === undefined || was === now) return []
+  return [{ key: 'traps', what: now ? 'Turned traps on' : 'Turned traps off' }]
+}
+
+// The traps answer of step 2, as a version: it waits for Save changes like flow and syslog (it is the
+// answer in force, trapsAnswerInForce, that is compared), so the version is made, and dated, at the save
+// and not when the answer is changed. A draft shows none.
 function trapsBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
-  if (prev.monitor.traps === next.monitor.traps) return []
-  return [{ key: 'traps', what: next.monitor.traps ? 'Turned traps on' : 'Turned traps off' }]
+  return trapsEdit(trapsAnswerInForce(prev), trapsAnswerInForce(next))
 }
 
 // A cluster's own lists and answers, as versions (`clusterEdits`). The words of a version that names a
@@ -879,7 +917,7 @@ function clustersBetween(prev: NetworkAgentState, next: NetworkAgentState): Item
 // The verbs the items of snapshotEdits and clusterEdits begin with, in the present tense.
 const PRESENT_TENSE: Readonly<Record<string, string>> = {
   Added: 'Adds', Started: 'Starts', Stopped: 'Stops', Changed: 'Changes', Excluded: 'Excludes',
-  Moved: 'Moves', Removed: 'Removes', Renamed: 'Renames', Switched: 'Switches',
+  Moved: 'Moves', Removed: 'Removes', Renamed: 'Renames', Switched: 'Switches', Turned: 'Turns',
 }
 
 const APPLIES_AT_ONCE = 'Applies at once, with no restarts.'
@@ -889,9 +927,9 @@ const NAMED_CHANGES = 3
 
 // What pressing step 2's button would do once monitoring has started (phase 10b), as one quiet line, or
 // null when it would do nothing. It says the change applies at once, and then what changes, joined with
-// "; ": the difference between step 2 and what is saved (snapshotEdits), then the difference between its
-// clusters and the clusters in force (clusterEdits), in the words of the versions that saving adds, with
-// the verbs in the present tense. A range that brings addresses to scan, the
+// "; ": the difference between step 2 and what is saved (snapshotEdits), the traps answer (trapsEdit), then
+// the difference between its clusters and the clusters in force (clusterEdits), in the words of the versions
+// that saving adds, with the verbs in the present tense. A range that brings addresses to scan, the
 // ones the button reads "Discover the new ranges" for, is "Scans <range>"; one that brings none, such as
 // an address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
 // named, then "and N more". Every change that is saved has words in the history (the ranges in another
@@ -907,7 +945,11 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
   if (!s.golive.started || saved === null || liveMonitorAction(s) === 'none') return null
   const draft = snapshotOfStep2(s)
   const scanned = scannedBySave(saved, draft)
-  const edits = [...snapshotEdits(saved, draft), ...clusterEdits(clustersInForce(s), s.monitor.clusters)]
+  const edits = [
+    ...snapshotEdits(saved, draft),
+    ...trapsEdit(saved.traps, draft.traps),
+    ...clusterEdits(clustersInForce(s), s.monitor.clusters),
+  ]
   const changes = edits.map(({ key, what }) => {
     const range = key.startsWith('range:') ? key.slice('range:'.length) : null
     if (range !== null && what === RANGES.put(range) && scanned(range)) return `Scans ${range}`

@@ -60,8 +60,9 @@ function secretSource({ kind, vaultName }: SecretManagerSettings): string {
 
 // The rules the customer's firewall needs for this setup: out to the chosen region's endpoints, the
 // control plane and where the images come from, out to the secret manager while a credential is kept in
-// one (commandSecrets), out to the devices, and in for what step 2 turns on (as step 2 has it now, not as
-// last saved). Traps count only while some device is polled over SNMP (trapsInForce).
+// one (commandSecrets), out to the devices, and in for what step 2 turns on (the answers in force,
+// listenersInForce and trapsInForce, so once the first discovery is done an edit that is not saved yet is
+// not in them). Traps count only while some device is polled over SNMP (trapsInForce).
 // Every 443 rule goes through the proxy when step 1 names one; the devices are reached directly. With
 // no region there is nothing to name, so there are no rules.
 export function firewallRules(s: NetworkAgentState): FirewallRule[] {

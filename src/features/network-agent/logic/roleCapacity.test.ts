@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
-import { clusterGroups, clusterPlans, clusterShares } from './clusterPlan'
+import { addCluster, setClusterFlow, setClusterFlowRate, setClusterTargets } from './clusterEdits'
+import { carriedClusters, clusterGroups, clusterPlans, clusterShares } from './clusterPlan'
 import { machineShare, startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
@@ -783,4 +784,45 @@ test('a machine named for one of two clusters the shared machine takes is for it
     [PAIR, [SHARING_MACHINE]],
   ])
   expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+// A cluster whose flow moved onto machines of its own after go live (carriedClusters, 09 Task 1b):
+// Data center (10.10.0.0/20 and 10.10.16.0/21, 4,000 flow records a second) is added to the whole fleet,
+// started, and saved, so the setup's machines carry its flow until its own take it. Its plan: 3 SNMP
+// polling machines, then 3 for flow, in the order the machines that join are given work. Until they are
+// in its alert reads only what its own machines hold, so being short of machines, which the carry is,
+// says nothing of its own here: the Overview's problem says the rest (fleetAlerts.ts).
+const dcCarried = (): NetworkAgentState => {
+  let s = addCluster(startedFleet(), 'Data center')
+  s = setClusterTargets(s, 'data-center', '10.10.0.0/20\n10.10.16.0/21')
+  return applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'data-center', true), 'data-center', '4000'))
+}
+
+const withDcJoined = (s: NetworkAgentState, count: number): NetworkAgentState => {
+  let joined = s
+  for (let i = 0; i < count; i++) joined = joinMachine(joined, { clusters: DC })
+  return joined
+}
+
+test("a carried cluster's flow with no machine of its own has no alert, as the setup's machines carry it", () => {
+  const s = dcCarried()
+  expect(carriedClusters(s)).toHaveLength(1)
+  expect(placesOf(s, 'flow', 'data-center')).toHaveLength(0)
+  expect(clusterCapacityAlerts(s)).toEqual([])
+})
+
+test("a carried cluster's alert reads what its machines hold, so its first of 3 flow machines is not full", () => {
+  const s = dcCarried()
+  const first = withDcJoined(s, clusterPlans(s)[0].machines + 1)
+  expect(placesOf(first, 'flow', 'data-center')).toHaveLength(1)
+  // Its 4,000 over the one machine would be 200%, but the machine holds 1,333 of it, 67% of what it takes.
+  expect(clusterCapacityAlerts(first)).toEqual([])
+  expect(clusterCapacityAlerts(withDcJoined(first, 1))).toEqual([])
+})
+
+test('with every place held the carry is over, and its 4,000 over 3 machines is 67%, no alert', () => {
+  const s = dcCarried()
+  const all = withDcJoined(s, clusterPlans(s)[0].machines + 3)
+  expect(carriedClusters(all)).toEqual([])
+  expect(clusterCapacityAlerts(all)).toEqual([])
 })

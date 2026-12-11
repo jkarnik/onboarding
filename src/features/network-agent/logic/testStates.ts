@@ -305,6 +305,16 @@ export function withClustersLive(before: Change = (s) => s): NetworkAgentState {
   return settle(started)
 }
 
+// The sample with Data center (withDataCenter), live: monitoring started with the first machine, which
+// polls for the setup, and ticked until its container runs. Data center kept its flow and syslog from
+// the start, so none of its devices' flow is carried (carriedClusters), and none of its own machines is
+// in. A start that is refused fails the test, as withClustersLive's does.
+export function withDataCenterLive(): NetworkAgentState {
+  const started = startRoles(withDataCenter())
+  if (!started.golive.started) throw new Error('the demo with Data center could not start monitoring')
+  return settle(started)
+}
+
 // withDataCenter with Data center's machines joined after the first, as many as its plan needs, each
 // named for it (`-e NR_CLUSTERS=data-center`): its k SNMP polling machines, then 3 for its flow and 1
 // for its syslog, in that order. The first machine polls for the setup, and monitoring has not started.

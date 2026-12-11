@@ -148,15 +148,19 @@ test('a new registry address, saved after go live, is the one the next command u
 test('traps are on or off beside the flow and syslog lines', () => {
   const s = advancedLive()
   expect(monitorLine(s, 'Traps')).toBe('Traps: off')
-  const on = setTraps(s, true)
+  // Once live the answer waits for Save changes, as flow and syslog do: the summary shows what is saved.
+  expect(monitorLine(setTraps(s, true), 'Traps')).toBe('Traps: off')
+  const on = saveStep2(setTraps(s, true))
   expect(monitorLine(on, 'Traps')).toBe('Traps: on')
+  expect(monitorLine(setTraps(on, false), 'Traps')).toBe('Traps: on')
   const lines = section(on, 'monitor').lines
   const at = (start: string) => lines.findIndex((line) => line.startsWith(start))
   expect(at('Traps')).toBe(at('Syslog') + 1)
 })
 
 test('traps are off in the line while no device is polled with SNMP, whatever was answered', () => {
-  const on = setTraps(advancedLive(), true)
+  const on = saveStep2(setTraps(advancedLive(), true))
+  expect(monitorLine(on, 'Traps')).toBe('Traps: on')
   const noSnmp = setDefault(on, 'snmp', { on: false, seconds: 60 })
   expect(monitorLine(noSnmp, 'Traps')).toBe('Traps: off')
 })

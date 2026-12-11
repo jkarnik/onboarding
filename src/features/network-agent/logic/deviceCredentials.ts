@@ -1,8 +1,9 @@
-import type { Cluster, NetworkAgentState } from '../types'
+import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
 import { credentialsInForce, deviceCluster, savedSnapshot } from './clusters'
 import { credentialLabel, credentialProblem, inSecretManager, type SnmpCredential } from './credentials'
 import type { Device } from './inventory'
 import { inTargets, ipToNumber, parseTargets } from './targets'
+import type { TargetEntry } from './targets'
 
 // Which of the setup's credentials each device answers to: the one discovery finds it with, shown
 // beside the device and counted when a credential changes. Every function here is pure. The only code
@@ -34,7 +35,7 @@ const DC_USER = 'dc-poller'
 // discovery.ts, read it).
 const ACME_MATCH = 'acme-community'
 const STORES_MATCH = 'stores-community'
-const NO_MATCH = 'none'
+export const NO_MATCH = 'none'
 
 export function credentialMatch(c: SnmpCredential): string {
   if (c.version === 'v2c') {
@@ -73,14 +74,18 @@ export function matchKey(clusterId: string | null, credentialId: string): string
   return clusterId === null ? credentialId : `${clusterId}:${credentialId}`
 }
 
-// Whether the device accepts the credential as the last discovery had it: the match the snapshot kept
-// once the first discovery is done, so a credential edited in place since moves nothing before Save,
-// and the credential as it is now before that, or for a snapshot that kept none.
+// Which of the sample's credentials the credential is as the last discovery had it: the match the
+// snapshot kept once the first discovery is done, so a credential edited in place since moves nothing
+// before Save, and the credential as it is now before that, or for a snapshot that kept none.
+export function matchInForce(c: SnmpCredential, cluster: Cluster | null, s: NetworkAgentState): string {
+  return savedSnapshot(s)?.credentialMatches?.[matchKey(cluster?.id ?? null, c.id)] ?? credentialMatch(c)
+}
+
+// Whether the device accepts the credential as the last discovery had it (matchInForce).
 function acceptsInForce(
   device: Device, c: SnmpCredential, cluster: Cluster | null, s: NetworkAgentState,
 ): boolean {
-  const kept = savedSnapshot(s)?.credentialMatches?.[matchKey(cluster?.id ?? null, c.id)]
-  return acceptsMatch(device, kept ?? credentialMatch(c))
+  return acceptsMatch(device, matchInForce(c, cluster, s))
 }
 
 // The list a device is tried with, and the cluster whose own list that is, null when it is the setup's.
@@ -112,15 +117,6 @@ export function allowedCredentials(
 ): { list: SnmpCredential[]; cluster: Cluster | null } {
   const { all, cluster } = listFor(device, s)
   return { list: all.filter((c) => credentialProblem(c) === null), cluster }
-}
-
-// Whether the device answers to one of the credentials it is allowed now (allowedCredentials), which is
-// how a removal reaches the devices found: a credential, a cluster or a cluster's own credential that step
-// 2 has dropped is not allowed any more, so what only it answered to no longer answers. The Demo's changes
-// to a device's credential are not read, because they don't take a device out of what discovery found.
-export function answersInForce(device: Device, s: NetworkAgentState): boolean {
-  const { list, cluster } = allowedCredentials(device, s)
-  return list.some((c) => acceptsInForce(device, c, cluster, s))
 }
 
 // The credential a device answers to: `position` is its place in the list as step 2 shows it now, with
@@ -169,4 +165,87 @@ export function answeredToLabel(a: AnsweredTo, c: SnmpCredential): string {
     ? `SNMPv3 secret ${c.secretName.trim()}`
     : `${credentialLabel(c)} ${c.version === 'v3' ? c.user : a.position}`
   return a.cluster === null ? what : `${a.cluster.name} · ${what}`
+}
+
+// What a device answers to, as two answers are told apart and worded: `identity` is the credential, by
+// its id in its list, and the sample's credential it matches, so a credential moved in the list is the
+// same answer and one edited in place to another is not; `owner` is the cluster whose own list it is
+// from, null for the setup's; `kind` is "SNMPv2c community 2" or "SNMPv3 user nr-poller", the place
+// counted in that list so a community string is never shown, and `label` has the cluster's name
+// before it when the list is a cluster's ("Stores · SNMPv2c community 1").
+export interface Answer {
+  identity: string
+  owner: string | null
+  version: SnmpCredential['version']
+  kind: string
+  label: string
+}
+
+function answerOf(
+  key: string, match: string, version: SnmpCredential['version'], what: string | number,
+  owner: { id: string; name: string } | null,
+): Answer {
+  const kind = `${credentialLabel({ version })} ${what}`
+  return {
+    identity: `${key}|${match}`, owner: owner?.id ?? null, version, kind,
+    label: owner === null ? kind : `${owner.name} · ${kind}`,
+  }
+}
+
+// The credential the device answers to now, as an Answer, or null when it answers none: the answer
+// answeredTo gives, so the Demo's changes are in it, with the match in force (matchInForce).
+export function answerNow(device: Device, s: NetworkAgentState): Answer | null {
+  const answered = answeredTo(device, s)
+  const credential = answered === null ? undefined
+    : listFor(device, s).all.find((c) => c.id === answered.credentialId)
+  if (answered === null || credential === undefined) return null
+  const { cluster } = answered
+  const what = credential.version === 'v3' ? credential.user : answered.position
+  return answerOf(
+    matchKey(cluster?.id ?? null, credential.id), matchInForce(credential, cluster, s),
+    credential.version, what, cluster,
+  )
+}
+
+// The clusters of the baseline of go live with their ranges read, once for each baseline.
+type BaselineCluster = Readonly<{ id: string; own: readonly string[] | null; entries: TargetEntry[] }>
+const baselineClusters = new WeakMap<DiscoverySnapshot, readonly BaselineCluster[]>()
+
+function clustersOfBaseline(baseline: DiscoverySnapshot): readonly BaselineCluster[] {
+  let kept = baselineClusters.get(baseline)
+  if (kept === undefined) {
+    kept = (baseline.clusters ?? []).map(({ id, credentialIds, targetsText }) => (
+      { id, own: credentialIds, entries: parseTargets(targetsText).entries }))
+    baselineClusters.set(baseline, kept)
+  }
+  return kept
+}
+
+// The name of a cluster by its id, in step 2 or, once it is removed, in the machines that were set up for
+// it, and its id when no name is left.
+function clusterName(id: string, s: NetworkAgentState): string {
+  return s.monitor.clusters.find((c) => c.id === id)?.name ?? s.fleet.removedClusters[id]?.name ?? id
+}
+
+// What the device answered to when monitoring started: the first credential of the list the baseline
+// (`golive.baseline`) tried it with, its cluster's own list or the setup's, that it accepts by the
+// matches the baseline kept, as discovery found its devices (answersToCredential in discovery.ts).
+// The credential may be gone from step 2 since, so it is named from its match, a community by its
+// place in the baseline's list and a user by its name. Null when the device accepted none, and for a
+// baseline that kept no matches or none at all (a save made before they were kept).
+export function answerAtBaseline(device: Device, s: NetworkAgentState): Answer | null {
+  const { baseline } = s.golive
+  const matches = baseline?.credentialMatches
+  const address = ipToNumber(device.ip)
+  if (baseline === null || matches === undefined || address === null) return null
+  const own = clustersOfBaseline(baseline).find(({ entries }) => inTargets(entries, address))
+  const [list, cluster] = own?.own ? [own.own, own] : [baseline.credentialIds, null]
+  const i = list.findIndex((id) => acceptsMatch(device, matches[matchKey(cluster?.id ?? null, id)] ?? ''))
+  if (i < 0) return null
+  const key = matchKey(cluster?.id ?? null, list[i])
+  const match = matches[key]
+  const owner = cluster === null ? null : { id: cluster.id, name: clusterName(cluster.id, s) }
+  return match === NR_USER || match === DC_USER
+    ? answerOf(key, match, 'v3', match, owner)
+    : answerOf(key, match, 'v2c', i + 1, owner)
 }

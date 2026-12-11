@@ -191,6 +191,7 @@ export function normalizeNetworkAgent(
   initial: NetworkAgentState,
 ): NetworkAgentState {
   const machines = normalizeMachines(saved.machines, initial.machines)
+  const monitor = normalizeMonitor(saved.monitor, initial.monitor)
   const repaired: NetworkAgentState = {
     id: setupIdOr(saved.id, initial.id),
     name: setupNameOr(saved.name, initial.name),
@@ -202,8 +203,8 @@ export function normalizeNetworkAgent(
     currentStep: setupStepOr(saved.currentStep, initial.currentStep),
     machines,
     install: normalizeInstall(saved.install, initial.install, machines),
-    monitor: normalizeMonitor(saved.monitor, initial.monitor),
-    discovery: normalizeDiscovery(saved.discovery, initial.discovery),
+    monitor,
+    discovery: normalizeDiscovery(saved.discovery, initial.discovery, monitor.traps),
     review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
     profiles: normalizeProfiles(saved.profiles, initial.profiles),

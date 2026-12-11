@@ -1,16 +1,21 @@
-import type { NetworkAgentState } from '../types'
+import type { Cluster, NetworkAgentState } from '../types'
 import { failoverNames, machineAddress } from './allowList'
-import { clusterPlans } from './clusterPlan'
-import { clustersInForce } from './clusters'
+import { carriedClusters, clusterPlans, clusterWaiting, keepsKind } from './clusterPlan'
+import { clustersInForce, possessive } from './clusters'
 import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
+import { listenersInForce } from './discovery'
 import { loadsInCluster, loadsOutsideClusters } from './load'
 import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
+import { clusterMachines } from './places'
+import { pingedMeanwhile } from './plan'
 import { listOf } from './planText'
 import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
 import { secretAlerts } from './secretAccess'
+import type { DataKind } from './sizing'
 import { countOf } from './targets'
+import { clusterTrapAddress, trapAddress } from './trapAddresses'
 
 // Step 7, "Fleet view": what the Overview warns about. The problems the fleet has, each labeled as
 // a device or network issue or as an agent or machine issue. Nothing here is saved. Every line is
@@ -25,14 +30,18 @@ import { countOf } from './targets'
 // the machines it runs on. `text` is the sentence the Overview shows beside the label. A problem about
 // devices lists their `devices`, by hostname, for the Overview to show under it, and a problem about
 // clusters lists their ids as `clusters`, so the Overview shows the command that sets up a machine for
-// them. A problem about devices whose access lists leave the failover machine out is marked
-// `accessList`, which is how the Overview finds the one its note is pinned to.
+// them. An empty list shows the setup's own command, the one for a machine of no cluster, and no
+// `clusters` shows none. The Overview words the line above a command itself, for a new machine when
+// clusters are listed and for running it again on each machine when none is, and a problem that asks for
+// something else says it in its own `lead`. A problem about devices whose access lists leave the failover
+// machine out is marked `accessList`, which is how the Overview finds the one its note is pinned to.
 export interface Problem {
   readonly kind: 'device' | 'agent'
   readonly label: 'Device or network issue' | 'Agent or machine issue'
   readonly text: string
   readonly devices?: readonly string[]
   readonly clusters?: readonly string[]
+  readonly lead?: string
   readonly accessList?: true
 }
 
@@ -88,11 +97,13 @@ function noPingProblem(hostnames: readonly string[]): Problem[] {
   return [deviceProblem(text, hostnames)]
 }
 
-// The devices that no longer answer to any of their credentials, one problem each with the words of its
-// credential alert: SNMP polling of the device has stopped, though ping still says whether it is online.
-// A device that switched to another credential is polled all the same, and has its alert alone.
+// The devices that no longer answer to any of their credentials, one problem for each alert, with the
+// words of the alert: SNMP polling of the device has stopped, though ping still says whether it is online.
+// An alert for several devices, with their count, lists them. A device that switched to another credential
+// is polled all the same, and has its alert alone.
 function credentialProblems(s: NetworkAgentState): Problem[] {
-  return credentialAlerts(s).filter(({ switched }) => !switched).map(({ text }) => deviceProblem(text))
+  return credentialAlerts(s).filter(({ switched }) => !switched)
+    .map(({ text, devices }) => deviceProblem(text, devices))
 }
 
 // The device problems, once monitoring has started: the devices that went offline, those that stopped
@@ -132,12 +143,156 @@ function upgradeProblems(s: NetworkAgentState): Problem[] {
 // up for it. A cluster takes the first machine named for it for its SNMP polling, so one machine ends
 // the wait, a machine named for several clusters ends each one's, and a machine that has stopped
 // responding still holds the slot, which the banner about it says (failureBanners, failover.ts) and
-// which is no wait for a machine. In the order of step 2's list.
+// which is no wait for a machine. A cluster whose flow or syslog is carried by the setup's machines
+// (carriedProblems) has that line instead while the setup's machines poll all its devices, which they
+// do for those monitored before it took them (carriedDevices), so it has no line here. A device
+// monitored for the first time in it is polled by nobody until its machine connects (clusterWaiting),
+// so the wait shows beside the carried line while one waits. In the order of step 2's list.
 function waitingProblems(s: NetworkAgentState): Problem[] {
   if (!s.golive.started) return []
+  const carried = new Set(carriedClusters(s).map(({ cluster }) => cluster.id))
   return clusterPlans(s).flatMap(({ cluster, devices }) => {
-    if (devices === 0 || clusterRoleFill(s, cluster.id).snmp.held > 0) return []
+    const polledMeanwhile = carried.has(cluster.id) && clusterWaiting(s, cluster.id).length === 0
+    if (devices === 0 || polledMeanwhile || clusterRoleFill(s, cluster.id).snmp.held > 0) return []
     return [{ ...agentProblem(`${cluster.name} is waiting for its machine`), clusters: [cluster.id] }]
+  })
+}
+
+// The sentence about a carried cluster's traps, or '' when there is none to say. Its devices' traps keep
+// going to the setup's trap address until they are pointed at the cluster's own, which is so when the
+// cluster's own is live (a machine of its own holds it) and it had none when monitoring started, as it
+// kept neither flow nor syslog then or didn't exist (`golive.baseline`). A cluster that kept one of
+// them then had its devices pointed at its own trap address already, and a save made before the
+// clusters were kept has none to say.
+function carriedTrapsText(s: NetworkAgentState, clusterId: string): string {
+  const before = s.golive.baseline?.clusters?.find(({ id }) => id === clusterId)
+  if (before !== undefined && (before.flow || before.syslog)) return ''
+  const own = clusterTrapAddress(s, clusterId)
+  const setup = trapAddress(s)
+  if (own === null || !own.live || setup === null) return ''
+  return ` Its devices' SNMP traps keep going to ${setup.ip} until you point them at ${own.ip}.`
+}
+
+// A cluster whose flow or syslog moved onto machines of its own after go live and whose machines aren't
+// all in (carriedClusters), once monitoring has started: one agent or machine issue for each, in the
+// order of step 2's list, that says where its devices send meanwhile ("Data center's flow is waiting
+// for its machines (0 of 3 in). Until they're in, its devices keep sending flow to your setup's
+// machines: point them at Data center's machines' addresses as each connects."), ending with a sentence
+// about its traps when they go there too (carriedTrapsText). It lists the cluster's id as `clusters`,
+// so the Overview shows the command that sets up its machines, and it goes once every place is held.
+function carriedProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
+  return carriedClusters(s).map(({ cluster, kinds, held, need }) => {
+    const [name, what] = [possessive(cluster.name), kinds.join(' and ')]
+    const text = `${name} ${what} ${kinds.length === 1 ? 'is' : 'are'} waiting for its machines ` +
+      `(${held} of ${need} in). Until they're in, its devices keep sending ${what} to your setup's ` +
+      `machines: point them at ${name} machines' addresses as each connects.` +
+      carriedTrapsText(s, cluster.id)
+    return { ...agentProblem(text), clusters: [cluster.id] }
+  })
+}
+
+// What the Overview says above the command of a problem that asks for a new machine.
+const NEW_MACHINE_LEAD = 'Run this command on a new machine.'
+
+// The devices moved to ping only after go live that the setup's SNMP machines still ping, once monitoring
+// has started (pingedMeanwhile, plan.ts): one agent or machine issue that says so while no Ping only
+// machine is connected ("58 devices moved to ping only are pinged by their SNMP machines until a Ping only
+// machine connects."). It lists no cluster (`clusters: []`), so the Overview shows the setup's own
+// command, the one a machine takes the Ping only role with, led in as one for a new machine. It goes once
+// a machine holds that role, and a device that SNMP polls again leaves its count.
+function pingedMeanwhileProblems(s: NetworkAgentState): Problem[] {
+  const n = s.golive.started ? pingedMeanwhile(s).length : 0
+  if (n === 0) return []
+  const text = `${countOf(n, 'device')} moved to ping only ${n === 1 ? 'is' : 'are'} pinged by ` +
+    `${n === 1 ? 'its' : 'their'} SNMP machines until a Ping only machine connects.`
+  return [{ ...agentProblem(text), clusters: [], lead: NEW_MACHINE_LEAD }]
+}
+
+// The kinds of data the cluster's devices may still send to the machines it had for them: those it kept
+// on machines of its own when monitoring started (`golive.baseline`) and doesn't keep now while the
+// setup still collects them, in the order flow, syslog. Like the carry (carriedClusters) it is worked
+// out from the state alone, so a cluster that never kept a kind, or was added after go live, has none
+// to say, and neither has a save made before the baseline kept its clusters.
+function movedBackKinds(s: NetworkAgentState, cluster: Cluster): DataKind[] {
+  const before = s.golive.baseline?.clusters?.find(({ id }) => id === cluster.id)
+  const collected = listenersInForce(s)
+  return (['flow', 'syslog'] as const).filter(
+    (kind) => before?.[kind] === true && collected[kind] && !keepsKind(s, cluster, kind),
+  )
+}
+
+// A cluster's machines that have no work, once monitoring has started: one agent or machine issue for
+// each cluster in force, in the order of step 2's list, naming the connected machines that are named for
+// it alone and hold no role, in the order they joined. That is so for the machines it had for a kind
+// that moved back to the setup's machines (movedBackKinds), which the setup's machines take at once, and
+// for any machine the cluster doesn't need. The line says where the devices that still send to those
+// machines go ("nyc-netagent-05, nyc-netagent-06 and nyc-netagent-07 were set up for Data center and have
+// no work now. If Data center's devices still send flow to them, point them at your setup's flow
+// machines. Run their command again without a cluster, or with another cluster's."), and, when the
+// cluster has no flow or syslog of its own left and traps are in force, where its traps go. It lists no
+// cluster (`clusters: []`), so the Overview shows the command of a machine set up for none. A machine
+// named for several clusters is left out, as its other clusters may still need it.
+function idleProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
+  return clustersInForce(s).flatMap((cluster) => {
+    const idle = clusterMachines(s, cluster.id).filter((name) => {
+      const machine = s.machines.find((m) => m.name === name)
+      return machine?.status === 'connected' && machine.clusters.length === 1 && roleOf(s, name) === null
+    })
+    if (idle.length === 0) return []
+    const [one, name, kinds] = [idle.length === 1, possessive(cluster.name), movedBackKinds(s, cluster)]
+    const what = kinds.join(' and ')
+    const setup = trapAddress(s)
+    const traps = kinds.length > 0 && setup !== null && clusterTrapAddress(s, cluster.id) === null
+    const text = `${listOf(idle)} ${one ? 'was' : 'were'} set up for ${cluster.name} and ` +
+      `${one ? 'has' : 'have'} no work now.` +
+      (kinds.length === 0 ? '' :
+        ` If ${name} devices still send ${what} to ${one ? 'it' : 'them'}, point them at your setup's ` +
+        `${what} machines.`) +
+      (traps ? ` Point ${name} SNMP traps at your setup's trap address, ${setup.address}.` : '') +
+      ` Run ${one ? 'its' : 'their'} command again without a cluster, or with another cluster's.`
+    return [{ ...agentProblem(text), clusters: [] }]
+  })
+}
+
+// The machines whose clusters have all been removed, once monitoring has started: the connected machines
+// named only for clusters removed after go live (`fleet.removedClusters`), which hold no role and poll
+// nothing (settleRoles). One agent or machine issue for each set of clusters the machines are named for,
+// in the order the first of its machines joined. It names the machines and the clusters ("nyc-netagent-02,
+// ... and nyc-netagent-08 were set up for Data center, which no longer exists. Point the devices it had at
+// your setup's flow and syslog machines, and their SNMP traps at your setup's trap address, 10.20.0.23 UDP
+// 162. Run their command again without a cluster, or with another cluster's."). The sentence about where
+// the devices point is there when a cluster kept flow or syslog on machines of its own when it was
+// removed, and names those kinds, flow then syslog, and the traps while they are in force (trapAddress).
+// It lists no cluster (`clusters: []`), so the Overview shows the command of a machine set up for none. A
+// machine still named for a cluster in force has work or waits for it, and one that has stopped
+// responding is the failure banner's (failureBanners, failover.ts).
+function removedProblems(s: NetworkAgentState): Problem[] {
+  const { removedClusters } = s.fleet
+  const gone = (id: string): boolean => Object.prototype.hasOwnProperty.call(removedClusters, id)
+  if (!s.golive.started) return []
+  const groups = new Map<string, { ids: readonly string[]; machines: string[] }>()
+  for (const { name, status, clusters } of s.machines) {
+    if (status !== 'connected' || clusters.length === 0 || !clusters.every(gone)) continue
+    const key = clusters.join(',')
+    const group = groups.get(key) ?? { ids: clusters, machines: [] }
+    group.machines.push(name)
+    groups.set(key, group)
+  }
+  const setup = trapAddress(s)
+  return [...groups.values()].map(({ ids, machines }) => {
+    const [one, once] = [machines.length === 1, ids.length === 1]
+    const kept = (kind: DataKind): boolean => ids.some((id) => removedClusters[id].kept.includes(kind))
+    const kinds = (['flow', 'syslog'] as const).filter(kept)
+    const traps = setup === null ? '' : `, and their SNMP traps at your setup's trap address, ${setup.address}`
+    const text = `${listOf(machines)} ${one ? 'was' : 'were'} set up for ` +
+      `${listOf(ids.map((id) => removedClusters[id].name))}, which no longer ${once ? 'exists' : 'exist'}.` +
+      (kinds.length === 0 ? '' :
+        ` Point the devices ${once ? 'it' : 'they'} had at your setup's ${kinds.join(' and ')} ` +
+        `machines${traps}.`) +
+      ` Run ${one ? 'its' : 'their'} command again without a cluster, or with another cluster's.`
+    return { ...agentProblem(text), clusters: [] }
   })
 }
 
@@ -216,10 +371,16 @@ function secretProblems(s: NetworkAgentState): Problem[] {
   return secretAlerts(s).map(({ lines }) => agentProblem(lines[0]))
 }
 
-// The agent and machine issues: the machines upgrading, the clusters waiting for their machines, then the
-// machines that can't read a secret.
+// The agent and machine issues: the machines upgrading, then the clusters waiting for their machines,
+// then those whose flow or syslog the setup's machines carry until their own are in, then the devices
+// moved to ping only that their SNMP machines ping until a Ping only machine connects, then the clusters'
+// machines that have no work, then the machines whose clusters were removed, and last the machines that
+// can't read a secret.
 function agentProblems(s: NetworkAgentState): Problem[] {
-  return [...upgradeProblems(s), ...waitingProblems(s), ...secretProblems(s)]
+  return [
+    ...upgradeProblems(s), ...waitingProblems(s), ...carriedProblems(s), ...pingedMeanwhileProblems(s),
+    ...idleProblems(s), ...removedProblems(s), ...secretProblems(s),
+  ]
 }
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent

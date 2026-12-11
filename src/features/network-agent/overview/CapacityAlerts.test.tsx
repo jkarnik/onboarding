@@ -135,6 +135,29 @@ test('raised flow alerts flow, names its machines, and Add a machine opens the c
   expect(screen.queryByRole('link', { name: 'Poll every 2 min' })).not.toBeInTheDocument()
 })
 
+test("the opened command is a part of the row under it, not in the message column beside the button", async () => {
+  const user = userEvent.setup()
+  updateState(() => raised())
+  const { container } = renderAlerts()
+
+  await user.click(within(rowOf(FLOW_ALERT)).getByRole('button', { name: 'Add a machine for flow' }))
+
+  // The column the message is in takes only the room the button leaves, so a command in it is cut
+  // off with the notes open; under the row it has the row's whole width.
+  const message = screen.getByText(FLOW_ALERT).parentElement as HTMLElement
+  const row = message.parentElement as HTMLElement
+  const box = container.querySelector('pre') as HTMLElement
+  expect(message.contains(box)).toBe(false)
+  expect(message.contains(screen.getByText(
+    'Run this command on the new machine: it joins and takes on part of the flow processing.',
+  ))).toBe(false)
+  const part = [...row.children].find((child) => child.contains(box)) as HTMLElement
+  expect(part).toHaveStyle({ flexBasis: '100%' })
+  expect(part.previousElementSibling).toContainElement(
+    within(row).getByRole('button', { name: 'Add a machine for flow' }),
+  )
+})
+
 test('Add a machine again closes the command', async () => {
   const user = userEvent.setup()
   updateState(() => raised())

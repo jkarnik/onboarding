@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateState } from '../data/networkAgentStore'
-import { changeDeviceCredentials } from '../logic/credentialAlerts'
+import { changeDeviceCredentials, credentialAlerts } from '../logic/credentialAlerts'
 import { failMachine } from '../logic/failover'
+import { removeCredential } from '../logic/monitor'
 import { advance } from '../logic/simulation'
 import { live } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
@@ -97,4 +98,34 @@ test('on the Overview the alerts follow the recovery panel and come before the p
   expect(follows(banner, screen.getByText(SWITCHED))).toBe(true)
   expect(follows(screen.getByText(SWITCHED), alert)).toBe(true)
   expect(follows(alert, problem)).toBe(true)
+})
+
+// Removing cred-1 leaves thousands of devices with no answer: one row for them with their count, "See them"
+// to open the list of their hostnames (the first 50), and the link to the credentials.
+test('an alert for several devices has See them, which lists the first hostnames, and the link', async () => {
+  const user = userEvent.setup()
+  const removed = removeCredential(lived(), 'cred-1')
+  const [alert] = credentialAlerts(removed)
+  updateState(() => removed)
+  renderAlerts()
+
+  expect(screen.getAllByRole('link', { name: 'Edit credentials' })).toHaveLength(1)
+  expect(screen.getByText(alert.text)).toBeInTheDocument()
+  expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+
+  const see = screen.getByRole('button', { name: 'See them' })
+  expect(see).toHaveAccessibleDescription(alert.text)
+  await user.click(see)
+
+  expect(screen.getAllByRole('listitem')).toHaveLength(50)
+  expect(screen.getAllByRole('listitem')[0]).toHaveTextContent(alert.devices![0])
+  expect(screen.getByText(/^Showing 50 of [\d,]+\.$/)).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Hide them' }))
+  expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+})
+
+test('an alert for one device has no list to open', () => {
+  updateState(() => changeDeviceCredentials(lived()))
+  renderAlerts()
+  expect(screen.queryByRole('button', { name: 'See them' })).not.toBeInTheDocument()
 })

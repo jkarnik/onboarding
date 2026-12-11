@@ -484,10 +484,12 @@ function settleOnce(state: NetworkAgentState): { settled: NetworkAgentState; wid
 // and then it fills a gap elsewhere or waits as a failover machine for the next one. The first
 // failover machine that is connected stands in for any machine and is never taken to fill a gap,
 // so a gap waits for another machine to join; one ahead of it that is down does not count, because
-// it could not stand in. A machine that is offline keeps its role and its slot, but while it is
-// down it is not put in a gap, because it could not do the work. A machine keeps its place while
-// nothing moves it: the places that stay keep their order, and a gap is filled at the end of the
-// list. When no machine moves and no takeover changes, the same state comes back.
+// it could not stand in. A setup machine that is offline keeps its role and its slot, but while it is
+// down it is not put in a gap, because it could not do the work. A cluster's machine that is offline
+// keeps its place only until a connected machine of the cluster with no role takes it (handBack,
+// fillClusters). A machine keeps its place while nothing moves it: the places that stay keep their
+// order, and a gap is filled at the end of the list. When no machine moves and no takeover changes,
+// the same state comes back.
 //
 // A waiting place that goes to a machine named for more clusters than it worked for (fillClusters)
 // widens to them, and the places that stay were read before it did: a machine of one of the added

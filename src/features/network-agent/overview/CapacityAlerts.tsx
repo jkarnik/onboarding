@@ -78,13 +78,14 @@ const TEXT: CSSProperties = { margin: 0 }
 const NEAR: CSSProperties = { margin: '4px 0 0' }
 const EFFECT: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSize: 13 }
 
-// The command, under the lines of the alert, when "Add a machine" has opened it: the lead-in, then the
+// The command, under the whole row of the alert (AlertRow's `below`, which has the row's gap above it,
+// so it has no margin), when "Add a machine" has opened it: the lead-in, then the
 // command with its token masked and a Copy button (InstallCommand), which puts the whole command on the
 // clipboard. The token is the one that works now: the first install's until a replacement has been
 // asked for, and the replacement's from then on. The command carries the setup's proxy and registry,
 // as step 1's does; with the company's registry and no address, InstallCommand puts its words in the
 // box and there is nothing to copy.
-const COMMAND: CSSProperties = { margin: '12px 0 0' }
+const COMMAND: CSSProperties = { margin: 0 }
 const LEAD: CSSProperties = { margin: '0 0 10px' }
 
 // The name of a cluster over its own command, when the alert is of clusters that share a machine and
@@ -154,23 +155,26 @@ function CapacityAlertRow({ alert, takesNext, machines, clusters }: {
       )}
     </>
   )
+  // The command goes under the whole row (AlertRow's `below`), not in the message's column: that
+  // column shares its line with the button and, with the notes open at 1280 px, a command in it is
+  // cut off.
+  const command = !open ? undefined : (
+    <div style={COMMAND}>
+      {clusters.length > 0
+        ? <CommandsOfClusters clusters={clusters} />
+        : (
+          <>
+            <p style={LEAD}>{leadInOf(alert.role, takesNext, machines.length === 0)}</p>
+            <InstallCommand />
+          </>
+        )}
+    </div>
+  )
   return (
-    <AlertRow action={options}>
+    <AlertRow action={options} below={command}>
       <p style={TEXT}>{alert.text}</p>
       {alert.nearText !== undefined && <p style={NEAR}>{namesKept(alert.nearText, machines)}</p>}
       {alert.pollLessText !== undefined && <p style={EFFECT}>{effectOf(alert.pollLessText)}</p>}
-      {open && (
-        <div style={COMMAND}>
-          {clusters.length > 0
-            ? <CommandsOfClusters clusters={clusters} />
-            : (
-              <>
-                <p style={LEAD}>{leadInOf(alert.role, takesNext, machines.length === 0)}</p>
-                <InstallCommand />
-              </>
-            )}
-        </div>
-      )}
     </AlertRow>
   )
 }

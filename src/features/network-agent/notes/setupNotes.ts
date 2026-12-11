@@ -1098,8 +1098,8 @@ const SIMPLE_SETUP_NOTES: Readonly<Partial<Record<SetupNoteKey, Note>>> = {
       {
         label: 'What happens',
         text:
-          'Every device is pinged and polled with SNMP at the intervals chosen here. With SNMP ' +
-          'turned off, every device is ping only.',
+          'Every device is pinged, and every device not on ping only is also polled with SNMP, at the ' +
+          'intervals chosen here. With SNMP turned off, every device is ping only.',
       },
       {
         label: 'Backend',
