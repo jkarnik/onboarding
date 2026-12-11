@@ -73,6 +73,15 @@ function normalizeEntries(saved: unknown, fits: (text: string) => boolean): Reco
 // read is read as one the sample has not met.
 const normalizeMatches = (saved: unknown) => normalizeEntries(saved, () => true)
 
+// The matches a saved snapshot found its devices with beyond the credentials it lists (`foundWith`): the
+// entries that read as an owner, a bar and a match, each once. Anything else is dropped, and a value that
+// is no list has none.
+function normalizeFoundWith(saved: unknown): string[] {
+  if (!Array.isArray(saved)) return []
+  const entries = saved.filter((entry): entry is string => typeof entry === 'string' && /^[^|]*\|[^|]+$/.test(entry))
+  return [...new Set(entries)]
+}
+
 // The fingerprints a saved snapshot kept for each of its credentials: those shaped as the discovery
 // writes them. A credential whose fingerprint can't be read has none, which reads as one that was not
 // edited in place.
@@ -82,7 +91,8 @@ const normalizeFingerprints = (saved: unknown) => normalizeEntries(saved, (text)
 // has no targets text to work from. The other fields come out at their defaults when they are
 // missing or of the wrong kind: nothing never scanned, no credentials, and flow and syslog off. The
 // credentials fingerprint, the two expected volumes, the clusters and the credentials' matches and
-// fingerprints have no default: a snapshot made before they were kept has none of them, and the live
+// fingerprints have no default (nor do the matches the devices were found with beyond the lists, left out
+// when there are none): a snapshot made before they were kept has none of them, and the live
 // step 2 reads a snapshot without one as unchanged in that respect (without the matches, every device in
 // the ranges is found), so one that is missing or damaged is left out and not made up. A volume is text
 // as typed, so any text is kept, whether or not it is a number. Fields that are not part of a snapshot
@@ -96,7 +106,7 @@ export function normalizeSnapshot(saved: unknown, traps?: boolean): DiscoverySna
   if (!isRecord(saved) || typeof saved.targetsText !== 'string') return null
   const {
     credentialIds, credentialsFingerprint, flowRate, syslogRate, clusters, credentialMatches,
-    credentialFingerprints,
+    credentialFingerprints, foundWith,
   } = saved
   const snapshot: DiscoverySnapshot = {
     targetsText: saved.targetsText,
@@ -119,6 +129,8 @@ export function normalizeSnapshot(saved: unknown, traps?: boolean): DiscoverySna
   if (matches !== null) snapshot.credentialMatches = matches
   const prints = normalizeFingerprints(credentialFingerprints)
   if (prints !== null) snapshot.credentialFingerprints = prints
+  const found = normalizeFoundWith(foundWith)
+  if (found.length > 0) snapshot.foundWith = found
   return snapshot
 }
 

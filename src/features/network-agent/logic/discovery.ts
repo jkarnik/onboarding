@@ -8,7 +8,7 @@ import type {
 import { clustersInForce, credentialsInForce } from './clusters'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
-import { acceptsMatch, credentialMatch, matchKey } from './deviceCredentials'
+import { NO_MATCH, acceptsMatch, credentialMatch, matchKey } from './deviceCredentials'
 import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
 import { parseVolume, startDiscoveryProblem } from './monitor'
@@ -136,8 +136,10 @@ function devicesPart(devices: ReadonlyArray<Readonly<Device>>): DevicesPart {
 }
 
 // Whether the device is tried with a credential that it accepts: the setup's list, or the cluster's own
-// when its address is in a cluster that has one, by the matches the snapshot kept. A snapshot that kept
-// none (a save made before they were kept) says nothing about credentials, so every device is found.
+// when its address is in a cluster that has one, by the matches the snapshot kept, or by one the snapshots
+// before it found devices with in the same list and it no longer holds (`foundWith`, one entry for the
+// owner of the list, null for the setup's, and the match). A snapshot that kept no matches (a save made
+// before they were kept) says nothing about credentials, so every device is found.
 function answersToCredential(
   device: Readonly<Device>, address: number, snapshot: DiscoverySnapshot, clusters: readonly ClusterRanges[],
 ): boolean {
@@ -146,7 +148,11 @@ function answersToCredential(
   const own = clusters.find(({ entries }) => inTargets(entries, address))?.cluster
   const ids = own?.credentialIds ?? snapshot.credentialIds
   const owner = own?.credentialIds ? own.id : null
-  return ids.some((id) => acceptsMatch(device, credentialMatches[matchKey(owner, id)] ?? ''))
+  return ids.some((id) => acceptsMatch(device, credentialMatches[matchKey(owner, id)] ?? '')) ||
+    (snapshot.foundWith ?? []).some((kept) => {
+      const at = kept.indexOf('|')
+      return kept.slice(0, at) === (owner ?? '') && acceptsMatch(device, kept.slice(at + 1))
+    })
 }
 
 function buildScope(snapshot: DiscoverySnapshot): Scope {
@@ -172,11 +178,12 @@ function buildScope(snapshot: DiscoverySnapshot): Scope {
 }
 
 // Everything buildScope reads of a snapshot, as one text: the texts, the clusters' ranges and never-scan
-// lists, the lists of credentials, and the matches. Two snapshots with the same key have the same scope.
+// lists, the lists of credentials, the matches, and the matches kept for devices found. Two snapshots with
+// the same key have the same scope.
 function scopeKey(snapshot: DiscoverySnapshot): string {
-  const { targetsText, neverScanText, credentialIds, credentialMatches, clusters } = snapshot
+  const { targetsText, neverScanText, credentialIds, credentialMatches, clusters, foundWith } = snapshot
   return JSON.stringify([
-    targetsText, neverScanText, credentialIds, credentialMatches ?? null,
+    targetsText, neverScanText, credentialIds, credentialMatches ?? null, foundWith ?? null,
     clusters?.map(
       ({ id, targetsText: ranges, neverScanText: skipped, credentialIds: own }) => [id, ranges, skipped, own],
     ) ?? null,
@@ -638,13 +645,11 @@ export function foundAtBaseline(baseline: DiscoverySnapshot): ReadonlySet<string
 let keptCached: { scope: Scope; baseline: DiscoverySnapshot; result: Scope } | null = null
 
 // The scope with the devices go live found kept: a device the baseline found stays found while the
-// snapshot still scans its address, whatever the credentials the snapshot lists answer. Saving step 2
-// with a credential removed, or edited in place, builds the snapshot's own scope from the credentials it
-// now lists, which leaves the devices that answered only the old one out, and a device found stays found
-// (spec §5): it goes through its allowed list (answeredTo) and is only pinged when none works. The
-// devices the snapshot's credentials find that the baseline did not, such as the ones a credential added
-// since finds, are in the scope already. Before go live there is no baseline, and a snapshot that is the
-// baseline keeps nothing more: the scope comes back as it is.
+// snapshot still scans its address, whatever the credentials the snapshot lists answer, which is what
+// keeps it when its cluster, and so the list it is tried with, changes (`foundWith` keeps the matches of
+// a list by the list's owner). The devices found since go live are the snapshot's own (credentials it lists
+// or keeps in `foundWith`). Before go live there is no baseline, and a snapshot that is the baseline keeps
+// nothing more: the scope comes back as it is.
 function withBaselineKept(
   scope: Scope, snapshot: DiscoverySnapshot, baseline: DiscoverySnapshot | null,
 ): Scope {
@@ -665,9 +670,9 @@ function withBaselineKept(
 }
 
 // The scope of the snapshot as it stands in force: what the last discovery found (a credential removed
-// from step 2 takes none of it out, withBaselineKept), less what a scan of added ranges that is still
-// under way has not found (withoutHeldBack). The devices found go through the list they now have
-// (answeredTo), and one that answers none is only pinged (credentialAlerts.ts).
+// from step 2 takes none of it out, foundWith and withBaselineKept), less what a scan of added ranges
+// that is still under way has not found (withoutHeldBack). The devices found go through the list they
+// now have (answeredTo), and one that answers none is only pinged (credentialAlerts.ts).
 function scopeNow(s: NetworkAgentState, snapshot: DiscoverySnapshot): Scope {
   const kept = withBaselineKept(scopeOf(snapshot), snapshot, s.golive.baseline)
   return withoutHeldBack(kept, snapshot, s.discovery.extraScan)
@@ -935,18 +940,42 @@ function scanAfterSave(
   return under === null || kept.length === 0 ? null : { ranges: kept, ticks: under.ticks }
 }
 
+// The cluster whose list a key of `credentialMatches` is from (matchKey), '' for the setup's.
+const ownerOfKey = (key: string): string => key.includes(':') ? key.slice(0, key.lastIndexOf(':')) : ''
+
+// The snapshot to save with the devices the one in force found kept (spec §5: a device found stays found,
+// whatever the credentials answer): from go live on, each credential the one in force held that the new
+// one doesn't, because it was removed, or edited in place to another, goes into `foundWith` with the owner
+// of its list, so the devices that accepted it are still found in the ranges the new one scans, and they
+// are tried with the list the new one has. The entries already kept stay. Before go live a save scans
+// again with the lists as they stand, and the snapshot comes back as it is. An entry the new one lists
+// again, for the same owner, is not kept: putting a credential back leaves the snapshot as it was.
+function withFoundKept(
+  snapshot: DiscoverySnapshot, current: DiscoverySnapshot, started: boolean,
+): DiscoverySnapshot {
+  if (!started) return snapshot
+  const listed = snapshot.credentialMatches ?? {}
+  const held = new Set(Object.entries(listed).map(([key, match]) => `${ownerOfKey(key)}|${match}`))
+  const dropped = Object.entries(current.credentialMatches ?? {})
+    .filter(([key, match]) => match !== NO_MATCH && listed[key] !== match)
+    .map(([key, match]) => `${ownerOfKey(key)}|${match}`)
+  const foundWith = [...new Set([...(current.foundWith ?? []), ...dropped])].filter((kept) => !held.has(kept)).sort()
+  return foundWith.length === 0 ? snapshot : { ...snapshot, foundWith }
+}
+
 // Saves step 2 once the first discovery is done, which is what its button does then, before go live as
 // after. The discovery stays done and takes step 2 as its snapshot, with the ticks that snapshot needs,
 // so a reload gives the same state back. The devices outside the new ranges and the new never-scan list
 // are no longer found at once, and the plan re-sizes. When something is newly scanned, its scan starts
 // at no ticks and its devices are not found until it ends (scanAfterSave tells what becomes of a scan
 // already under way). With nothing to save, before the first discovery is done, or with a step 2 that
-// can't be saved, the same state comes back.
+// can't be saved, the same state comes back. From go live on, the new snapshot keeps the devices the
+// one before found (withFoundKept).
 export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
   const action = liveMonitorAction(s)
   const current = s.discovery.snapshot
   if (action === 'none' || current === null) return s
-  const snapshot = snapshotOfStep2(s)
+  const snapshot = withFoundKept(snapshotOfStep2(s), current, s.golive.started)
   const added = action === 'discover' ? addedRanges(current, snapshot) : []
   const extraScan = scanAfterSave(s.discovery.extraScan, snapshot, added)
   return { ...s, discovery: { ...s.discovery, snapshot, ticks: snapshotTicks(snapshot), extraScan } }
