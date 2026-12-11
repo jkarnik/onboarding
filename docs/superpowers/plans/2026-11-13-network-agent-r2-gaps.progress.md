@@ -95,7 +95,10 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | 05 ping sizing | gaps `a05` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | **landed** (3767b58; landing merges 140de6b, 1aee4e6, suite 208 / 4,829 at the lane) |
 | 03 step 2 | gaps `a03` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | **landed** (landing merges 89015f9, 844c5c4 and their commits; suite 208 / 4,768 at the lane) |
 | 04 step 4 | — | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | landed (2861832); phase end clean after one fix wave (deffa11..225832b); landing merge with 08's carries (69add9f..b52a279, 5,117 tests) |
-| 06 step 6 with clusters | gaps `a06` (network-agent-r2-gaps-06, from 04's lane at b60c8bc) and side `a06-B` (…-06-B) | main `.superpowers/sdd/2026-11-13-…-06-step-6-clusters/` | T1 and T4 done (T4 merged, a6ff6bd); T2 built (d8de987), review running; T2b in a06 and T7 in a06-B running |
+| 06 step 6 with clusters | gaps `a06` (network-agent-r2-gaps-06, from 04's lane at b60c8bc) | main `.superpowers/sdd/2026-11-13-…-06-step-6-clusters/` | all 11 tasks done (T8 847951b); phase-end review running (opus) |
+| 07 Overview status and alerts | gaps `a07` (network-agent-r2-gaps-07, from 06's lane at 37db40a) and side `a07-B` (…-07-B, with 06 T6 merged) | main `.superpowers/sdd/2026-11-13-…-07-overview/` | T1–T3 done; T4 (a07) and T3b (a07-B) running; T5 split into a logic and a screens piece |
+| 09 editing after go live | gaps `a09` and `a09-B` (…-09, …-09-B, from 06's lane at 847951b with 07 T1 merged) | main `.superpowers/sdd/2026-11-13-…-09-editing-live/` | pre-flight done (rulings E1–E19, two new tasks 5 and 6); early pieces running: T1-i (a09), T6 (a09-B); the rest waits for 07 T1–T5 |
+| 16 secret managers | gaps `a16` (network-agent-r2-gaps-16, from 06's lane at 847951b with 07 T1 merged) | main `.superpowers/sdd/2026-11-13-…-16-secret-managers/` | pre-flight done (rulings S1–S12); T1–T8 run early, T1 running; T9–T11 wait for 07, T12 for 10, T13 for 07 T9 and T11 |
 | 08 registry, summary, history | — | main `.superpowers/sdd/2026-11-13-…-08-registry-summary-history/` | landed (9829212); phase end clean after one fix wave (c5818e1..6f33ebf, 4,961 tests) |
 | 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
 | 06b | — | — | merged (62ba21a) |
@@ -108,6 +111,8 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 2026-12-10 ~20:05 — 05 landed (3767b58). 08 started beside 04 (its two chains share no file, so they run at once); 06 waits for 04's Task 4b.
 - 2026-12-11 ~04:25 — 08 landed (9829212) after its phase end and one fix wave; the 04/08 cross-carries go to 04's landing merge. 04 in its phase-end fix wave; 06 T1, T4 and T7 done, T2 in fix round 1, T2b running.
 - 2026-12-11 ~06:45 — 04 landed (2861832) after its phase end, its landing merge with 08 in and the 04/08 carries. 06 T1–T4b, T5b and T7 done; T5 running; 06 merges deployment (04 and 08 in) before it lands.
+- 2026-12-11 ~08:05 — 06 T6 done (2e62d59, review running) and its deployment merge's cycle fix merged into the lane (089fb93); T8 running beside T6's review. 07 started early in a07 from 06's lane (37db40a) after its pre-flight (rulings Q1–Q24); T1 running. Early pre-flights of 09 and 16 running, to find tasks that can start before 07 and 10 land.
+- 2026-12-11 ~10:00 — 06 done (T8 847951b), phase-end review running. 07 T1–T3 done; T4 and T3b running in two lanes. The early pre-flights of 09 and 16 found work that needn't wait: 09's T1 (split in three), T6 and T5 (two new tasks for the 09 carries), and 16's T1–T8 start now from 06's lane with 07 T1 merged in.
 
 **2026-12-10 ~16:10 — two more tasks beside others.**
 - Ruling: 09 T12 runs now in a side worktree beside 15 T8 — why: their files don't overlap and T12's inputs are in f3b07f4 — cost if wrong: one conflict at the side merge. 

@@ -3,13 +3,19 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
-import { getState } from '../data/networkAgentStore'
+import { getState, updateState } from '../data/networkAgentStore'
 import { PING_ALWAYS_ON } from '../logic/polling'
+import { setSetupMode } from '../logic/setup'
 import { PollingDefaults } from './PollingDefaults'
 
 beforeEach(() => localStorage.clear())
 
-const TITLE = 'How every device is monitored, unless its profile says otherwise'
+// A new setup is simple, which has no polling per profile, so its title says nothing of a profile.
+// `TITLE_ADVANCED` is the title of an advanced setup, where a profile can say otherwise.
+const TITLE = 'How every device is monitored'
+const TITLE_ADVANCED = 'How every device is monitored, unless its profile says otherwise'
+
+const makeAdvanced = () => updateState((s) => setSetupMode(s, 'advanced'))
 
 // The panel with the notes off. The tests that are not about the notes use it, because the cards of
 // the notes are long text that a query could match.
@@ -58,6 +64,21 @@ test('its title is at the level the page asks for', () => {
   render(<PollingDefaults level={2} />)
   expect(screen.getByRole('heading', { level: 2, name: TITLE })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
+})
+
+// A simple setup has no polling per profile, so the title leaves out "unless its profile says otherwise",
+// which an advanced setup keeps.
+test('its title says nothing of a profile in a simple setup and keeps it in an advanced one', () => {
+  expect(getState().mode).toBe('simple')
+  const { unmount } = renderPanel()
+  expect(screen.getByRole('heading', { level: 3, name: 'How every device is monitored' })).toBeInTheDocument()
+  expect(screen.queryByText(/unless its profile says otherwise/)).not.toBeInTheDocument()
+  unmount()
+
+  makeAdvanced()
+  renderPanel()
+  expect(screen.getByRole('heading', { level: 3, name: TITLE_ADVANCED })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: TITLE })).not.toBeInTheDocument()
 })
 
 test('changing an interval saves it', async () => {
@@ -216,7 +237,7 @@ test('pins the defaults, the one-entity, the Ping always on and the offline note
 
   expect(cardNames()).toEqual([
     'Note 1: Ping and SNMP: one entity',
-    'Note 2: Defaults and overrides',
+    'Note 2: Defaults',
     'Note 3: Ping always on',
     'Note 4: Offline after missed pings',
   ])
@@ -260,4 +281,49 @@ test('pins the offline note on the offline count row', () => {
   expect(offlineRow).not.toContainElement(pingEvery())
   expect(offlineRow).not.toContainElement(snmpEvery())
   expect(offlineRow).not.toContainElement(pin(3))
+})
+
+// The cards of the notes, with their words, by the name the card is labelled with.
+const cardWords = () =>
+  Object.fromEntries(
+    screen.queryAllByLabelText(/^Note \d+: /).map((card) => [card.getAttribute('aria-label'), card.textContent ?? '']),
+  )
+
+// An advanced setup keeps the notes about a profile's own interval and its override, and the title of the
+// defaults' note says overrides.
+test('in an advanced setup the notes keep their sentences about a profile and its override', () => {
+  makeAdvanced()
+  renderNoted()
+
+  expect(cardNames()).toEqual([
+    'Note 1: Ping and SNMP: one entity',
+    'Note 2: Defaults and overrides',
+    'Note 3: Ping always on',
+    'Note 4: Offline after missed pings',
+  ])
+  const words = cardWords()
+  expect(words['Note 2: Defaults and overrides']).toContain("A profile shows Default until it's given its own interval")
+  expect(words['Note 2: Defaults and overrides']).toContain("Each device's polling comes from its profile's override")
+  expect(words['Note 3: Ping always on']).toContain('SNMP can still be off by default or per profile')
+  expect(words['Note 4: Offline after missed pings']).toContain('A profile that pings at its own interval goes offline')
+  expect(screen.getByRole('heading', { level: 3, name: TITLE_ADVANCED })).toBeInTheDocument()
+})
+
+// A simple setup has no polling per profile, so no sentence of the defaults' notes is about one, and each
+// keeps the sentences that are about the defaults.
+test("in a simple setup the defaults' notes leave out a profile's interval and override and keep the rest", () => {
+  expect(getState().mode).toBe('simple')
+  renderNoted()
+
+  const words = cardWords()
+  expect(Object.keys(words)).toHaveLength(4)
+  for (const [name, text] of Object.entries(words)) {
+    expect(text, name).not.toMatch(/profile|override|own interval|per profile/i)
+  }
+  expect(words['Note 2: Defaults']).toContain('A change reaches the machines with no restart')
+  expect(words['Note 2: Defaults']).toContain('polling twice as often doubles the SNMP load')
+  expect(words['Note 3: Ping always on']).toContain("Ping can't be turned off")
+  expect(words['Note 3: Ping always on']).toContain('SNMP can still be off by default, which makes devices ping only.')
+  expect(words['Note 4: Offline after missed pings']).toContain('A device shows offline after this many missed pings in a row')
+  expect(words['Note 4: Offline after missed pings']).toContain('One number for the whole setup.')
 })

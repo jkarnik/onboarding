@@ -8,7 +8,7 @@ import { ProfileEditorPage } from '../editor/ProfileEditorPage'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { collectorPlan } from '../logic/plan'
 import { PING_ALWAYS_ON } from '../logic/polling'
-import { completeStep, setupPath, startSetup } from '../logic/setup'
+import { completeStep, setSetupMode, setupPath, startSetup } from '../logic/setup'
 import { connectInRegion, filledSample, liveOver } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
@@ -17,14 +17,18 @@ beforeEach(() => localStorage.clear())
 afterEach(() => vi.unstubAllGlobals())
 
 const LEAD = 'Check the profiles in use and choose how often each one polls.'
+const LEAD_SIMPLE = 'Check the profiles in use and how often devices are polled.'
 const LATER_NOTE = 'Nothing here blocks go live. You can come back from Devices and Profiles.'
 const DEFAULTS = 'How every device is monitored, unless its profile says otherwise'
+const DEFAULTS_SIMPLE = 'How every device is monitored'
 const REVIEW = setupPath('review')
 
 // A demo on step 5, Review and customize: the presenter's sample in step 2 (flow on) and discovery run
 // to the end, so all 10,214 devices and 37 flow senders are found, and the saved step moved up to Review
-// as the four Continue buttons before it would leave it.
-function atReview() {
+// as the four Continue buttons before it would leave it. A new setup is simple, so `atReviewSimple` is the
+// step of a simple setup, which has no lists and no customizing on its profiles; `atReview` is the advanced
+// one.
+function atReviewSimple() {
   updateState(startSetup)
   updateState(connectInRegion)
   updateState(filledSample)
@@ -33,6 +37,11 @@ function atReview() {
   for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {
     updateState((s) => completeStep(s, step))
   }
+}
+
+function atReview() {
+  atReviewSimple()
+  updateState((s) => setSetupMode(s, 'advanced'))
 }
 
 // Says where the router is (path and query), so a test can read what a click wrote to the address.
@@ -140,6 +149,61 @@ test('has the defaults and the profiles, no tabs', () => {
   expect(screen.queryByText(LATER_NOTE)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
+})
+
+// A simple setup's step 5 is the same screen without what a simple setup lacks: its lead leaves out choosing
+// how often each profile polls, and its table has no lists, no Customize, Edit or Reset to standard and no
+// note on them. The defaults are all there, the offline count too.
+test('in a simple setup the step has the defaults and a table with no lists or customizing', () => {
+  atReviewSimple()
+  expect(getState().mode).toBe('simple')
+  renderStep()
+
+  expect(screen.getByText(LEAD_SIMPLE)).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.queryByText(LEAD)).not.toBeInTheDocument()
+  const title = screen.getByRole('heading', { level: 2, name: 'Review and customize' })
+  const defaults = screen.getByRole('heading', { level: 3, name: DEFAULTS_SIMPLE })
+  const heading = screen.getByRole('heading', { level: 3, name: 'Profiles' })
+  expectInOrder(title, defaults, heading, profilesTable(), stuckBar())
+  expect(screen.getByRole('checkbox', { name: 'SNMP' })).toBeChecked()
+  expect(screen.getByRole('combobox', { name: 'SNMP interval' })).toHaveDisplayValue('1 min')
+  expect(screen.getByRole('combobox', { name: 'Missed pings before offline' })).toHaveDisplayValue('3 missed pings')
+
+  expect(profileGroups()).toHaveLength(31)
+  expect(screen.queryAllByRole('combobox', { name: /^(Ping|SNMP) for / })).toEqual([])
+  for (const name of ['Customize', 'Edit', 'Reset to standard']) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  }
+  expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
+})
+
+test("in a simple setup the step's notes leave out the one on Customize and Local profiles", () => {
+  atReviewSimple()
+  renderStep()
+  act(() => setNotesOn(true))
+
+  expect(screen.getAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))).toEqual([
+    'Note 1: Ping and SNMP: one entity',
+    'Note 2: Defaults',
+    'Note 3: Ping always on',
+    'Note 4: Offline after missed pings',
+    'Note 5: Drafted profiles',
+  ])
+})
+
+// A simple setup has no polling per profile, so the notes on the defaults say nothing of a profile's own
+// interval or override, or of SNMP turned off for a profile.
+test('in a simple setup the notes on the defaults say nothing of polling per profile', () => {
+  atReviewSimple()
+  renderStep()
+  act(() => setNotesOn(true))
+
+  for (const name of ['Note 1: Ping and SNMP: one entity', 'Note 2: Defaults', 'Note 3: Ping always on', 'Note 4: Offline after missed pings']) {
+    expect(screen.getByLabelText(name).textContent, name).not.toMatch(/profile|override|own interval|per profile/i)
+  }
+  expect(screen.getByLabelText('Note 3: Ping always on')).toHaveTextContent(
+    'SNMP can still be off by default, which makes devices ping only.',
+  )
 })
 
 // The defaults' controls are named SNMP, Ping interval and SNMP interval (Ping has the word and no box),

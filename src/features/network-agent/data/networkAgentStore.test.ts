@@ -1821,7 +1821,8 @@ test('repairs the customized profiles and the polling on their own', () => {
 test('keeps the polling the customer set through a reload', () => {
   updateState((s) => {
     const slower = setOverride(setOverride(s, 'ruckus-icx', 'snmp', 120), 'northlink-lte-200', 'snmp', 'off')
-    return setDefault(slower, 'ping', { on: true, seconds: 10 })
+    // Overrides belong to an advanced setup: a simple save that holds them loads as advanced.
+    return setDefault({ ...slower, mode: 'advanced' }, 'ping', { on: true, seconds: 10 })
   })
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
