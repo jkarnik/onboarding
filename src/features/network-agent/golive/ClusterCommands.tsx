@@ -44,8 +44,9 @@ const machinesText = (count: number): string => `${count} ${count === 1 ? 'machi
 
 // Whether a cluster is small enough to share a machine with another small one: its load is at most
 // half of what one machine takes, and it keeps neither flow nor syslog on machines of its own (those
-// machines are its alone).
-function canShare(s: NetworkAgentState, plan: ClusterPlan): boolean {
+// machines are its alone). The Demo's "Connect a cluster's machine" offers the small clusters together by
+// the same measure.
+export function canShare(s: NetworkAgentState, plan: ClusterPlan): boolean {
   return plan.load <= COLLECTOR_LIMIT / 2 && KINDS.every((kind) => !keepsKind(s, plan.cluster, kind))
 }
 

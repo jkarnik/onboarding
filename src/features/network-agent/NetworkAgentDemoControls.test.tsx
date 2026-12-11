@@ -11,6 +11,7 @@ import {
 } from './data/networkAgentStore'
 import type { DraftModelId } from './data/profiles'
 import { LAB_TARGETS_TEXT } from './data/sampleData'
+import { newClusterDraft, saveCluster } from './logic/clusterEdits'
 import { startRoles } from './logic/containers'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
@@ -19,6 +20,7 @@ import { failMachine } from './logic/failover'
 import { REGION_FIRST, connectAgentNow, setInstallRegion } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
+import { placesOf } from './logic/places'
 import { startReplacement } from './logic/recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from './logic/roleCapacity'
 import { roleOf } from './logic/roles'
@@ -28,8 +30,9 @@ import { startSetup } from './logic/setup'
 import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
-  DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, discovered, filledSample,
-  nameOf, running, savedAs, settle, startedFleet, withMachines, withStatus,
+  DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, dcJoined, discovered,
+  filledSample, lastMachine, nameOf, running, sampleReady, savedAs, settle, startedFleet,
+  withClustersLive, withDataCenter, withMachines, withStatus,
 } from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -1126,4 +1129,120 @@ test('Reset demo to empty clears every setup, and the profiles they share', asyn
   // The Demo now acts on that empty setup, which has nothing to connect, fill or skip.
   expect(connectButton()).toBeDisabled()
   expect(fillButton()).toBeDisabled()
+})
+
+// "Connect a cluster's machine" (step 6): a machine joins named for the cluster picked in the "Cluster"
+// list, which offers each cluster still short of a machine and, when two or more small ones are short,
+// those together. Off when no cluster is short.
+const clusterButton = () => screen.getByRole('button', { name: "Connect a cluster's machine" })
+const clusterList = () => screen.getByRole('combobox', { name: 'Cluster' }) as HTMLSelectElement
+const clusterChoices = () =>
+  within(clusterList()).queryAllByRole('option').map((option) => option.textContent)
+
+// The sample with a cluster saved as step 2's Save cluster saves it: its name, its ranges and the
+// setup's credentials. A save that is refused fails the test, as a fixture with no cluster would pass
+// for the wrong reason.
+function savedCluster(s: NetworkAgentState, name: string, targetsText: string): NetworkAgentState {
+  const saved = saveCluster(s, { ...newClusterDraft(), name, targetsText })
+  if (saved === s) throw new Error(`the demo could not save the cluster ${name}`)
+  return saved
+}
+
+// The presenter's sample with two small clusters, Stores north and Stores south (two stores' ranges
+// each), discovery run to the end.
+const smallClusters = (): NetworkAgentState => {
+  const north = savedCluster(sampleReady(), 'Stores north', '10.64.60.0/25')
+  return settle(skipDiscovery(startDiscovery(savedCluster(north, 'Stores south', '10.64.60.128/25'))))
+}
+
+test('Connect a cluster\'s machine offers West and North, and joins a machine named for the one picked', async () => {
+  const user = userEvent.setup()
+  updateState(() => withClustersLive())
+  render(<NetworkAgentDemoControls />)
+
+  // Each takes most of a machine, so neither is small and there is no list of both.
+  expect(clusterChoices()).toEqual(['West', 'North'])
+  expect(clusterButton()).toBeEnabled()
+
+  await user.click(clusterButton())
+
+  // The first choice, West: the machine joins named for it, as its command names it, and polls for it.
+  expect(lastMachine(getState()).clusters).toEqual(['west'])
+  expect(lastMachine(getState()).name).toBe(nameOf(2))
+  expect(roleOf(getState(), nameOf(2))).toEqual({ role: 'snmp', slot: placesOf(getState(), 'snmp', 'west')[0] })
+  // West has its machine, so only North is short, and picking it joins the next machine for North.
+  expect(clusterChoices()).toEqual(['North'])
+  await user.click(clusterButton())
+  expect(lastMachine(getState()).clusters).toEqual(['north'])
+  expect(getState().machines).toHaveLength(3)
+})
+
+test('Connect a cluster\'s machine joins for the cluster the list is on', async () => {
+  const user = userEvent.setup()
+  updateState(() => withClustersLive())
+  render(<NetworkAgentDemoControls />)
+
+  await user.selectOptions(clusterList(), 'North')
+  await user.click(clusterButton())
+
+  expect(lastMachine(getState()).clusters).toEqual(['north'])
+  expect(clusterChoices()).toEqual(['West'])
+})
+
+test('Connect a cluster\'s machine offers small clusters together, and joins one machine named for both', async () => {
+  const user = userEvent.setup()
+  updateState(() => smallClusters())
+  render(<NetworkAgentDemoControls />)
+
+  expect(clusterChoices()).toEqual(['Stores north', 'Stores south', 'Stores north + Stores south'])
+
+  await user.selectOptions(clusterList(), 'Stores north + Stores south')
+  await user.click(clusterButton())
+
+  // One machine, named for both, takes a place of each one's SNMP polling, and neither is short now.
+  expect(lastMachine(getState()).clusters).toEqual(['stores-north', 'stores-south'])
+  expect(getState().machines).toHaveLength(2)
+  expect(placesOf(getState(), 'snmp', 'stores-north')).toEqual(placesOf(getState(), 'snmp', 'stores-south'))
+  expect(clusterChoices()).toEqual([])
+  expect(clusterButton()).toBeDisabled()
+  expect(clusterList()).toBeDisabled()
+})
+
+test("Connect a cluster's machine joins Data center's first SNMP polling machine, then its other kinds", async () => {
+  const user = userEvent.setup()
+  updateState(() => withDataCenter())
+  render(<NetworkAgentDemoControls />)
+  expect(clusterChoices()).toEqual(['Data center'])
+
+  await user.click(clusterButton())
+
+  // The machine takes the first of the cluster's SNMP polling places.
+  const first = placesOf(getState(), 'snmp', 'data-center')[0]
+  expect(lastMachine(getState()).clusters).toEqual(['data-center'])
+  expect(roleOf(getState(), lastMachine(getState()).name)).toEqual({ role: 'snmp', slot: first })
+  // It is short of more, its other SNMP polling machines, flow and syslog, so it is still offered.
+  expect(clusterChoices()).toEqual(['Data center'])
+})
+
+test("Connect a cluster's machine is off once every machine a cluster needs has joined", () => {
+  updateState(() => dcJoined())
+  render(<NetworkAgentDemoControls />)
+
+  expect(clusterChoices()).toEqual([])
+  expect(clusterButton()).toBeDisabled()
+  expect(clusterList()).toBeDisabled()
+})
+
+test("Connect a cluster's machine is off with no cluster, and while discovery is not done", () => {
+  updateState(() => discovered())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(clusterChoices()).toEqual([])
+  expect(clusterButton()).toBeDisabled()
+  unmount()
+
+  // A cluster is saved and discovery has started: the plan is not known, so no machine is named for it.
+  updateState(() => startDiscovery(savedCluster(sampleReady(), 'West', '10.64.0.0/22')))
+  render(<NetworkAgentDemoControls />)
+  expect(clusterChoices()).toEqual([])
+  expect(clusterButton()).toBeDisabled()
 })

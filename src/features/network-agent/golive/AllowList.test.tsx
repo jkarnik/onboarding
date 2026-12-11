@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -118,16 +118,18 @@ test('a setup with no cluster has the one list, of all devices', () => {
 // The router's two coming behaviors are switched on to keep its warnings out of the test output.
 const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
 
-// A setup with clusters has two SNMP polling rows in the provision table, which the machine cards key
-// by their role and draw a warning for (RoleMachineCards), so step 6 is shown here for a setup without
-// clusters: its block is the one list.
-test('step 6 shows the block after the command and before the machines', () => {
-  updateState(() => joinMachine(discovered()))
-  render(
+// The block sits between the command and the machines on step 6, whether or not the setup has clusters.
+function renderStep6(state: NetworkAgentState) {
+  updateState(() => state)
+  return render(
     <MemoryRouter future={ROUTER_FUTURE}>
       <StepGoLive onBack={() => {}} onContinue={() => {}} />
     </MemoryRouter>,
   )
+}
+
+test('step 6 shows the block after the command and before the machines', () => {
+  renderStep6(joinMachine(discovered()))
 
   const command = screen.getByRole('region', { name: 'Run this on each machine' })
   const block = screen.getByRole('region', { name: HEADING })
@@ -139,4 +141,21 @@ test('step 6 shows the block after the command and before the machines', () => {
   ])
   expect(within(block).getByRole('button', { name: 'Copy addresses for all devices' }))
     .toBeInTheDocument()
+})
+
+test("step 6 with clusters lists each cluster's devices, and prints no warning about keys", () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  renderStep6(withFailover())
+
+  const block = screen.getByRole('region', { name: HEADING })
+  expect(within(block).getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
+    'Devices in West', 'Devices in North', 'Devices in no cluster',
+  ])
+  const command = screen.getByRole('region', { name: 'Run this on each machine for devices in no cluster' })
+  const machines = screen.getByRole('heading', { level: 3, name: /^Machines · / })
+  expect(command.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(block.compareDocumentPosition(machines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // The table's rows and the machines' groups are keyed by what they are, so React has nothing to say.
+  expect(error).not.toHaveBeenCalled()
+  error.mockRestore()
 })
