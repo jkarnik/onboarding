@@ -1503,6 +1503,23 @@ test('Run the command again on the listed machines is on with a machine listed, 
   expect(rerunButton()).toBeDisabled()
 })
 
+// Step 1 lists the machines before monitoring starts, so the control must work there too: it reads
+// the reducer alone, with no start check.
+test('Run the command again on the listed machines is on before monitoring starts', async () => {
+  const user = userEvent.setup()
+  const planned = fillSampleMonitor(connectInRegion(startSetup({ ...initialState(), mode: 'advanced' })))
+  updateState(() => listedFirst(planned))
+  render(<NetworkAgentDemoControls />)
+  expect(getState().golive.started).toBe(false)
+  expect(rerunMachines(getState())).toEqual(['nyc-netagent-01'])
+  expect(rerunButton()).toBeEnabled()
+
+  await user.click(rerunButton())
+
+  expect(rerunMachines(getState())).toEqual([])
+  expect(rerunButton()).toBeDisabled()
+})
+
 test('Run the command again on the listed machines is off with no machine listed', () => {
   updateState(() => secretLive())
   render(<NetworkAgentDemoControls />)
