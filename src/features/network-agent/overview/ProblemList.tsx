@@ -63,7 +63,7 @@ const AGAIN = 'Run this command again on each machine, without a cluster.'
 
 // The devices of a problem, as a list of their hostnames, and under it, when it is cut short, how many
 // there are in all.
-function DeviceList({ devices }: { devices: readonly string[] }) {
+export function DeviceList({ devices }: { devices: readonly string[] }) {
   return (
     <>
       <ul style={LIST}>
@@ -79,7 +79,7 @@ function DeviceList({ devices }: { devices: readonly string[] }) {
 // The button that opens and closes the list of the devices: "See them" and "Hide them" ("See it" and
 // "Hide it" for the one device), marked expanded or not, with the list it opens as what it controls.
 // It is described by the problem's sentence, since a page can have more than one of them.
-function SeeThem({ count, open, listId, textId, onToggle }: {
+export function SeeThem({ count, open, listId, textId, onToggle }: {
   count: number; open: boolean; listId: string; textId: string; onToggle: () => void
 }) {
   return (

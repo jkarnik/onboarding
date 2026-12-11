@@ -90,11 +90,13 @@ function noPingProblem(hostnames: readonly string[]): Problem[] {
   return [deviceProblem(text, hostnames)]
 }
 
-// The devices that no longer answer to any of their credentials, one problem each with the words of its
-// credential alert: SNMP polling of the device has stopped, though ping still says whether it is online.
-// A device that switched to another credential is polled all the same, and has its alert alone.
+// The devices that no longer answer to any of their credentials, one problem for each alert, with the
+// words of the alert: SNMP polling of the device has stopped, though ping still says whether it is online.
+// An alert for several devices, with their count, lists them. A device that switched to another credential
+// is polled all the same, and has its alert alone.
 function credentialProblems(s: NetworkAgentState): Problem[] {
-  return credentialAlerts(s).filter(({ switched }) => !switched).map(({ text }) => deviceProblem(text))
+  return credentialAlerts(s).filter(({ switched }) => !switched)
+    .map(({ text, devices }) => deviceProblem(text, devices))
 }
 
 // The device problems, once monitoring has started: the devices that went offline, those that stopped

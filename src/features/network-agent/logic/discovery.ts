@@ -8,10 +8,9 @@ import type {
 import { clustersInForce, credentialsInForce } from './clusters'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
-import { acceptsMatch, answersInForce, credentialMatch, matchKey } from './deviceCredentials'
+import { acceptsMatch, credentialMatch, matchKey } from './deviceCredentials'
 import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
-import { oncePerState } from './memo'
 import { parseVolume, startDiscoveryProblem } from './monitor'
 import { PING_RESPONDERS } from './pingResponders'
 import type { PingResponder } from './pingResponders'
@@ -196,50 +195,6 @@ function scopeOf(snapshot: DiscoverySnapshot): Scope {
   const scope = buildScope(snapshot)
   cached = { snapshot, key, scope }
   return scope
-}
-
-// The credential lists a snapshot tries, as one text: the setup's ids in the order they are tried, and
-// each cluster's id with the ids of its own list, null while it tries the setup's.
-type ClusterLists = ReadonlyArray<readonly [id: string, own: readonly string[] | null]>
-
-const listsKey = (setup: readonly string[], clusters: ClusterLists): string =>
-  JSON.stringify([setup, clusters])
-
-const completeIds = (list: readonly SnmpCredential[]): string[] =>
-  list.filter((c) => credentialProblem(c) === null).map((c) => c.id)
-
-// The lists the snapshot tried, and the same lists as they stand in force (step 2's own, less what it has
-// dropped since: credentialsInForce and clustersInForce). They are the same text until something is removed.
-const listsOfSnapshot = (snapshot: DiscoverySnapshot): string =>
-  listsKey(snapshot.credentialIds, (snapshot.clusters ?? []).map((c) => [c.id, c.credentialIds] as const))
-
-const listsInForce = oncePerState((s): string => listsKey(
-  completeIds(credentialsInForce(s)),
-  clustersInForce(s).map(
-    (c) => [c.id, c.credentials === 'own' ? completeIds(c.ownCredentials) : null] as const,
-  ),
-))
-
-let inForceCached: { scope: Scope; key: string; result: Scope } | null = null
-
-// The scope once the first discovery is done, with the devices that no longer answer to any credential in
-// force taken out: a device is kept only when a credential the snapshot lists for it, looked up by id in
-// step 2 as it stands, is one it accepts (answersInForce, which asks the matches the snapshot kept, so a
-// credential edited in place moves nothing). So a credential, a cluster or a cluster's own credential
-// removed from step 2 stops finding its devices at once, as it stops answering to them (answeredTo),
-// and one added, or moved in the list, waits for Save, because the snapshot's list is what is in force.
-// Before the first discovery is done step 2 changes nothing here, a snapshot that kept no matches says
-// nothing about credentials, and with nothing removed the scope comes back as it is.
-function scopeInForce(scope: Scope, snapshot: DiscoverySnapshot, s: NetworkAgentState): Scope {
-  if (s.discovery.status !== 'done' || snapshot.credentialMatches === undefined) return scope
-  const key = listsInForce(s)
-  if (key === listsOfSnapshot(snapshot)) return scope
-  if (inForceCached !== null && inForceCached.scope === scope && inForceCached.key === key) {
-    return inForceCached.result
-  }
-  const result = { ...scope, ...devicesPart(scope.devices.filter((device) => answersInForce(device, s))) }
-  inForceCached = { scope, key, result }
-  return result
 }
 
 // How many ticks the discovery over this snapshot takes.
@@ -666,10 +621,56 @@ interface Progress {
   pingFound: number
 }
 
-// The scope of the snapshot as it stands in force: what no credential in force finds is out (scopeInForce),
-// and so is what a scan of added ranges that is still under way has not found (withoutHeldBack).
+// The devices the baseline of go live (`golive.baseline`) found, by id, read once for each baseline. Its
+// scope is built here and not through scopeOf, which keeps the scope of one snapshot and would be built
+// again for the snapshot in force on the next call.
+const baselineFound = new WeakMap<DiscoverySnapshot, ReadonlySet<string>>()
+
+export function foundAtBaseline(baseline: DiscoverySnapshot): ReadonlySet<string> {
+  let found = baselineFound.get(baseline)
+  if (found === undefined) {
+    found = new Set(buildScope(baseline).devices.map(({ id }) => id))
+    baselineFound.set(baseline, found)
+  }
+  return found
+}
+
+let keptCached: { scope: Scope; baseline: DiscoverySnapshot; result: Scope } | null = null
+
+// The scope with the devices go live found kept: a device the baseline found stays found while the
+// snapshot still scans its address, whatever the credentials the snapshot lists answer. Saving step 2
+// with a credential removed, or edited in place, builds the snapshot's own scope from the credentials it
+// now lists, which leaves the devices that answered only the old one out, and a device found stays found
+// (spec §5): it goes through its allowed list (answeredTo) and is only pinged when none works. The
+// devices the snapshot's credentials find that the baseline did not, such as the ones a credential added
+// since finds, are in the scope already. Before go live there is no baseline, and a snapshot that is the
+// baseline keeps nothing more: the scope comes back as it is.
+function withBaselineKept(
+  scope: Scope, snapshot: DiscoverySnapshot, baseline: DiscoverySnapshot | null,
+): Scope {
+  if (baseline === null || baseline === snapshot) return scope
+  if (keptCached !== null && keptCached.scope === scope && keptCached.baseline === baseline) {
+    return keptCached.result
+  }
+  const found = foundAtBaseline(baseline)
+  const scanned = scopeRuns(snapshot)
+  const inScope = new Set(scope.devices.map(({ id }) => id))
+  const addresses = addressesOfInventory()
+  const devices = buildInventory().filter(
+    (device, i) => inScope.has(device.id) || (found.has(device.id) && inRuns(scanned, addresses[i])),
+  )
+  const result = devices.length === scope.devices.length ? scope : { ...scope, ...devicesPart(devices) }
+  keptCached = { scope, baseline, result }
+  return result
+}
+
+// The scope of the snapshot as it stands in force: what the last discovery found (a credential removed
+// from step 2 takes none of it out, withBaselineKept), less what a scan of added ranges that is still
+// under way has not found (withoutHeldBack). The devices found go through the list they now have
+// (answeredTo), and one that answers none is only pinged (credentialAlerts.ts).
 function scopeNow(s: NetworkAgentState, snapshot: DiscoverySnapshot): Scope {
-  return withoutHeldBack(scopeInForce(scopeOf(snapshot), snapshot, s), snapshot, s.discovery.extraScan)
+  const kept = withBaselineKept(scopeOf(snapshot), snapshot, s.golive.baseline)
+  return withoutHeldBack(kept, snapshot, s.discovery.extraScan)
 }
 
 function progressOf(s: NetworkAgentState): Progress | null {
@@ -701,10 +702,9 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 }
 
 // All the devices of the discovery in force, as foundDevices lists them once it is done and whatever it
-// has found so far: the devices of its snapshot (snapshotDevices) less the ones no credential in force
-// finds, since a credential, a cluster or a cluster's own credential removed from step 2 stops finding
-// its devices at once. Fixed from the moment a discovery starts, and none of a scheduled discovery that
-// the customer added is in it.
+// has found so far: the devices of its snapshot (snapshotDevices), a credential removed from step 2
+// taking none of them out. Fixed from the moment a discovery starts, and none of a scheduled discovery
+// that the customer added is in it.
 export function devicesInForce(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
   const { snapshot } = s.discovery
   return snapshot === null ? [] : scopeNow(s, snapshot).devices
@@ -1106,7 +1106,7 @@ export function extraScanView(s: NetworkAgentState): ExtraScanView | null {
   if (snapshot === null || extraScan === null) return null
   const running = scanUnderway(extraScan) !== null
   const inScan = insideLines(extraScan.ranges)
-  const found = running ? 0 : scopeInForce(scopeOf(snapshot), snapshot, s).devices.filter(inScan).length
+  const found = running ? 0 : scopeOf(snapshot).devices.filter(inScan).length
   return { ranges: [...extraScan.ranges], running, found }
 }
 

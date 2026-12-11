@@ -2,7 +2,9 @@ import type { NetworkAgentState } from '../types'
 import { carriedOver, clusterShareAt } from './clusterPlan'
 import { deviceCluster } from './clusters'
 import { machineShare } from './containers'
+import { answeredTo } from './deviceCredentials'
 import { monitoredPingResponders } from './exclusions'
+import type { Device } from './inventory'
 import { monitoredLoads } from './load'
 import { oncePerState } from './memo'
 import { roleOf, waitingWork } from './roles'
@@ -34,12 +36,14 @@ export function answersPing(
 
 // A device the setup monitors, as the status reads it: the id the Demo's events go by, the hostname
 // that tells the two firewalls apart (answersPing), the address that says which range and cluster it
-// sits in, and whether it is only pinged, so no SNMP answer can keep it online.
+// sits in, whether it is only pinged, so no SNMP answer can keep it online, and the device found when it
+// is one (answersSnmp asks which credential it answers to), none for one that answers only ping.
 interface MonitoredDevice {
   readonly id: string
   readonly hostname: string
   readonly ip: string
   readonly pingOnly: boolean
+  readonly found: Readonly<Device> | null
 }
 
 // The devices the setup monitors, ping-only ones included: those found and not excluded (monitoredLoads)
@@ -47,9 +51,9 @@ interface MonitoredDevice {
 // address is their hostname. Worked out once for each state and shared, so it is read-only.
 const monitoredDevices = oncePerState((s): ReadonlyArray<MonitoredDevice> => [
   ...monitoredLoads(s).map(({ device, mode }) => ({
-    id: device.id, hostname: device.hostname, ip: device.ip, pingOnly: mode === 'ping',
+    id: device.id, hostname: device.hostname, ip: device.ip, pingOnly: mode === 'ping', found: device,
   })),
-  ...monitoredPingResponders(s).map(({ id, ip }) => ({ id, hostname: ip, ip, pingOnly: true })),
+  ...monitoredPingResponders(s).map(({ id, ip }) => ({ id, hostname: ip, ip, pingOnly: true, found: null })),
 ])
 
 // The monitored devices by id, so a status asks without passing over the 10,412.
@@ -138,10 +142,11 @@ const unwatched = oncePerState((s): ReadonlySet<string> =>
   new Set(waitingWork(s).flatMap((name) => devicesPolledBy(s, name))))
 
 // Whether a device answers SNMP: a device polled with SNMP that the Demo has not taken offline or
-// stopped answering SNMP. One that is only pinged is never asked, so it has no SNMP answer to keep it
-// online.
+// stopped answering SNMP, and that answers to one of its credentials, since polling stops for one that
+// answers none. One that is only pinged is never asked, so it has no SNMP answer to keep it online.
 const answersSnmp = (device: MonitoredDevice, s: NetworkAgentState): boolean =>
-  !device.pingOnly && !s.devices.offline.includes(device.id) && !s.devices.snmpStopped.includes(device.id)
+  !device.pingOnly && !s.devices.offline.includes(device.id) && !s.devices.snmpStopped.includes(device.id) &&
+  (device.found === null || answeredTo(device.found, s) !== null)
 
 // The status of a monitored device. Online or offline comes from ping alone, and a device that still
 // answers SNMP is never offline, as the two firewalls that drop ping are not.
