@@ -49,6 +49,16 @@ export function secretCredentials(s: NetworkAgentState): SecretCredential[] {
   return secretsIn(credentialsInForce(s), clustersInForce(s))
 }
 
+// How many credentials kept in a secret manager are in the lists other than the one being edited, as step
+// 2's own answers hold them (the draft, as secretManagerProblem reads it). `editing` is the list on the
+// screen: null for the setup's, or the id of the cluster whose own list it is, '' for a new cluster, which
+// no saved cluster has. A cluster's saved list isn't counted against its own edit, and a cluster on the
+// setup's list holds none of its own that count. The screen adds the list's own secrets, as typed, to this.
+export function secretsInOtherLists(s: NetworkAgentState, editing: string | null): number {
+  const others = s.monitor.clusters.filter((c) => c.id !== editing)
+  return secretsIn(editing === null ? [] : s.monitor.credentials, others).length
+}
+
 // The access settings every machine's install command carries, which are the setup's manager's while any
 // credential in force is kept in one, in simple and advanced alike, and none otherwise.
 export function commandSecrets(s: NetworkAgentState): SecretManagerSettings | null {

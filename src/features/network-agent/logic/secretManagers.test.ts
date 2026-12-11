@@ -8,8 +8,8 @@ import { discardLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { addCredential, removeCredential, replaceCredential } from './monitor'
 import {
   commandSecrets, managerWords, SECRET_MANAGERS, SECRET_MANAGER_LABELS, isSecretManagerKind,
-  secretCredentials, secretManagerProblem, secretWhere, setSecretManagerKind, setSecretProjectId,
-  setSecretVaultName,
+  secretCredentials, secretManagerProblem, secretsInOtherLists, secretWhere, setSecretManagerKind,
+  setSecretProjectId, setSecretVaultName,
 } from './secretManagers'
 import { startSetup } from './setup'
 import { changeCluster, filledSample, testCluster, withCluster } from './testStates'
@@ -244,4 +244,21 @@ test('after the first discovery a cluster is read as it was saved, and step 2 as
   expect(secretCredentials(named)).toEqual([secret('data-center-cred-1', 'snmp/renamed')])
   // A secret added through the cluster's own screen is no different from one added in the state.
   expect(secretCredentials(addClusterCredential(saved, 'data-center', 'v3'))).toHaveLength(1)
+})
+
+test("the secrets in every list but the one being edited are counted from step 2's own answers", () => {
+  // The sample's cred-2 kept in the manager, and a cluster with a secret of its own.
+  const both = keptIn(withClusterSecret(true), 'cred-2')
+  // Editing the setup's list: the cluster's own list is the only other.
+  expect(secretsInOtherLists(both, null)).toBe(1)
+  // Editing the cluster's list: the setup's list is the other, and the cluster's saved self is not counted.
+  expect(secretsInOtherLists(both, 'data-center')).toBe(1)
+  // A new cluster has no id yet, so every saved cluster's own list is another list.
+  expect(secretsInOtherLists(both, '')).toBe(2)
+
+  // A cluster on the setup's list holds none of its own that count.
+  expect(secretsInOtherLists(keptIn(withClusterSecret(false), 'cred-2'), null)).toBe(0)
+  // Nothing is kept anywhere.
+  expect(secretsInOtherLists(ready(), null)).toBe(0)
+  expect(secretsInOtherLists(ready(), 'data-center')).toBe(0)
 })
