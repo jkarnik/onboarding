@@ -1,5 +1,6 @@
 import type { DraftModelId } from './data/profiles'
 import type { SnmpCredential } from './logic/credentials'
+import type { DataKind } from './logic/sizing'
 
 export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'exclude' | 'review' | 'go-live'
 
@@ -147,23 +148,36 @@ export interface SnapshotCluster {
 // setup with none. A save made before it was kept has none, and a snapshot without it compares as
 // unchanged in that respect.
 //
+// `traps` is step 2's traps answer, which once the first discovery is done is the one in force, as flow
+// and syslog are (trapsAnswerInForce, logic/discovery.ts): it waits for Save changes. A save made before
+// it was kept has none, and loads with step 2's own answer, which was in force then (normalizeDiscovery).
+//
 // `credentialMatches` keeps which of the sample's credentials each of the credentials in `credentialIds`
 // and in the clusters' own lists is (credentialMatch, logic/deviceCredentials.ts), by the key matchKey
 // makes from the credential's id and its cluster: the name of a credential the sample knows, never its
 // community string. It is what the last discovery found, so the devices found and each device's answer
 // come from it, and a credential edited in place after the first discovery moves nothing before step 2
 // is saved. A save made before it was kept has none, and then every device in the ranges is found.
+//
+// `credentialFingerprints` keeps a fingerprint of each of those credentials alone, by the same key, so
+// the history can tell which list was edited in place when one save changes several: the setup's, or
+// a cluster's own beside a cluster that switches, comes or goes (credentialsDiffer, logic/history.ts).
+// `credentialsFingerprint` holds all of them together, and is what the live step 2 compares. A save
+// made before it was kept has none, and then a switch or a cluster that comes or goes hides an edit
+// made beside it.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
   credentialIds: string[]
   flow: boolean
   syslog: boolean
+  traps?: boolean
   credentialsFingerprint?: string
   flowRate?: string
   syslogRate?: string
   clusters?: SnapshotCluster[]
   credentialMatches?: Record<string, string>
+  credentialFingerprints?: Record<string, string>
 }
 
 // The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.
@@ -489,8 +503,11 @@ export type MachineRole = 'snmp' | 'ping' | 'flow' | 'syslog' | 'failover'
 // grown: their devices load four times as much, so the capacity alert of the machine they share
 // shows. `otherNetwork` are the ids of the clusters the Demo's "Put a cluster in another network" has
 // put in a network other than the failover machine's, each id once, so the failover machine can't
-// take the cluster's addresses. Nothing is held, joining, raised, grown, moved or started before the
-// customer or the Demo does it, so a new setup has empty lists, 0, false and no containers.
+// take the cluster's addresses. `removedClusters` are the clusters removed after go live while a
+// machine was still named for them, by id: what each was, so the machine can be told what it was set
+// up for, and so its id is never given to a new cluster. Nothing is held, joining, raised, grown, moved,
+// removed or started before the customer or the Demo does it, so a new setup has empty lists, 0, false,
+// no containers and no removed cluster.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
@@ -498,6 +515,15 @@ export interface FleetState {
   containers: Record<string, number>
   grownClusters: string[]
   otherNetwork: string[]
+  removedClusters: Record<string, RemovedCluster>
+}
+
+// A cluster removed after go live that a machine is still named for: its `name`, and the `kept` kinds
+// of data it kept on machines of its own when it was removed, in the order flow, syslog, so the
+// Overview can say where its devices point now (spec §4, "Editing later").
+export interface RemovedCluster {
+  name: string
+  kept: DataKind[]
 }
 
 // What the Demo has made happen to devices, by device id (`dev-<n>`), each id once. `offline` are the

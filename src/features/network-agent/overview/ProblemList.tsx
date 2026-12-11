@@ -23,7 +23,10 @@ import { AlertRow } from './AlertRow'
 // them" closes it again: "See it" and "Hide it" for the one device. The list is closed whenever the
 // row comes on the page and is not saved: it is a look at something, not a setting. A problem about
 // clusters shows the command that sets up a machine for them under the sentence (InstallCommand, with
-// the clusters' ids as its NR_CLUSTERS), as the Overview's "Add a machine" does for a cluster.
+// the clusters' ids as its NR_CLUSTERS), as the Overview's "Add a machine" does for a cluster. A problem
+// that lists no cluster, `clusters: []`, shows the setup's own command, the one with no NR_CLUSTERS, and
+// one with no `clusters` at all shows none. A problem that has a `lead` of its own shows it above the
+// command in place of the usual one.
 
 // The colour of the chip of each kind of problem, from the theme. The chip is 12px text, which needs
 // 4.5:1 against the panel it stands on: the amber has 5.7:1, and the red is the theme's red for words
@@ -53,9 +56,15 @@ const MORE: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSize
 const COMMAND: CSSProperties = { margin: '12px 0 0' }
 const LEAD: CSSProperties = { margin: '0 0 10px' }
 
+// What the lead says: for a problem about clusters, the command of a new machine set up for them; for
+// a problem that lists none (`clusters: []`), the setup's own command, which machines that were set up
+// for a cluster and have no work run again without one. A problem's own `lead` replaces either.
+const NEW_MACHINE = 'Run this command on a new machine.'
+const AGAIN = 'Run this command again on each machine, without a cluster.'
+
 // The devices of a problem, as a list of their hostnames, and under it, when it is cut short, how many
 // there are in all.
-function DeviceList({ devices }: { devices: readonly string[] }) {
+export function DeviceList({ devices }: { devices: readonly string[] }) {
   return (
     <>
       <ul style={LIST}>
@@ -71,7 +80,7 @@ function DeviceList({ devices }: { devices: readonly string[] }) {
 // The button that opens and closes the list of the devices: "See them" and "Hide them" ("See it" and
 // "Hide it" for the one device), marked expanded or not, with the list it opens as what it controls.
 // It is described by the problem's sentence, since a page can have more than one of them.
-function SeeThem({ count, open, listId, textId, onToggle }: {
+export function SeeThem({ count, open, listId, textId, onToggle }: {
   count: number; open: boolean; listId: string; textId: string; onToggle: () => void
 }) {
   return (
@@ -90,7 +99,7 @@ export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
   const [open, setOpen] = useState(false)
   const listId = useId(), textId = useId()
   const color = CHIP_COLOR[problem.kind]
-  const { devices, clusters } = problem
+  const { devices, clusters, lead } = problem
   const seeThem = devices === undefined || devices.length === 0 ? undefined : (
     <SeeThem
       count={devices.length} open={open} listId={listId} textId={textId}
@@ -102,9 +111,9 @@ export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
       <span style={{ ...CHIP, color, border: `1px solid ${color}` }}>{problem.label}</span>
       <span id={textId}>{problem.text}</span>
       {devices !== undefined && <div id={listId}>{open && <DeviceList devices={devices} />}</div>}
-      {clusters !== undefined && clusters.length > 0 && (
+      {clusters !== undefined && (
         <div style={COMMAND}>
-          <p style={LEAD}>Run this command on a new machine.</p>
+          <p style={LEAD}>{lead ?? (clusters.length > 0 ? NEW_MACHINE : AGAIN)}</p>
           <InstallCommand clusters={clusters} />
         </div>
       )}

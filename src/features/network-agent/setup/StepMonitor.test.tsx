@@ -10,6 +10,7 @@ import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } fro
 import { recordVersions } from '../logic/history'
 import { addCredential, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { trapsInForce } from '../logic/traps'
 import { connectInRegion, filledSample, liveOver, testCluster, withCluster } from '../logic/testStates'
 import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
@@ -333,11 +334,15 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
+      traps: false,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
       flowRate: '12,000',
       syslogRate: '3,000',
       clusters: [],
       credentialMatches: { 'cred-1': 'acme-community', 'cred-2': 'nr-poller' },
+      credentialFingerprints: {
+        'cred-1': expect.stringMatching(/^[0-9a-f]{1,8}$/), 'cred-2': expect.stringMatching(/^[0-9a-f]{1,8}$/),
+      },
     },
     extraScan: null,
   }
@@ -462,6 +467,7 @@ const NEVER_SCAN = (user: User) => enter(user, neverScanBox(), '10.10.5.0/24')
 const FLOW_OFF = (user: User) => user.click(answer(FLOW_QUESTION, 'No'))
 const SYSLOG_OFF = (user: User) => user.click(answer(SYSLOG_QUESTION, 'No'))
 const SYSLOG_ON = (user: User) => user.click(answer(SYSLOG_QUESTION, 'Yes'))
+const TRAPS_ON = (user: User) => user.click(answer(TRAPS_QUESTION, 'Yes'))
 
 test.each([
   ['a range is added', ADD_RANGE],
@@ -605,6 +611,28 @@ test('after go live, turning flow off is saved without a scan', async () => {
   expect(getState().discovery.snapshot?.flow).toBe(false)
   expect(getState().discovery.extraScan).toBeNull()
   expect(getState().discovery.status).toBe('done')
+  expect(where()).toBe(SUMMARY)
+})
+
+// Traps wait for Save changes once live, as flow and syslog do: the answer is in force only once saved.
+test('after go live, traps turned on are saved with no scan and in force then, and Discard drops them', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await TRAPS_ON(user)
+
+  expect(saveButton()).toBeEnabled()
+  expect(trapsInForce(getState())).toBe(false)
+  await user.click(discardButton())
+  expect(answer(TRAPS_QUESTION, 'No')).toHaveAttribute('aria-pressed', 'true')
+  expect(getState().monitor.traps).toBe(false)
+  noDiscard()
+
+  await TRAPS_ON(user)
+  await user.click(saveButton())
+
+  expect(trapsInForce(getState())).toBe(true)
+  expect(getState().discovery.extraScan).toBeNull()
+  expect(newestVersion().what).toBe('Turned traps on')
   expect(where()).toBe(SUMMARY)
 })
 

@@ -8,10 +8,9 @@ import type {
 import { clustersInForce, credentialsInForce } from './clusters'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
-import { acceptsMatch, answersInForce, credentialMatch, matchKey } from './deviceCredentials'
+import { acceptsMatch, credentialMatch, matchKey } from './deviceCredentials'
 import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
-import { oncePerState } from './memo'
 import { parseVolume, startDiscoveryProblem } from './monitor'
 import { PING_RESPONDERS } from './pingResponders'
 import type { PingResponder } from './pingResponders'
@@ -198,50 +197,6 @@ function scopeOf(snapshot: DiscoverySnapshot): Scope {
   return scope
 }
 
-// The credential lists a snapshot tries, as one text: the setup's ids in the order they are tried, and
-// each cluster's id with the ids of its own list, null while it tries the setup's.
-type ClusterLists = ReadonlyArray<readonly [id: string, own: readonly string[] | null]>
-
-const listsKey = (setup: readonly string[], clusters: ClusterLists): string =>
-  JSON.stringify([setup, clusters])
-
-const completeIds = (list: readonly SnmpCredential[]): string[] =>
-  list.filter((c) => credentialProblem(c) === null).map((c) => c.id)
-
-// The lists the snapshot tried, and the same lists as they stand in force (step 2's own, less what it has
-// dropped since: credentialsInForce and clustersInForce). They are the same text until something is removed.
-const listsOfSnapshot = (snapshot: DiscoverySnapshot): string =>
-  listsKey(snapshot.credentialIds, (snapshot.clusters ?? []).map((c) => [c.id, c.credentialIds] as const))
-
-const listsInForce = oncePerState((s): string => listsKey(
-  completeIds(credentialsInForce(s)),
-  clustersInForce(s).map(
-    (c) => [c.id, c.credentials === 'own' ? completeIds(c.ownCredentials) : null] as const,
-  ),
-))
-
-let inForceCached: { scope: Scope; key: string; result: Scope } | null = null
-
-// The scope once the first discovery is done, with the devices that no longer answer to any credential in
-// force taken out: a device is kept only when a credential the snapshot lists for it, looked up by id in
-// step 2 as it stands, is one it accepts (answersInForce, which asks the matches the snapshot kept, so a
-// credential edited in place moves nothing). So a credential, a cluster or a cluster's own credential
-// removed from step 2 stops finding its devices at once, as it stops answering to them (answeredTo),
-// and one added, or moved in the list, waits for Save, because the snapshot's list is what is in force.
-// Before the first discovery is done step 2 changes nothing here, a snapshot that kept no matches says
-// nothing about credentials, and with nothing removed the scope comes back as it is.
-function scopeInForce(scope: Scope, snapshot: DiscoverySnapshot, s: NetworkAgentState): Scope {
-  if (s.discovery.status !== 'done' || snapshot.credentialMatches === undefined) return scope
-  const key = listsInForce(s)
-  if (key === listsOfSnapshot(snapshot)) return scope
-  if (inForceCached !== null && inForceCached.scope === scope && inForceCached.key === key) {
-    return inForceCached.result
-  }
-  const result = { ...scope, ...devicesPart(scope.devices.filter((device) => answersInForce(device, s))) }
-  inForceCached = { scope, key, result }
-  return result
-}
-
 // How many ticks the discovery over this snapshot takes.
 export function snapshotTicks(snapshot: DiscoverySnapshot): number {
   return scopeOf(snapshot).totalTicks
@@ -254,6 +209,15 @@ export function snapshotTicks(snapshot: DiscoverySnapshot): number {
 // that the customer added.
 export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Readonly<Device>> {
   return scopeOf(snapshot).devices
+}
+
+// The devices that answer only ping that the discovery over this snapshot finds once it is done, in
+// address order: the ones inside its ranges and outside its never-scan lists, as snapshotDevices has the
+// devices. The baseline of go live is read through these two (clusterPlan.ts's carry).
+export function snapshotPingResponders(
+  snapshot: DiscoverySnapshot,
+): ReadonlyArray<Readonly<PingResponder>> {
+  return scopeOf(snapshot).pingResponders
 }
 
 // Whether two lists of credential ids are the same ids in the same order. Null is a cluster that tries
@@ -347,31 +311,38 @@ function credentialsFingerprintOf(complete: readonly SnmpCredential[], clusters:
   return fingerprintOf(JSON.stringify(own.length === 0 ? setup : [setup, own]))
 }
 
-// Which of the sample's credentials each complete credential is, for the snapshot's `credentialMatches`.
-function credentialMatchesOf(
-  complete: readonly SnmpCredential[], clusters: readonly Cluster[],
+// What `of` makes of each complete credential, the setup's and each cluster's own, by the key matchKey
+// makes from the credential's id and its cluster: the snapshot's `credentialMatches` (the sample's
+// credential each one is) and its `credentialFingerprints` (each one alone, so an edit in place can be
+// told from a cluster that comes, goes or switches).
+function byCredential(
+  complete: readonly SnmpCredential[], clusters: readonly Cluster[], of: (c: SnmpCredential) => string,
 ): Record<string, string> {
-  const matches: Record<string, string> = {}
-  for (const c of complete) matches[matchKey(null, c.id)] = credentialMatch(c)
+  const kept: Record<string, string> = {}
+  for (const c of complete) kept[matchKey(null, c.id)] = of(c)
   for (const cluster of clusters) {
-    for (const c of completeOwn(cluster)) matches[matchKey(cluster.id, c.id)] = credentialMatch(c)
+    for (const c of completeOwn(cluster)) kept[matchKey(cluster.id, c.id)] = of(c)
   }
-  return matches
+  return kept
 }
 
+// A credential's fingerprint on its own.
+const credentialFingerprintOf = (c: SnmpCredential): string => fingerprintOf(JSON.stringify(credentialParts(c)))
+
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
-// credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
+// credentials in the order they are tried, and the flow, syslog and traps answers. It also keeps a fingerprint
 // of those credentials, which changes when one is edited in place, the two expected volumes as typed,
 // and each cluster's answers (snapshotCluster, which keeps only the ids of a cluster's own complete
 // credentials, whose own complete credentials the fingerprint covers as well as the setup's). The
 // secrets are kept nowhere: what the credentials found is kept as the match each one is
-// (credentialMatches, types.ts), which is what the devices found and each device's answer come from.
+// (credentialMatches, types.ts), which is what the devices found and each device's answer come from,
+// and what tells one edited in place as a fingerprint of each one alone (credentialFingerprints).
 // It is what a discovery runs over (startDiscovery), and what saving step 2 after the first discovery
 // takes as the one in force (applyLiveMonitor). From then on, the difference between it and the
 // snapshot in force is what step 2's button would save (liveSaveLine in history.ts words it once
 // live).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
-  const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate, clusters } = s.monitor
+  const { targetsText, neverScanText, credentials, flow, syslog, traps, flowRate, syslogRate, clusters } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
   return {
     targetsText,
@@ -379,11 +350,13 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     credentialIds: complete.map((c) => c.id),
     flow,
     syslog,
+    traps,
     credentialsFingerprint: credentialsFingerprintOf(complete, clusters),
     flowRate,
     syslogRate,
     clusters: clusters.map(snapshotCluster),
-    credentialMatches: credentialMatchesOf(complete, clusters),
+    credentialMatches: byCredential(complete, clusters, credentialMatch),
+    credentialFingerprints: byCredential(complete, clusters, credentialFingerprintOf),
   }
 }
 
@@ -436,22 +409,25 @@ function takeClusterAnswers(
 }
 
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
-// `current`, the snapshot in force: the flow and syslog answers, the fingerprint of the credentials,
-// with the matches they have (they change together, so a credential edited in place is taken whole)
-// and the expected volumes as typed, and each cluster's IP exclusions, flow and syslog answers and
-// volumes (takeClusterAnswers). What `snapshot` scans is not read: Start discovery calls this only when
-// it scans what `current` does (sameScan), and takeAnswersInForce whatever it scans. If `current` has
-// them already, the same state comes back.
+// `current`, the snapshot in force: the flow, syslog and traps answers, the fingerprint of the credentials,
+// with the matches and the fingerprints of each one they have (they change together, so a credential
+// edited in place is taken whole) and the expected volumes as typed, and each cluster's IP exclusions,
+// flow and syslog answers and volumes (takeClusterAnswers). What `snapshot` scans is not read: Start
+// discovery calls this only when it scans what `current` does (sameScan), and takeAnswersInForce
+// whatever it scans. If `current` has them already, the same state comes back.
 function takeUnscanned(
   s: NetworkAgentState,
   current: DiscoverySnapshot,
   snapshot: DiscoverySnapshot,
 ): NetworkAgentState {
-  const { flow, syslog, credentialsFingerprint, credentialMatches, flowRate, syslogRate } = snapshot
+  const {
+    flow, syslog, traps, credentialsFingerprint, credentialMatches, credentialFingerprints, flowRate, syslogRate,
+  } = snapshot
   const clusters = takeClusterAnswers(current.clusters, snapshot.clusters)
   const same =
     current.flow === flow &&
     current.syslog === syslog &&
+    current.traps === traps &&
     current.credentialsFingerprint === credentialsFingerprint &&
     current.flowRate === flowRate &&
     current.syslogRate === syslogRate &&
@@ -459,9 +435,9 @@ function takeUnscanned(
   if (same) return s
   const edited = current.credentialsFingerprint !== credentialsFingerprint
   const taken = {
-    ...current, flow, syslog, credentialsFingerprint, flowRate, syslogRate,
+    ...current, flow, syslog, traps, credentialsFingerprint, flowRate, syslogRate,
     ...(clusters === current.clusters ? {} : { clusters }),
-    ...(edited ? { credentialMatches } : {}),
+    ...(edited ? { credentialMatches, credentialFingerprints } : {}),
   }
   return { ...s, discovery: { ...s.discovery, snapshot: taken } }
 }
@@ -485,8 +461,8 @@ export function takeAnswersInForce(s: NetworkAgentState): NetworkAgentState {
   if (current === null || savedMonitor(s) !== null) return s
   const inForce = snapshotOfStep2(s)
   const sameCredentials = sameCredentialLists(current, inForce)
-  const { credentialsFingerprint, credentialMatches } = sameCredentials ? inForce : current
-  return takeUnscanned(s, current, { ...inForce, credentialsFingerprint, credentialMatches })
+  const { credentialsFingerprint, credentialMatches, credentialFingerprints } = sameCredentials ? inForce : current
+  return takeUnscanned(s, current, { ...inForce, credentialsFingerprint, credentialMatches, credentialFingerprints })
 }
 
 // One tick of a discovery that is running: it is done on the tick that makes the last one it needs.
@@ -645,10 +621,56 @@ interface Progress {
   pingFound: number
 }
 
-// The scope of the snapshot as it stands in force: what no credential in force finds is out (scopeInForce),
-// and so is what a scan of added ranges that is still under way has not found (withoutHeldBack).
+// The devices the baseline of go live (`golive.baseline`) found, by id, read once for each baseline. Its
+// scope is built here and not through scopeOf, which keeps the scope of one snapshot and would be built
+// again for the snapshot in force on the next call.
+const baselineFound = new WeakMap<DiscoverySnapshot, ReadonlySet<string>>()
+
+export function foundAtBaseline(baseline: DiscoverySnapshot): ReadonlySet<string> {
+  let found = baselineFound.get(baseline)
+  if (found === undefined) {
+    found = new Set(buildScope(baseline).devices.map(({ id }) => id))
+    baselineFound.set(baseline, found)
+  }
+  return found
+}
+
+let keptCached: { scope: Scope; baseline: DiscoverySnapshot; result: Scope } | null = null
+
+// The scope with the devices go live found kept: a device the baseline found stays found while the
+// snapshot still scans its address, whatever the credentials the snapshot lists answer. Saving step 2
+// with a credential removed, or edited in place, builds the snapshot's own scope from the credentials it
+// now lists, which leaves the devices that answered only the old one out, and a device found stays found
+// (spec §5): it goes through its allowed list (answeredTo) and is only pinged when none works. The
+// devices the snapshot's credentials find that the baseline did not, such as the ones a credential added
+// since finds, are in the scope already. Before go live there is no baseline, and a snapshot that is the
+// baseline keeps nothing more: the scope comes back as it is.
+function withBaselineKept(
+  scope: Scope, snapshot: DiscoverySnapshot, baseline: DiscoverySnapshot | null,
+): Scope {
+  if (baseline === null || baseline === snapshot) return scope
+  if (keptCached !== null && keptCached.scope === scope && keptCached.baseline === baseline) {
+    return keptCached.result
+  }
+  const found = foundAtBaseline(baseline)
+  const scanned = scopeRuns(snapshot)
+  const inScope = new Set(scope.devices.map(({ id }) => id))
+  const addresses = addressesOfInventory()
+  const devices = buildInventory().filter(
+    (device, i) => inScope.has(device.id) || (found.has(device.id) && inRuns(scanned, addresses[i])),
+  )
+  const result = devices.length === scope.devices.length ? scope : { ...scope, ...devicesPart(devices) }
+  keptCached = { scope, baseline, result }
+  return result
+}
+
+// The scope of the snapshot as it stands in force: what the last discovery found (a credential removed
+// from step 2 takes none of it out, withBaselineKept), less what a scan of added ranges that is still
+// under way has not found (withoutHeldBack). The devices found go through the list they now have
+// (answeredTo), and one that answers none is only pinged (credentialAlerts.ts).
 function scopeNow(s: NetworkAgentState, snapshot: DiscoverySnapshot): Scope {
-  return withoutHeldBack(scopeInForce(scopeOf(snapshot), snapshot, s), snapshot, s.discovery.extraScan)
+  const kept = withBaselineKept(scopeOf(snapshot), snapshot, s.golive.baseline)
+  return withoutHeldBack(kept, snapshot, s.discovery.extraScan)
 }
 
 function progressOf(s: NetworkAgentState): Progress | null {
@@ -680,10 +702,9 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 }
 
 // All the devices of the discovery in force, as foundDevices lists them once it is done and whatever it
-// has found so far: the devices of its snapshot (snapshotDevices) less the ones no credential in force
-// finds, since a credential, a cluster or a cluster's own credential removed from step 2 stops finding
-// its devices at once. Fixed from the moment a discovery starts, and none of a scheduled discovery that
-// the customer added is in it.
+// has found so far: the devices of its snapshot (snapshotDevices), a credential removed from step 2
+// taking none of them out. Fixed from the moment a discovery starts, and none of a scheduled discovery
+// that the customer added is in it.
 export function devicesInForce(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
   const { snapshot } = s.discovery
   return snapshot === null ? [] : scopeNow(s, snapshot).devices
@@ -850,10 +871,10 @@ const sameClusterAnswers = (x: SnapshotCluster, y: SnapshotCluster): boolean =>
   sameVolume(x.syslog, x.syslogRate, y.syslogRate)
 
 // Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
-// turning a listener off is a change to save, and so do a credential edited in place, an expected
-// volume, and a cluster added or removed, or one with other ranges, another never-scan list, another
-// list of credentials, other IP exclusions or other flow and syslog answers (the clusters are matched
-// by id).
+// turning a listener off is a change to save, and so do the traps answer, a credential edited in place,
+// an expected volume, and a cluster added or removed, or one with other ranges, another never-scan list,
+// another list of credentials, other IP exclusions or other flow and syslog answers (the clusters are
+// matched by id).
 function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&
@@ -862,6 +883,7 @@ function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
     sameClusters(a, b, (x, y) => sameClusterScan(x, y) && sameClusterAnswers(x, y)) &&
     a.flow === b.flow &&
     a.syslog === b.syslog &&
+    sameOrUnknown(a.traps, b.traps) &&
     sameOrUnknown(a.credentialsFingerprint, b.credentialsFingerprint) &&
     sameVolume(a.flow, a.flowRate, b.flowRate) &&
     sameVolume(a.syslog, a.syslogRate, b.syslogRate)
@@ -931,20 +953,20 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
 }
 
 // Step 2's answers as the snapshot in force keeps them, laid over step 2 as it is: the ranges and the
-// never-scan list as typed, flow and syslog, the two expected volumes as typed, the credentials the
+// never-scan list as typed, flow, syslog and traps, the two expected volumes as typed, the credentials the
 // snapshot lists, in its order, and its clusters. A snapshot keeps a credential as an id and a
 // fingerprint, so a credential added since is not among them, but one edited in place stays as edited
 // and one removed is not brought back. The clusters follow the same rule (clustersInForce,
 // logic/clusters.ts, which also reads the credentials in force for the setup, credentialsInForce): a
 // cluster added since is not among them and one removed is not brought back, and a list that is a
 // copy, so Discard changes puts step 2's clusters back as they were saved. The id counters are not
-// moved back, and a snapshot made before the volumes or the clusters were kept leaves those answers as
-// step 2 has them. Null before the first discovery is done, when step 2's own answers are the ones in
-// force, or with no snapshot.
+// moved back, and a snapshot made before the traps answer, the volumes or the clusters were kept leaves
+// those answers as step 2 has them. Null before the first discovery is done, when step 2's own answers
+// are the ones in force, or with no snapshot.
 export function savedMonitor(s: NetworkAgentState): MonitorState | null {
   const saved = s.discovery.snapshot
   if (s.discovery.status !== 'done' || saved === null) return null
-  const { flowRate, syslogRate } = s.monitor
+  const { flowRate, syslogRate, traps } = s.monitor
   return {
     ...s.monitor,
     targetsText: saved.targetsText,
@@ -953,6 +975,7 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
     clusters: [...clustersInForce(s)],
     flow: saved.flow,
     syslog: saved.syslog,
+    traps: saved.traps ?? traps,
     flowRate: saved.flowRate ?? flowRate,
     syslogRate: saved.syslogRate ?? syslogRate,
   }
@@ -972,6 +995,17 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
 export function listenersInForce(s: NetworkAgentState): ListenerAnswers {
   const { flow, syslog } = savedMonitor(s) ?? s.monitor
   return { flow, syslog }
+}
+
+// The traps answer in force, which the listeners' rule gives flow and syslog: the saved one once the first
+// discovery is done, so turning traps on or off in step 2 waits for Save changes there, before go live
+// too, and step 2's own before that. A snapshot made before the answer was kept has none, and step 2's is
+// the answer then. Whether traps are received also needs a device polled over SNMP (trapsInForce,
+// logic/traps.ts, which reads this). It reads the snapshot itself and not savedMonitor, which works out the
+// credentials and the clusters, because the screens ask on every render.
+export function trapsAnswerInForce(s: NetworkAgentState): boolean {
+  const { snapshot } = s.discovery
+  return s.discovery.status === 'done' && snapshot !== null ? snapshot.traps ?? s.monitor.traps : s.monitor.traps
 }
 
 // What the customer expects each second, as numbers: `flow` records and `syslog` messages, or null for
@@ -1072,7 +1106,7 @@ export function extraScanView(s: NetworkAgentState): ExtraScanView | null {
   if (snapshot === null || extraScan === null) return null
   const running = scanUnderway(extraScan) !== null
   const inScan = insideLines(extraScan.ranges)
-  const found = running ? 0 : scopeInForce(scopeOf(snapshot), snapshot, s).devices.filter(inScan).length
+  const found = running ? 0 : scopeOf(snapshot).devices.filter(inScan).length
   return { ranges: [...extraScan.ranges], running, found }
 }
 

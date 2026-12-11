@@ -4,11 +4,15 @@ import type { NetworkAgentState } from '../types'
 import { deviceCluster } from './clusters'
 import type { SnmpCredential } from './credentials'
 import { changeDeviceCredentials, credentialAlerts } from './credentialAlerts'
+import { acceptsCredential, answeredTo } from './deviceCredentials'
 import { deviceStatus } from './deviceStatus'
-import { pingRespondersFound } from './discovery'
+import { applyLiveMonitor, foundDevices, pingRespondersFound } from './discovery'
 import { problems } from './fleetAlerts'
 import { buildInventory } from './inventory'
-import { monitoredLoads } from './load'
+import type { Device } from './inventory'
+import { monitoredLoads, snmpLoads } from './load'
+import { addCredential, moveCredential, removeCredential, replaceCredential } from './monitor'
+import { formatCount } from './targets'
 import { changeCluster, live, withClustersLive, withPingOnly } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -155,4 +159,126 @@ test('a device with no other credential to switch to is told as one that answers
   const text = `${north.hostname} no longer answers to any of North's credentials.`
   expect(credentialAlerts(changed)).toEqual([{ deviceId: north.id, text, switched: false }])
   expect(problems(changed).some((p) => p.text === text)).toBe(true)
+})
+
+// Credentials edited after discovery (09 Task 3). A device found stays found whatever the credentials
+// answer: it is tried with its allowed list as it stands (answeredTo), and the alerts say what changed since
+// monitoring started, one alert with the count for the devices that changed the same way. A removal acts at
+// once; an edit in place, an addition or a move waits for Save, so these states save (applyLiveMonitor).
+const saved = applyLiveMonitor
+
+// The devices polled with SNMP whose answer by credential id was `was` before and is `now` after `s`.
+function whereAnswer(
+  s: NetworkAgentState, was: (id: string | null) => boolean, now: (id: string | null) => boolean,
+): Device[] {
+  return snmpLoads(s).map(({ device }) => device).filter((device) =>
+    was(answeredTo(device, lived())?.credentialId ?? null) && now(answeredTo(device, s)?.credentialId ?? null))
+}
+
+const NO_ANSWER = (n: number) => `${formatCount(n)} devices no longer answer to any of the setup's credentials.`
+const hostnamesOf = (devices: readonly Device[]) => devices.map(({ hostname }) => hostname)
+
+test('removing cred-1 leaves the devices that only it answered with no answer, in one alert with their count', () => {
+  const removed = removeCredential(lived(), 'cred-1')
+  const none = whereAnswer(removed, (id) => id === 'cred-1', (id) => id === null)
+  const phone = buildInventory().find((d) => d.hostname.startsWith('NY-NYC-HQ01') && d.category === 'ip-phone')!
+  expect(none.length).toBeGreaterThan(1)
+  expect(none.map(({ id }) => id)).toContain(phone.id)
+
+  const alerts = credentialAlerts(removed)
+  expect(alerts).toEqual([
+    { deviceId: none[0].id, text: NO_ANSWER(none.length), switched: false, devices: hostnamesOf(none) },
+  ])
+  // The problem is the alert's words with the devices, and every device is still found.
+  expect(problems(removed)).toContainEqual(
+    expect.objectContaining({ text: NO_ANSWER(none.length), devices: hostnamesOf(none) }))
+  expect(foundDevices(removed)).toHaveLength(foundDevices(lived()).length)
+  // Saving the removal changes nothing more.
+  expect(credentialAlerts(saved(removed))).toEqual(alerts)
+})
+
+test('replacing cred-1 with a community they do not accept does the same, once it is saved', () => {
+  const other = { ...COMMUNITY, community: 'another-ro-2031' }
+  const edited = replaceCredential(lived(), other)
+  // An edit in place waits for Save: until then nothing moves.
+  expect(credentialAlerts(edited)).toEqual([])
+  const replaced = saved(edited)
+  const none = whereAnswer(replaced, (id) => id === 'cred-1', (id) => id === null)
+  expect(none.length).toBeGreaterThan(1)
+  expect(credentialAlerts(replaced).map(({ text }) => text)).toEqual([NO_ANSWER(none.length)])
+  expect(credentialAlerts(replaced)[0].devices).toEqual(hostnamesOf(none))
+  expect(foundDevices(replaced)).toHaveLength(foundDevices(lived()).length)
+})
+
+// The data center devices accept both users and the head office's routers, firewalls and switches only
+// nr-poller, so one alert says the first moved and another that the second answer none.
+test('replacing cred-2 with the user dc-poller moves the data center to it and leaves the head office with none', () => {
+  const dcPoller = { ...USER, user: 'dc-poller' }
+  const replaced = saved(replaceCredential(lived(), dcPoller))
+  const [moved, none] = [
+    whereAnswer(replaced, (id) => id === 'cred-2', (id) => id === 'cred-2'),
+    whereAnswer(replaced, (id) => id === 'cred-2', (id) => id === null),
+  ]
+  expect(moved.every((d) => acceptsCredential(d, dcPoller))).toBe(true)
+  expect(none.some((d) => d.hostname === 'NY-NYC-HQ01-RTR1')).toBe(true)
+  expect(moved.length).toBeGreaterThan(1)
+
+  const SWITCH = `${formatCount(moved.length)} devices stopped answering to SNMPv3 user nr-poller. ` +
+    'They answer to user dc-poller, which polling now uses.'
+  const alerts = credentialAlerts(replaced)
+  expect(alerts.map(({ text }) => text).sort()).toEqual([NO_ANSWER(none.length), SWITCH].sort())
+  expect(alerts.find(({ switched }) => switched)?.devices).toEqual(hostnamesOf(moved))
+  expect(alerts.find(({ switched }) => !switched)?.devices).toEqual(hostnamesOf(none))
+})
+
+// A credential that is new in the list is a different credential, even with the user a removed one had
+// replaced: the data center devices still say they moved from cred-2 to it.
+test('removing cred-2 and adding a new credential for dc-poller says the same as replacing it', () => {
+  const dcPoller: SnmpCredential = DC_USER
+  const added = addCredential(removeCredential(lived(), 'cred-2'), 'v3')
+  expect(added.monitor.credentials.map((c) => c.id)).toEqual(['cred-1', 'cred-3'])
+  const swapped = saved(replaceCredential(added, dcPoller))
+  const replaced = saved(replaceCredential(lived(), { ...USER, user: 'dc-poller' }))
+  expect(credentialAlerts(swapped)).toHaveLength(2)
+  expect(credentialAlerts(swapped).map(({ text }) => text).sort())
+    .toEqual(credentialAlerts(replaced).map(({ text }) => text).sort())
+})
+
+// The two credentials answer for different devices (the head office's gear and the data centers take the
+// user, everything else the community), so the order changes no device's answer.
+test('moving cred-2 above cred-1 changes no device\'s answer and raises nothing', () => {
+  const moved = saved(moveCredential(lived(), 'cred-2', -1))
+  expect(moved.discovery.snapshot?.credentialIds).toEqual(['cred-2', 'cred-1'])
+  const answers = (s: NetworkAgentState) =>
+    snmpLoads(s).map(({ device }) => answeredTo(device, s)?.credentialId ?? null)
+  expect(answers(moved)).toEqual(answers(lived()))
+  expect(credentialAlerts(moved)).toEqual([])
+  expect(problems(moved).some((p) => p.text.includes('answer to any of'))).toBe(false)
+})
+
+// A device that answers none is only pinged, so one that drops ping too (the data center's firewalls)
+// has nothing left to say it is up: with cred-2 gone it reads offline, while the data center's switch,
+// which answers ping, stays online.
+test('a device that blocks ping and answers none reads offline, and one that answers ping stays online', () => {
+  const removed = removeCredential(lived(), 'cred-2')
+  const [firewall, switchOf] = [host('TX-DAL-DC01-FW1'), host('TX-DAL-DC01-SW1')]
+  expect(deviceStatus(firewall.id, lived())).toBe('online')
+  expect(answeredTo(firewall, removed)).toBeNull()
+  expect(deviceStatus(firewall.id, removed)).toBe('offline')
+  expect(deviceStatus(switchOf.id, removed)).toBe('online')
+  expect(credentialAlerts(removed).flatMap(({ devices }) => devices ?? [])).toContain(firewall.hostname)
+})
+
+// A cluster that takes the setup's list: its stores are tried with the users now, which no store accepts.
+test("a cluster switching to the setup's list sends its devices back through that list", () => {
+  const s = clustered()
+  const before = firstIn(s, 'north')!
+  const switched = saved(changeCluster(s, 'north', { credentials: 'setup' }))
+  expect(deviceCluster(before, switched)?.credentials).toBe('setup')
+  const [alert] = credentialAlerts(switched)
+  expect(credentialAlerts(switched)).toHaveLength(1)
+  expect(alert.switched).toBe(false)
+  expect(alert.text).toMatch(/^[\d,]+ devices no longer answer to any of the setup's credentials\.$/)
+  expect(alert.devices).toContain(before.hostname)
+  expect(alert.devices).not.toContain(firstIn(s, 'west')!.hostname)
 })

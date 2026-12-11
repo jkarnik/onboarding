@@ -121,6 +121,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       containers: {},
       grownClusters: [],
       otherNetwork: [],
+      removedClusters: {},
     },
     devices: {
       offline: [],
@@ -437,6 +438,7 @@ const SNAPSHOT: DiscoverySnapshot = {
   credentialIds: ['cred-1', 'cred-2'],
   flow: true,
   syslog: true,
+  traps: false,
 }
 
 // The three models the first discovery finds, part of the way through the pipeline: one still
@@ -3282,6 +3284,7 @@ const NO_FLEET: FleetState = {
   containers: {},
   grownClusters: [],
   otherNetwork: [],
+  removedClusters: {},
 }
 // These save the three machines beside the fleet, so that every name in it is a saved machine, and
 // say monitoring has started, so that the containers in it are kept (see the cross-slice tests
@@ -3389,6 +3392,7 @@ test('keeps a valid fleet as it is', () => {
     containers: { [`snmp-0@${NYC_01}`]: 6, [`flow-0@${NYC_02}`]: 2, [`failover-0@${NYC_03}`]: 0 },
     grownClusters: ['stores', 'stores-north'],
     otherNetwork: [],
+    removedClusters: {},
   }
 
   expect(fleetOf(fleet)).toEqual(fleet)
@@ -3441,6 +3445,7 @@ test('repairs a hand-edited fleet', () => {
     containers: {},
     grownClusters: [],
     otherNetwork: [],
+    removedClusters: {},
   })
 })
 
@@ -3644,6 +3649,7 @@ test('keeps the fleet through a reload', () => {
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
     grownClusters: ['stores'],
     otherNetwork: [],
+    removedClusters: {},
   }
   // A region is picked before any machine joins, and a save with machines and none loads as US.
   updateState((s) => ({
@@ -3672,6 +3678,7 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
       containers: { [`snmp-0@${NYC_01}`]: 4 },
       grownClusters: ['stores'],
       otherNetwork: ['stores'],
+      removedClusters: {},
     },
   }))
   expect(getState().fleet.roles.snmp).toEqual([NYC_01])
@@ -3867,6 +3874,7 @@ const FLEET_WITH_CONTAINERS = {
   containers: SOME_CONTAINERS,
   grownClusters: [],
   otherNetwork: [],
+  removedClusters: {},
 }
 
 test.each<[string, unknown]>([

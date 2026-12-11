@@ -1,5 +1,5 @@
 import type { NetworkAgentState } from '../types'
-import { canShare, clusterGroups, clusterPlans } from './clusterPlan'
+import { canShare, carriedClusters, clusterGroups, clusterPlans } from './clusterPlan'
 import type { ClusterPlan } from './clusterPlan'
 import { clustersInForce, keptVolume, possessive } from './clusters'
 import { addressHolders, machineShare } from './containers'
@@ -241,17 +241,25 @@ const KEPT_KINDS: readonly DataKind[] = ['flow', 'syslog']
 // The alert of a cluster's flow or syslog, or null when it keeps none of the kind or has no alert. As
 // the setup's (alertOf), over the machines at the cluster's own places of the role: its kept
 // volume (keptVolume) over what they take at one core each, at ALERT_AT or more, or when its plan
-// needs more machines of the kind than it has, and at 100% with none yet. The machines named are
-// the cluster's own (nearTextOf).
+// needs more machines of the kind than it has, and at 100% with none yet. While the setup's machines
+// carry part of the kind (carriedClusters), the alert reads only what the cluster's own machines hold,
+// its kept volume less the part carried, over the places it holds: it has none with no machine yet and
+// none for being short of machines, which the carry is and the Overview says (fleetAlerts.ts). The
+// machines named are the cluster's own (nearTextOf).
 function kindAlert(s: NetworkAgentState, plan: ClusterPlan, kind: DataKind): RoleCapacityAlert | null {
   const need = kind === 'flow' ? plan.flowMachines : plan.syslogMachines
   if (need === 0) return null
   const { id, name } = plan.cluster
   const subject = `${possessive(name)} ${kind}`
+  const carry = carriedClusters(s).find(({ cluster }) => cluster.id === id)
+  const carried = carry?.kinds.includes(kind) ? carry.volume[kind] : null
   const machines = placesOf(s, kind, id).length
-  if (machines === 0) return clusterAlert(kind, [id], 100, `${subject} has no machines yet`)
-  const percent = usePercent(keptVolume(plan.cluster, kind), machines * takesOne(s, kind))
-  if (percent < ALERT_AT && need <= machines) return null
+  if (machines === 0) {
+    return carried === null ? clusterAlert(kind, [id], 100, `${subject} has no machines yet`) : null
+  }
+  const held = keptVolume(plan.cluster, kind) - (carried ?? 0)
+  const percent = usePercent(held, machines * takesOne(s, kind))
+  if (percent < ALERT_AT && (carried !== null || need <= machines)) return null
   return clusterAlert(kind, [id], percent, fullText(subject, percent, machines), nearTextOf(s, kind, id))
 }
 
