@@ -3,24 +3,32 @@ import { initialState } from '../data/networkAgentStore'
 import {
   LAB_TARGETS_TEXT, SAMPLE_EXCLUSION_RULES, SAMPLE_IP_EXCLUSION, SAMPLE_RULES,
 } from '../data/sampleData'
-import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
+import type { Cluster, ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
+import { clustersInForce } from './clusters'
 import { deviceCounts } from './deviceRows'
 import { devicesInRange, macVendorOf } from './devices'
-import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import {
+  advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
+} from './discovery'
 import {
   EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, addSampleExclusionRules,
   alsoExcludedLine, excludeCounts,
-  excludeDevices, excludingRule, exclusionOf, exclusionRuleProblem, includeDevice, kindsMadeIn,
-  macVendorChoices, previewNewRule, removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel,
-  ruleMatches, rulePreviews, rulePreviewsIn, ruleText,
+  dontMonitor, excludeDevices, excludingRule, exclusionOf, exclusionRuleProblem, includeDevice,
+  kindsMadeIn, macVendorChoices, monitoredPingResponders, moveToPingOnly, previewNewRule,
+  removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews,
+  rulePreviewsIn, ruleText, snmpAgain,
 } from './exclusions'
-import { connectInRegion, filledSample, withoutRules } from './testStates'
+import {
+  changeCluster, connectInRegion, filledSample, liveOver, testCluster, withCluster, withoutRules,
+} from './testStates'
 import { buildInventory } from './inventory'
 import { monitoredLoads } from './load'
-import { fillSampleMonitor } from './monitor'
+import { FIX_LINES, fillSampleMonitor, startDiscoveryProblem } from './monitor'
 import { collectorPlan } from './plan'
+import { PING_RESPONDERS } from './pingResponders'
 import { profileRows } from './profiles'
 import { startSetup } from './setup'
+import { inTargets, ipToNumber, parseTargets } from './targets'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, with its three
 // exclusion rules (filledSample adds step 4's two to the fill's IP exclusion): rule-1 to rule-3, so the
@@ -1012,4 +1020,216 @@ test("the sample's three rules are built from its IP exclusion and its two step 
     { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
     { id: 'rule-3', kind: 'range', value: SAMPLE_IP_EXCLUSION },
   ])
+})
+
+// A cluster's own IP exclusions (Task 3b), over the fill with only step 2's IP exclusion 10.10.30.0/24.
+const filledMonitor = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const dataCenter = (excludeText = '10.10.19.0/27'): Cluster =>
+  testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', { excludeText })
+const discoveredWith = (c: Cluster): NetworkAgentState =>
+  skipDiscovery(startDiscovery(withCluster(filledMonitor(), c)))
+const pdu = () => {
+  const found = buildInventory().find((d) => d.hostname === 'NJ-SEC-DC02-PDU278')
+  if (found === undefined) throw new Error('The inventory has no NJ-SEC-DC02-PDU278')
+  return found
+}
+
+test("a cluster's IP exclusions take its devices out, and step 4's line counts them", () => {
+  const s = discoveredWith(dataCenter())
+  expect(exclusionOf(s, pdu())).toEqual({
+    kind: 'cluster', cluster: clustersInForce(s)[0], entry: '10.10.19.0/27',
+  })
+  expect(excludeCounts(s)).toEqual({ found: 10214, monitored: 10214 - 96, excluded: 96 })
+  expect(alsoExcludedLine(s)).toBe(
+    "Also excluded: 96 devices in 10.10.30.0/24 and Data center's 10.10.19.0/27, set in step 2.",
+  )
+  expect(alsoExcludedLine(withCluster(filledMonitor(), dataCenter()))).toBe(
+    "Also excluded: devices in 10.10.30.0/24 and Data center's 10.10.19.0/27, set in step 2.",
+  )
+})
+
+test("they cover only the cluster's ranges", () => {
+  const s = discoveredWith(dataCenter('10.64.1.0/24'))
+  expect(excludeCounts(s).excluded).toBe(64)
+  expect(alsoExcludedLine(s)).toBe(
+    "Also excluded: 64 devices in 10.10.30.0/24 and Data center's 10.64.1.0/24, set in step 2.",
+  )
+})
+
+test('Include makes an exception of a device its cluster takes', () => {
+  const s = includeDevice(discoveredWith(dataCenter()), pdu().id)
+  expect([exclusionOf(s, pdu()).kind, s.review.included.includes(pdu().id)]).toEqual(['monitored', true])
+  expect(excludeCounts(s).excluded).toBe(64 + 31)
+})
+
+test("after the first discovery, a cluster's exclusions apply once step 2 is saved", () => {
+  const edited = changeCluster(discoveredWith(dataCenter('')), 'data-center', {
+    excludeText: '10.10.19.0/27',
+  })
+  expect(exclusionOf(edited, pdu()).kind).toBe('monitored')
+  expect(exclusionOf(applyLiveMonitor(edited), pdu()).kind).toBe('cluster')
+})
+
+test("a cluster's lines come before the rules, and the line under the rules names both", () => {
+  // The cluster's ranges hold step 2's 10.10.30.0/24, and it excludes the same addresses.
+  const wide = testCluster('hq', 'Headquarters', '10.10.0.0/16', { excludeText: '10.10.30.0/24' })
+  const s = skipDiscovery(startDiscovery(withCluster(filledMonitor(), wide)))
+  const [taken] = devicesInRange(s, '10.10.30.0/24') ?? []
+  // The 64 devices are the cluster's, not the range rule's, which counts none of them.
+  expect(exclusionOf(s, device(taken)).kind).toBe('cluster')
+  expect(rulePreviews(s).map(({ removes }) => removes)).toEqual([0])
+  expect(excludeCounts(s).excluded).toBe(64)
+  expect(alsoExcludedLine(s)).toBe(
+    "Also excluded: 64 devices in 10.10.30.0/24 and Headquarters' 10.10.30.0/24, set in step 2.",
+  )
+})
+
+test("rulePreviews gives a cluster's devices to no rule, and a new rule's preview is what its row says", () => {
+  const s = discoveredWith(dataCenter())
+  expect(rulePreviews(s).reduce((sum, { removes }) => sum + removes, 0)).toBe(64)
+  // The hostname rule would match the device its cluster takes already, so it leaves that one out.
+  const open = skipDiscovery(startDiscovery(withCluster(filledMonitor(), dataCenter(''))))
+  const before = previewNewRule(open, 'hostname', 'PDU278')
+  expect(before).toBeGreaterThan(0)
+  const preview = previewNewRule(s, 'hostname', 'PDU278')
+  expect(preview).toBe(before! - 1)
+
+  // Once it is added its row says what the preview said, since a cluster's lines are asked before the
+  // rules and the rule never takes or counts a device they took. The device keeps its cluster's words, and
+  // nothing the cluster took moves: the devices excluded grow by what the rule removes.
+  const added = addExclusionRule(s, 'hostname', 'PDU278')
+  expect(lastRemoves(added)).toBe(preview)
+  expect(exclusionOf(added, pdu()).kind).toBe('cluster')
+  expect(excludeCounts(added).excluded).toBe(excludeCounts(s).excluded + preview!)
+  expect(alsoExcludedLine(added)).toBe(alsoExcludedLine(s))
+})
+
+test("a device the customer excluded stays the customer's, and Include takes both back", () => {
+  const taken = excludeDevices(discoveredWith(dataCenter()), [pdu().id])
+  expect(exclusionOf(taken, pdu())).toEqual({ kind: 'you' })
+  expect(excludeCounts(taken).excluded).toBe(96)
+  const back = includeDevice(taken, pdu().id)
+  expect(exclusionOf(back, pdu()).kind).toBe('monitored')
+  expect(back.review.excluded).not.toContain(pdu().id)
+  expect(excludeCounts(back).excluded).toBe(95)
+})
+
+test("a setup whose only exclusion is a cluster's has the line, with every cluster's lines in order", () => {
+  const west = testCluster('west', 'West stores', '10.64.0.0/16', {
+    excludeText: '10.64.60.0/24\nnot a range\n10.64.61.5',
+  })
+  const base = withoutRules(withCluster(withCluster(startSetup(initialState()), dataCenter()), west))
+  expect(alsoExcludedLine(base)).toBe(
+    "Also excluded: devices in Data center's 10.10.19.0/27, West stores' 10.64.60.0/24 and West stores' 10.64.61.5, set in step 2.",
+  )
+  // Start discovery is held back while a line is unreadable (03's "Fix the lines marked in red"), so the
+  // discovery runs once West's line is fixed; the line is skipped above and in the count below.
+  expect(startDiscoveryProblem(fillSampleMonitor(base))).toBe(FIX_LINES)
+  const fixed = changeCluster(base, 'west', { excludeText: '10.64.60.0/24\n10.64.61.5' })
+  const s = skipDiscovery(startDiscovery(fillSampleMonitor(fixed)))
+  const inWest = devicesInRange(s, '10.64.60.0/24') ?? []
+  const removed = 32 + 64 + inWest.length + (devicesInRange(s, '10.64.61.5') ?? []).length
+  expect(excludeCounts(s).excluded).toBe(removed)
+  expect(alsoExcludedLine(s)).toBe(
+    `Also excluded: ${removed} devices in 10.10.30.0/24, Data center's 10.10.19.0/27, West stores' 10.64.60.0/24 and West stores' 10.64.61.5, set in step 2.`,
+  )
+  expect(alsoExcludedLine(withoutRules(withCluster(startSetup(initialState()), dataCenter('')))))
+    .toBeNull()
+})
+
+test('moving to ping only and back', () => {
+  const s = moveToPingOnly(initialState(), ['dev-1', 'dev-1', 'dev-10229'])
+  expect(s.review.pingOnly).toEqual(['dev-1', 'dev-10229'])
+  expect(snmpAgain(s, 'dev-1').review.pingOnly).toEqual(['dev-10229'])
+})
+
+test('moving to ping only keeps the order chosen, passes over ids that are no device, adds each once', () => {
+  const first = moveToPingOnly(initialState(), ['dev-5', 'dev-3'])
+  expect(first.review.pingOnly).toEqual(['dev-5', 'dev-3'])
+  // dev-5 is there already, dev-9999999 and "banana" are no device of the inventory or the responders.
+  const next = moveToPingOnly(first, ['dev-5', 'dev-9999999', 'banana', 'dev-4'])
+  expect(next.review.pingOnly).toEqual(['dev-5', 'dev-3', 'dev-4'])
+  // A device the scheduled discovery found can be moved too.
+  expect(moveToPingOnly(initialState(), ['dev-10215']).review.pingOnly).toEqual(['dev-10215'])
+})
+
+test('moving to ping only and back give the very state when nothing would change', () => {
+  const s = moveToPingOnly(initialState(), ['dev-1'])
+  expect(moveToPingOnly(s, ['dev-1'])).toBe(s)
+  expect(moveToPingOnly(s, [])).toBe(s)
+  expect(moveToPingOnly(s, ['banana'])).toBe(s)
+  expect(snmpAgain(s, 'dev-2')).toBe(s)
+  expect(snmpAgain(snmpAgain(s, 'dev-1'), 'dev-1')).toEqual(initialState())
+})
+
+test("Don't monitor takes a device that answers only ping out of ping only, and passes over any other", () => {
+  const s = moveToPingOnly(initialState(), ['dev-10229', 'dev-10230', 'dev-1'])
+  expect(dontMonitor(s, 'dev-10229').review.pingOnly).toEqual(['dev-10230', 'dev-1'])
+  // The id was not chosen, or is no device: the very state comes back.
+  expect(dontMonitor(s, 'dev-10231')).toBe(s)
+  expect(dontMonitor(s, 'banana')).toBe(s)
+  // Chosen again, it goes to the end of the order chosen.
+  expect(moveToPingOnly(dontMonitor(s, 'dev-10229'), ['dev-10229']).review.pingOnly)
+    .toEqual(['dev-10230', 'dev-1', 'dev-10229'])
+})
+
+// A device that answers only ping, inside the data center's 10.10.0.0/20.
+const inDc = () =>
+  PING_RESPONDERS.find((r) => inTargets(parseTargets('10.10.0.0/20').entries, ipToNumber(r.ip)!))!
+
+test('the devices that answer only ping a setup monitors are the chosen ones no exclusion takes', () => {
+  const s = moveToPingOnly(liveOver(), [inDc().id])
+  expect(monitoredPingResponders(s).map((r) => r.id)).toEqual([inDc().id])
+  expect(monitoredPingResponders(liveOver())).toEqual([])
+})
+
+test('a device that answers only ping that a rule or the customer excludes, or that no scan found, is not monitored', () => {
+  const { id, ip } = inDc()
+  const chosen = moveToPingOnly(liveOver(), [id])
+  expect(monitoredPingResponders(addExclusionRule(chosen, 'range', `${ip}/32`))).toEqual([])
+  expect(monitoredPingResponders({ ...chosen, review: { ...chosen.review, excluded: [id] } })).toEqual([])
+  expect(monitoredPingResponders(chosen)).toBe(monitoredPingResponders(chosen))
+  expect(monitoredPingResponders(moveToPingOnly(startSetup(initialState()), [id]))).toEqual([])
+})
+
+// Include on a device that answers only ping. The device is not among the devices found (foundDevices),
+// which hold those that answer SNMP, so Include looks for it among those the scan found that answer only ping.
+const responderTarget = ({ id, ip }: { id: string; ip: string }) =>
+  ({ id, ip, hostname: ip, vendor: '' })
+
+test('Include brings back a device that answers only ping and a rule excludes, as an exception to the rules', () => {
+  const { id, ip } = inDc()
+  const ruled = addExclusionRule(liveOver(), 'range', `${ip}/32`)
+  expect(exclusionOf(ruled, responderTarget(inDc())).kind).toBe('rule')
+
+  const back = includeDevice(ruled, id)
+  expect(exclusionOf(back, responderTarget(inDc())).kind).toBe('monitored')
+  expect(back.review.included).toEqual([id])
+  // An exception: a rule added later leaves it too, and chosen for ping only it is monitored with it.
+  expect(exclusionOf(addExclusionRule(back, 'hostname', ip), responderTarget(inDc())).kind)
+    .toBe('monitored')
+  expect(monitoredPingResponders(moveToPingOnly(back, [id])).map((r) => r.id)).toEqual([id])
+  // Chosen first and excluded after, it is monitored with ping only again as soon as it is included.
+  const chosen = addExclusionRule(moveToPingOnly(liveOver(), [id]), 'range', `${ip}/32`)
+  expect(monitoredPingResponders(chosen)).toEqual([])
+  expect(monitoredPingResponders(includeDevice(chosen, id)).map((r) => r.id)).toEqual([id])
+})
+
+test("Include brings back a device that answers only ping and its cluster's lines take", () => {
+  const { id } = inDc()
+  const s = discoveredWith(dataCenter('10.10.2.192/26'))
+  expect(exclusionOf(s, responderTarget(inDc())).kind).toBe('cluster')
+  const back = includeDevice(s, id)
+  expect(exclusionOf(back, responderTarget(inDc())).kind).toBe('monitored')
+  expect(back.review.included).toEqual([id])
+})
+
+test('Include passes over a device that answers only ping that nothing excludes, one not found yet and an id that is no device', () => {
+  const { id } = inDc()
+  const s = liveOver()
+  expect(includeDevice(s, id)).toBe(s)
+  // No discovery has found it yet, even when a rule would take it.
+  const waiting = addExclusionRule(startSetup(initialState()), 'range', `${inDc().ip}/32`)
+  expect(includeDevice(waiting, id)).toBe(waiting)
+  expect(includeDevice(s, 'dev-99999')).toBe(s)
 })

@@ -1,12 +1,17 @@
 import { SAMPLE_RULES } from '../data/sampleData'
-import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState, SetupStepKey } from '../types'
+import { SCHEDULED_DEVICES } from '../data/scheduled'
+import type {
+  Cluster, ExclusionRule, ExclusionRuleKind, NetworkAgentState, SetupStepKey,
+} from '../types'
+import { clustersInForce, deviceCluster, possessive } from './clusters'
 import { macVendorOf } from './devices'
-import { foundDevices } from './discovery'
-import type { Device } from './inventory'
+import { foundDevices, pingRespondersFound } from './discovery'
+import { buildInventory, type Device } from './inventory'
 import { oncePerState } from './memo'
+import { PING_RESPONDERS, type PingResponder } from './pingResponders'
 import { rangeOf, ruleKey } from './ruleKey'
 import { isStepReachable } from './setup'
-import { countOf, ipToNumber } from './targets'
+import { countOf, ipToNumber, parseTargets, type TargetEntry } from './targets'
 
 // The exclusion rules, of steps 2 and 4: a customer takes devices out of monitoring by range, by MAC
 // vendor or by a part of the hostname, and each rule shows how many devices it removes. The rules are
@@ -22,7 +27,14 @@ import { countOf, ipToNumber } from './targets'
 // devices are found. Each step shows and makes only its own kinds (kindsMadeIn), and the counting
 // does not care which step made a rule: it goes by the order of the list.
 //
-// The customer also decides about single devices, and what they decide comes before the rules. They
+// A cluster's own IP exclusions (step 2, Exclude IP ranges, in the cluster) take devices out too.
+// They are not rules of the list: they cover only the cluster's ranges, they are kept in the cluster
+// and not in `rules`, and no rule counts the devices they take. They are step 2's answers, set before
+// any rule of step 4, so they come first: a device they take is theirs whatever rules match it, and a
+// rule added later never takes or counts it.
+//
+// The customer also decides about single devices, and what they decide comes before the cluster's
+// exclusions and the rules. They
 // exclude a device themselves ("Excluded by you"), and they include a device a rule excludes, which
 // makes it an exception to the rules: every rule leaves it, one added later too, and it stays one
 // when its rule is taken away and the rule is added again. Both are kept as device ids (`excluded`
@@ -219,20 +231,54 @@ const decisionsOf = oncePerState(
   }),
 )
 
+// The IP exclusions of each cluster in force that has any, read once for a state, as typed in step 2
+// until the first discovery is done and as saved after it (clustersInForce says which). A cluster
+// with no line that is an address or a range has no entry, so a setup with none asks nothing more
+// of a device.
+const clusterLinesOf = oncePerState((s): ReadonlyMap<string, readonly TargetEntry[]> => {
+  const lines = new Map<string, readonly TargetEntry[]>()
+  for (const cluster of clustersInForce(s)) {
+    const { entries } = parseTargets(cluster.excludeText)
+    if (entries.length > 0) lines.set(cluster.id, entries)
+  }
+  return lines
+})
+
+// The cluster that takes a device out with its IP exclusions, and the first of its lines, as typed,
+// that holds the address; null when none does. The cluster is the one whose ranges hold the address,
+// so a line that reaches past its cluster's ranges takes nothing from another cluster or from none.
+// A device not found yet is tried on the spot.
+export function clusterTaking(
+  s: NetworkAgentState, device: RuleTarget,
+): Readonly<{ cluster: Cluster; entry: string }> | null {
+  const lines = clusterLinesOf(s)
+  if (lines.size === 0) return null
+  const cluster = deviceCluster(device, s)
+  const entries = cluster === null ? undefined : lines.get(cluster.id)
+  const address = ipToNumber(device.ip)
+  if (cluster === null || entries === undefined || address === null) return null
+  const line = entries.find(({ start, end }) => address >= start && address <= end)
+  return line === undefined ? null : { cluster, entry: line.text }
+}
+
 // What the rules and the customer's decisions do to the devices found, worked out in one pass over
 // them. `found` is how many there are, and `monitored` how many of them are monitored: the ones no
-// rule removes and the customer did not exclude, and the exceptions to the rules. `removes` is, for
-// each rule in the list, the found devices it removes: those it is the first to match, less the
-// exceptions and the devices the customer excluded, which no rule counts. `ruleIndexOf` has an
+// rule removes, no cluster's IP exclusions take and the customer did not exclude, and the exceptions
+// to the rules. `removes` is, for each rule in the list, the found devices it removes: those it is
+// the first to match, less the exceptions and the devices the customer excluded, which no rule
+// counts. `byCluster` is the found devices that a cluster's IP exclusions take, whichever rules match
+// them, less the exceptions and the devices the customer excluded. `ruleIndexOf` has an
 // entry for every found device, when there are rules: the place in the list of the first rule that
 // matches it, or -1 when none does, whatever the customer decided about it. `open` is the found
 // devices that a rule added now could still remove, in the order they were found: the monitored
-// ones less the exceptions, which every rule leaves. Everyone who asks about a state is handed the
+// ones less the exceptions, which every rule leaves; a device a cluster's exclusions take is not
+// open, since it is out already and no rule takes or counts it. Everyone who asks about a state is handed the
 // same one, so none of it can be changed.
 interface Matching {
   readonly found: number
   readonly monitored: number
   readonly removes: ReadonlyArray<number>
+  readonly byCluster: number
   readonly ruleIndexOf: ReadonlyMap<string, number>
   readonly open: ReadonlyArray<RuleTarget>
 }
@@ -242,29 +288,35 @@ function computeMatching(s: NetworkAgentState): Matching {
   const { excluded, included } = decisionsOf(s)
   const found = foundDevices(s)
   // Nothing to decide with: every device found is monitored, and a rule added now could take any.
-  if (rules.length === 0 && excluded.size === 0 && included.size === 0) {
+  if (
+    rules.length === 0 && excluded.size === 0 && included.size === 0 && clusterLinesOf(s).size === 0
+  ) {
     const all = found.length
-    return { found: all, monitored: all, removes: [], ruleIndexOf: new Map(), open: found }
+    return { found: all, monitored: all, removes: [], byCluster: 0, ruleIndexOf: new Map(), open: found }
   }
   const matchers = rules.map((rule) => matcherFor(rule.kind, rule.value))
   const removes = rules.map(() => 0)
   const ruleIndexOf = new Map<string, number>()
   const open: RuleTarget[] = []
   let monitored = 0
+  let byCluster = 0
   for (const device of found) {
     const index = matchers.findIndex((matches) => matches(device))
     ruleIndexOf.set(device.id, index)
     // The same order as exclusionOf: an exception first, then a device the customer excluded, which
-    // is out and counted by no rule, and last the rules.
+    // is out and counted by no rule, then the cluster's IP exclusions, which no rule counts a device
+    // of, and last the rules.
     if (included.has(device.id)) monitored++
     else if (!excluded.has(device.id)) {
-      if (index < 0) {
+      if (clusterTaking(s, device) !== null) byCluster++
+      else if (index >= 0) removes[index]++
+      else {
         open.push(device)
         monitored++
-      } else removes[index]++
+      }
     }
   }
-  return { found: found.length, monitored, removes, ruleIndexOf, open }
+  return { found: found.length, monitored, removes, byCluster, ruleIndexOf, open }
 }
 
 const matchingOf = oncePerState(computeMatching)
@@ -280,32 +332,42 @@ function matchingRule(s: NetworkAgentState, device: RuleTarget): ExclusionRule |
   return index < 0 ? null : rules[index]
 }
 
-// Whether a device is monitored as far as exclusions go, and if it is not, who excluded it: a rule
-// (`rule`, the first that matches it) or the customer (`you`). The answers are shared, so they are
-// read-only.
+// Whether a device is monitored as far as exclusions go, and if it is not, who excluded it: the IP
+// exclusions of the cluster whose ranges hold it (`cluster`, with `entry`, the first of those lines, as
+// typed, that holds its address), a rule (`rule`, the first that matches it) or the customer (`you`).
+// The answers are shared, so they are read-only.
 export type DeviceExclusion =
   | Readonly<{ kind: 'monitored' }>
   | Readonly<{ kind: 'rule'; rule: ExclusionRule }>
+  | Readonly<{ kind: 'cluster'; cluster: Cluster; entry: string }>
   | Readonly<{ kind: 'you' }>
 
 const MONITORED: DeviceExclusion = { kind: 'monitored' }
 const BY_YOU: DeviceExclusion = { kind: 'you' }
 
 // Who excludes a device, the first of these that applies: the customer included it, as an exception
-// to the rules, so it is monitored; the customer excluded it; a rule matches it, and the first rule
-// that does excludes it; and none of that, so it is monitored. What the customer decided comes
-// before the rules, and an exception before an exclusion, though the reducers never leave an id in
-// both lists. This is the one place that says so: the table, the loads and the profiles ask here.
+// to the rules, so it is monitored; the customer excluded it; the cluster whose ranges hold its address
+// has an IP exclusion that holds it (the cluster's own Exclude IP ranges of step 2, which cover only its
+// ranges and sit apart from the rules; they are step 2's answers, set before the rules of step 4, so
+// no rule takes or counts a device they took); a rule matches it, and the first rule that does
+// excludes it; and none of that, so it is monitored. What the customer decided comes before the
+// cluster's lines and the rules, and an exception before an exclusion, though the reducers never leave
+// an id in both lists. The cluster's lines are the ones in force (clustersInForce): step 2's own before
+// the first discovery, and the saved ones after. This is the one place that says so: the table, the
+// loads and the profiles ask here.
 export function exclusionOf(s: NetworkAgentState, device: RuleTarget): DeviceExclusion {
   const { excluded, included } = decisionsOf(s)
   if (included.has(device.id)) return MONITORED
   if (excluded.has(device.id)) return BY_YOU
+  const taking = clusterTaking(s, device)
+  if (taking !== null) return { kind: 'cluster', ...taking }
   const rule = matchingRule(s, device)
   return rule === null ? MONITORED : { kind: 'rule', rule }
 }
 
 // The rule that removes a device, or null for a device that stays. A device that is an exception to
-// the rules, or that the customer excluded, is removed by no rule.
+// the rules, that the customer excluded or that a cluster's IP exclusions take is removed by no rule,
+// whichever rules match it.
 export function excludingRule(s: NetworkAgentState, device: RuleTarget): ExclusionRule | null {
   const exclusion = exclusionOf(s, device)
   return exclusion.kind === 'rule' ? exclusion.rule : null
@@ -313,7 +375,8 @@ export function excludingRule(s: NetworkAgentState, device: RuleTarget): Exclusi
 
 // Each rule with the number of devices it removes: those found that it matches and no rule before
 // it does, less the exceptions and the devices the customer excluded. They add up to every device
-// the rules remove.
+// the rules remove. A device a cluster's IP exclusions take is no rule's, whichever rules match it:
+// the cluster's lines are asked first.
 export function rulePreviews(
   s: NetworkAgentState,
 ): Array<{ rule: ExclusionRule; removes: number }> {
@@ -355,22 +418,35 @@ function namesIn(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
+// The IP exclusions of the clusters in force: each line named by its cluster, "Data center's 10.10.19.0/27",
+// the clusters in step 2's order, and how many of the devices found they take, which no rule counts (less
+// the exceptions and the devices the customer excluded). Both are empty and 0 with no such line.
+export function clusterExclusions(s: NetworkAgentState): Readonly<{ lines: string[]; devices: number }> {
+  const lines = clustersInForce(s).flatMap((cluster) =>
+    (clusterLinesOf(s).get(cluster.id) ?? []).map(({ text }) => `${possessive(cluster.name)} ${text}`))
+  return { lines, devices: lines.length === 0 ? 0 : matchingOf(s).byCluster }
+}
+
 // The line of step 4 for the exclusions made in step 2: "Also excluded: 64 devices in 10.10.30.0/24,
-// set in step 2." It names the values of step 2's rows as typed and counts the devices they remove,
-// as the rows do. Until discovery is done there is nothing to count and it says "devices". With no
-// IP exclusion in step 2 there is no line, so null.
+// set in step 2." It names the values of step 2's rows as typed, then each line of each cluster's own
+// IP exclusions as "Data center's 10.10.19.0/27", the clusters in step 2's order, and counts the
+// devices they remove, as the rows do. Until discovery is done there is nothing to count and it says
+// "devices". With no IP exclusion in step 2, the setup's or a cluster's, there is no line, so null.
 export function alsoExcludedLine(s: NetworkAgentState): string | null {
   const rows = rulePreviewsIn(s, 'monitor')
-  if (rows.length === 0) return null
-  const removed = rows.reduce((sum, { removes }) => sum + removes, 0)
+  const { lines: clusterNames, devices: byCluster } = clusterExclusions(s)
+  if (rows.length === 0 && clusterNames.length === 0) return null
+  const removed = rows.reduce((sum, { removes }) => sum + removes, 0) + byCluster
   const devices = s.discovery.status === 'done' ? countOf(removed, 'device') : 'devices'
-  return `Also excluded: ${devices} in ${namesIn(rows.map(({ rule }) => rule.value))}, set in step 2.`
+  const names = [...rows.map(({ rule }) => rule.value), ...clusterNames]
+  return `Also excluded: ${devices} in ${namesIn(names)}, set in step 2.`
 }
 
 // How many devices a rule would remove if it were added now, which is the devices it matches that
-// the rules already there leave, less the exceptions and the devices the customer excluded, or null
-// when it has a problem and cannot be added. This is the number the rule shows once it is in the
-// list, at the end of it.
+// the rules already there leave, less the exceptions, the devices the customer excluded and the
+// devices a cluster's IP exclusions take (they are out already, and no rule takes or counts them),
+// or null when it has a problem and cannot be added. This is the number the rule shows once it is in
+// the list, at the end of it.
 export function previewNewRule(
   s: NetworkAgentState,
   kind: ExclusionRuleKind,
@@ -382,7 +458,7 @@ export function previewNewRule(
 }
 
 // How many devices discovery has found, how many of them are monitored and how many are excluded,
-// by a rule or by the customer, as far as this setup's own exclusions go. The last two add up to
+// by a rule, by a cluster's IP exclusions or by the customer, as far as this setup's own exclusions go. The last two add up to
 // the first. Step 4's count line and its Show choices (excludeShowCounts) give the same numbers,
 // since a device another agent monitors too is monitored here.
 export function excludeCounts(
@@ -416,18 +492,30 @@ export function excludeDevices(s: NetworkAgentState, ids: readonly string[]): Ne
   }
 }
 
+// A device that answers only ping, as a rule or a cluster's IP exclusions read it: its address is its
+// hostname, and it has no vendor (step 4's row reads it the same way).
+const responderTarget = ({ id, ip }: Readonly<PingResponder>): RuleTarget =>
+  ({ id, ip, hostname: ip, vendor: '' })
+
 // "Include": the device is monitored again. One the customer excluded is no longer. One that a rule
 // excludes is made an exception to the rules, since the rule would exclude it again: the device
 // stays monitored when the rule is taken away and added again, and no rule added later takes it.
-// A device excluded by the customer that a rule matches too is both taken back and made an
-// exception. An id that is none of the devices found is passed over, and so is a device that
-// nothing excludes. The very state comes back when nothing would change.
+// So is one that its cluster's IP exclusions take, since they would take it again. A device
+// excluded by the customer that a rule or its cluster's IP exclusions match too is both taken back
+// and made an exception. The device is one found by SNMP (foundDevices) or one found that answers only
+// ping (pingRespondersFound), which a rule or a cluster's line may exclude as well, and which is not
+// monitored when it is included until the customer chooses it. An id that is none of the devices found is
+// passed over, and so is a device that nothing excludes. The very state comes back when nothing would
+// change.
 export function includeDevice(s: NetworkAgentState, id: string): NetworkAgentState {
-  const device = foundDevices(s).find((found) => found.id === id)
+  const found = foundDevices(s).find((device) => device.id === id)
+  const responder = found === undefined ? pingRespondersFound(s).find((r) => r.id === id) : undefined
+  const device: RuleTarget | undefined = found ?? (responder && responderTarget(responder))
   if (device === undefined) return s
   const { excluded, included } = decisionsOf(s)
   const dropping = excluded.has(id)
-  const exception = !included.has(id) && matchingRule(s, device) !== null
+  const exception =
+    !included.has(id) && (matchingRule(s, device) !== null || clusterTaking(s, device) !== null)
   if (!dropping && !exception) return s
   const review = s.review
   return {
@@ -438,6 +526,70 @@ export function includeDevice(s: NetworkAgentState, id: string): NetworkAgentSta
       included: exception ? [...review.included, id].sort() : review.included,
     },
   }
+}
+
+// Every id a device can have in the sample: those of the inventory, of the scheduled discovery's
+// devices and of the devices that answer only ping. Built on the first ask.
+let knownIds: ReadonlySet<string> | null = null
+function isKnownDevice(id: string): boolean {
+  if (knownIds === null) {
+    knownIds = new Set([
+      ...buildInventory().map((device) => device.id),
+      ...SCHEDULED_DEVICES.map((device) => device.id),
+      ...PING_RESPONDERS.map((responder) => responder.id),
+    ])
+  }
+  return knownIds.has(id)
+}
+
+// "Ping only N selected" and "Monitor with ping only": these devices are monitored with ping only. Each
+// is a device of the sample, one that answers SNMP or one that answers only ping, so it is not looked up
+// among the devices found: a selection was made from the table, which lists them. They are kept in the
+// order they were chosen, once each, and one that is there already or is no device is passed over. The
+// very state comes back when no device would change.
+export function moveToPingOnly(s: NetworkAgentState, ids: readonly string[]): NetworkAgentState {
+  const have = new Set(s.review.pingOnly)
+  const adding = [...new Set(ids)].filter((id) => !have.has(id) && isKnownDevice(id))
+  if (adding.length === 0) return s
+  return { ...s, review: { ...s.review, pingOnly: [...s.review.pingOnly, ...adding] } }
+}
+
+// The state with a device taken out of ping only, or the very state when it was not in it.
+function withoutPingOnly(s: NetworkAgentState, id: string): NetworkAgentState {
+  if (!s.review.pingOnly.includes(id)) return s
+  return { ...s, review: { ...s.review, pingOnly: s.review.pingOnly.filter((other) => other !== id) } }
+}
+
+// "SNMP again": the device is polled over SNMP again, as it was before it was moved. An id that was
+// not moved is passed over, and the very state comes back.
+export function snmpAgain(s: NetworkAgentState, id: string): NetworkAgentState {
+  return withoutPingOnly(s, id)
+}
+
+// "Don't monitor": a device that answers only ping, which the customer chose to monitor with ping only,
+// is not monitored again, as it was before it was chosen. An id that was not chosen is passed over, and
+// the very state comes back.
+export function dontMonitor(s: NetworkAgentState, id: string): NetworkAgentState {
+  return withoutPingOnly(s, id)
+}
+
+// The devices that answer only ping that a setup monitors, with ping only: those found so far
+// (pingRespondersFound) that the customer chose (`review.pingOnly`) and that no exclusion takes,
+// asked of exclusionOf as step 4's row asks it (the address is the hostname, and there is no vendor).
+// In the order found. A device of the inventory moved to ping only is not here: it is among the devices
+// found, and counted there. Read once for a state and shared, so it is read-only.
+const monitoredRespondersOf = oncePerState((s): ReadonlyArray<Readonly<PingResponder>> => {
+  const chosen = new Set(s.review.pingOnly)
+  if (chosen.size === 0) return []
+  return pingRespondersFound(s).filter(
+    (responder) =>
+      chosen.has(responder.id) &&
+      exclusionOf(s, responderTarget(responder)).kind === 'monitored',
+  )
+})
+
+export function monitoredPingResponders(s: NetworkAgentState): ReadonlyArray<Readonly<PingResponder>> {
+  return monitoredRespondersOf(s)
 }
 
 // Counts the devices found for each MAC vendor, and puts the vendors in alphabetical order. The

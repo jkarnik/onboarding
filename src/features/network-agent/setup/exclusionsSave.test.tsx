@@ -13,7 +13,7 @@ import { StepMonitor } from './StepMonitor'
 beforeEach(() => localStorage.clear())
 
 const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
-const COUNT_LINE = 'Discovery found 10,214 devices · 9,870 to monitor · 344 excluded'
+const COUNT_LINE = '9,870 to monitor · 344 excluded'
 const ALSO_EXCLUDED = 'Also excluded: 64 devices in 10.10.30.0/24, set in step 2.'
 
 // What a demo saved before 2026-11-30 holds, for a customer who got as far as step 4: one setup, saved

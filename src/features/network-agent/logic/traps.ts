@@ -1,6 +1,7 @@
 import type { NetworkAgentState } from '../types'
-import { profilePolling } from './polling'
-import { profileRows } from './profiles'
+import { effectiveMonitoring } from './deviceRows'
+import { foundDevices } from './discovery'
+import { oncePerState } from './memo'
 
 // Whether step 2's traps answer is in force. It reads the profiles, which monitor.ts (step 2's
 // reducers) must not import: profiles.ts reaches discovery.ts, which imports monitor.ts, and that
@@ -8,13 +9,19 @@ import { profileRows } from './profiles'
 
 export const TRAPS_NEED_SNMP = 'Traps need at least one device polled with SNMP.'
 
+// Whether a device found is polled over SNMP, as step 4 and the plan have it (effectiveMonitoring): one
+// that nothing excludes, whose profile polls with SNMP on, and that the customer has not moved to ping
+// only (`review.pingOnly`). It is worked out once for each state, as the screens ask on every render.
+const somePolledOverSnmp = oncePerState((s): boolean =>
+  foundDevices(s).some((device) => effectiveMonitoring(s, device).mode === 'snmp'))
+
 // Whether some device is polled over SNMP, which is what a trap needs a machine for. Before the first
 // discovery there are no devices to ask, so it is the SNMP default being on. After it, it is some
-// profile in use (one that monitors a device, a greyed row monitoring none) polling with SNMP on,
-// whether by the default or by its own override.
+// device found polled over SNMP, by its profile's default or its own override, and not one moved to ping
+// only, so with every device left on ping only there is nothing to send a trap.
 export function trapsAvailable(s: NetworkAgentState): boolean {
   if (s.discovery.status !== 'done') return s.polling.defaults.snmp.on
-  return profileRows(s).some((row) => row.devices > 0 && profilePolling(s, row.id).snmp !== null)
+  return somePolledOverSnmp(s)
 }
 
 // Whether traps are received: the answer is Yes and some device is polled over SNMP. The answer is

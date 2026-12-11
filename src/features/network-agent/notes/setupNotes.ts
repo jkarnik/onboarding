@@ -4,9 +4,9 @@ import type { Note } from '../../../components/notes/types'
 // quick to add or reword. A key starts with the step its element is on, and a screen hands the
 // note itself to `Noted`. A behaviour note gives what happens, then the backend, then an open
 // question only where the vision sets the goal but not the how. The engineering notes,
-// reviewEntity, goLiveEndpoints, installControlPlane and installRegistryScope, are for the backend
-// pieces where the design matters most, and they name their own parts. A note may name kTranslate
-// to describe today's setup.
+// reviewEntity, goLiveEndpoints, installControlPlane, installRegistryScope and excludeCredentialScope,
+// are for the backend pieces where the design matters most, and they name their own parts. A note may
+// name kTranslate to describe today's setup.
 
 // The element a note is pinned to. A note's id is its key.
 export type SetupNoteKey =
@@ -33,6 +33,10 @@ export type SetupNoteKey =
   | 'discoverDraftedProfile'
   | 'excludeDevices'
   | 'excludeShared'
+  | 'excludeAnsweredTo'
+  | 'excludeCredentialScope'
+  | 'excludePingResponders'
+  | 'excludePingOnly'
   | 'reviewDefaults'
   | 'reviewPingAlways'
   | 'reviewOfflineAfter'
@@ -558,6 +562,83 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
           "What does the device's entity show when two setups poll it, and how does a setup " +
           'learn that an agent outside the Network Agent polls a device too? What happens to ' +
           'its entity and history if it moves from one setup to another?',
+      },
+    ],
+  },
+  excludeAnsweredTo: {
+    id: 'excludeAnsweredTo',
+    title: 'Answered to',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'The credential each device answered to in discovery, by its place in its list; a ' +
+          'community string is never shown. From now on the device is polled with only that one.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "Discovery tries a device's allowed credentials in order, its cluster's own list or " +
+          "the setup's, and records the first that answers.",
+      },
+    ],
+  },
+  excludeCredentialScope: {
+    id: 'excludeCredentialScope',
+    title: "Each device's credential",
+    kind: 'engineering',
+    parts: [
+      {
+        label: 'Today',
+        text:
+          "New Relic's discovery accepts the first credential that passes and writes the " +
+          "device with it into the agent's device list, which polling reads.",
+      },
+      {
+        label: 'Must get right',
+        text:
+          "No credential is ever tried outside the devices it's meant for: a cluster's own " +
+          "list only on its devices, and the setup's list never on a cluster with its own.",
+      },
+    ],
+  },
+  excludePingResponders: {
+    id: 'excludePingResponders',
+    title: 'Devices that answer only ping',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "Discovery found these answering ping but not SNMP. They aren't monitored until " +
+          'chosen, since many could be servers or printers.',
+      },
+      {
+        label: 'Backend',
+        text: 'Each gets one device entity, the one it keeps if it later answers SNMP.',
+      },
+    ],
+  },
+  excludePingOnly: {
+    id: 'excludePingOnly',
+    title: 'Ping only',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'A device moved to ping only is pinged instead of polled over SNMP. Its online or ' +
+          'offline status and round-trip time keep coming, and it stays the same entity, with ' +
+          'its history. SNMP again moves it back.',
+      },
+      {
+        label: 'Backend',
+        text: "Ping-only devices run on the plan's Ping only machines, about 8,750 a machine.",
+      },
+      {
+        label: 'Open question',
+        text: 'Can the ping-only work be merged into the SNMP poller?',
       },
     ],
   },

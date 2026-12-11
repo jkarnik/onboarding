@@ -1,7 +1,7 @@
 import { POLLED_OUTSIDE_IDS } from '../data/sampleData'
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
 import { foundDevices } from './discovery'
-import { exclusionOf } from './exclusions'
+import { exclusionOf, monitoredPingResponders } from './exclusions'
 import { oncePerState } from './memo'
 import { setupView } from './setups'
 import { formatCount } from './targets'
@@ -28,8 +28,9 @@ export type AlsoBy = ReadonlyMap<string, string>
 
 // The devices a setup monitors: those it has found, by the answers of its step 2 in force
 // (foundDevices reads the discovery's snapshot, so an edit that is pending until the customer
-// applies it changes nothing yet), that no rule or exclusion of its own takes out, live or not. In
-// the order found, and as a set to ask in.
+// applies it changes nothing yet), that no rule or exclusion of its own takes out, live or not, and
+// the devices that answer only ping that it monitors with ping only. In the order found, and as a
+// set to ask in.
 interface Monitored {
   readonly order: readonly string[]
   readonly has: ReadonlySet<string>
@@ -46,9 +47,15 @@ function monitoredBy(a: NetworkAgentAccount, setup: NetworkAgentState): Monitore
   let kept = monitoredOf.get(setup)
   if (kept === undefined) {
     const view = setupView(a, setup)
-    const order = foundDevices(view)
-      .filter((device) => exclusionOf(view, device).kind === 'monitored')
-      .map(({ id }) => id)
+    // A device that answers only ping is no device found, yet a setup that monitors it with ping only
+    // monitors it as much as any other, so two setups that do both warn of it. They come after the
+    // inventory's devices, as step 4 lists them.
+    const order = [
+      ...foundDevices(view)
+        .filter((device) => exclusionOf(view, device).kind === 'monitored')
+        .map(({ id }) => id),
+      ...monitoredPingResponders(view).map(({ id }) => id),
+    ]
     kept = { order, has: new Set(order) }
     monitoredOf.set(setup, kept)
   }
@@ -138,7 +145,11 @@ const rowsOf = oncePerState((s: NetworkAgentState) => {
   return (alsoBy: AlsoBy): ReadonlyArray<Readonly<SharedDeviceRow>> => {
     let rows = known.get(alsoBy)
     if (rows === undefined) {
-      rows = foundDevices(s).flatMap(({ id, hostname, ip }) => {
+      // The devices that answer only ping come after the devices found, as monitoredBy puts them, and
+      // read as step 4's row reads one: the address is the hostname.
+      const responders = monitoredPingResponders(s).map(({ id, ip }) => ({ id, hostname: ip, ip }))
+      const subjects = [...foundDevices(s), ...responders]
+      rows = subjects.flatMap(({ id, hostname, ip }) => {
         const names = alsoBy.get(id)
         return names === undefined ? [] : [{ id, hostname, ip, alsoBy: names }]
       })
@@ -149,7 +160,8 @@ const rowsOf = oncePerState((s: NetworkAgentState) => {
 })
 
 // The devices of a setup that another agent monitors too, each with who else monitors it, in the
-// order the setup found them. The same state and map give back the very same array, so a screen
+// order the setup found them, and then the devices that answer only ping that it monitors with
+// ping only and another agent does too. The same state and map give back the very same array, so a screen
 // can ask on every render. The array and its rows are shared, so they are read-only.
 export function sharedDeviceRows(
   s: NetworkAgentState,

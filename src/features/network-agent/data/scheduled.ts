@@ -1,12 +1,14 @@
 import type { Device } from '../logic/inventory'
-import { inTargets, ipToNumber, parseTargets } from '../logic/targets'
+import { inRuns, scopeRuns } from '../logic/scanRuns'
+import { ipToNumber } from '../logic/targets'
 import type { NetworkAgentState } from '../types'
 import { DRAFT_MODELS, STANDARD_PROFILES } from './profiles'
 
 // The data behind scheduled discovery: the one event the mocks simulate, in which a scheduled
 // discovery finds 14 new devices once monitoring has started. The data is fixed: no randomness and
-// no dates. This file imports only types, the profile catalog and the reading of target ranges, so
-// that logic/discovery.ts and logic/drafts.ts can import it without an import loop.
+// no dates. This file imports only types, the profile catalog and the addresses a snapshot scans
+// (logic/scanRuns.ts, which reads only target ranges), so that logic/discovery.ts and logic/drafts.ts can
+// import it without an import loop.
 
 // The number of devices the event finds, and the number of the first one. The inventory of the first
 // discovery starts with 9,870 devices, `dev-1` to `dev-9870`, so the event's devices are numbered from
@@ -81,17 +83,17 @@ const NO_DEVICES: ReadonlyArray<Readonly<Device>> = []
 
 // The devices the event has found in this state: none until the event has happened, and then those of
 // the 14 that the last discovery's snapshot reaches. A scheduled discovery looks again at the ranges
-// step 2 listed when the discovery started, less its never-scan list, so a snapshot that does not
-// cover a device's address, or that never scans it, does not find that device. That can leave all 14
-// out, and a state with no snapshot finds none. They come in the order of the data. Whether the
-// customer has added a device is a separate matter, kept in `scheduled.decisions`.
+// step 2 listed when the discovery started, the clusters' included and less the never-scan lists (the
+// setup's, and each cluster's inside its own ranges), as the first discovery scanned them (scopeRuns),
+// so a snapshot that does not cover a device's address, or that never scans it, does not find that
+// device. That can leave all 14 out, and a state with no snapshot finds none. They come in the order of
+// the data. Whether the customer has added a device is a separate matter, kept in `scheduled.decisions`.
 export function eventDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
   const { snapshot } = s.discovery
   if (!s.scheduled.found || snapshot === null) return NO_DEVICES
-  const targets = parseTargets(snapshot.targetsText).entries
-  const neverScan = parseTargets(snapshot.neverScanText).entries
+  const scanned = scopeRuns(snapshot)
   return SCHEDULED_DEVICES.filter((device) => {
     const address = ipToNumber(device.ip)
-    return address !== null && inTargets(targets, address) && !inTargets(neverScan, address)
+    return address !== null && inRuns(scanned, address)
   })
 }

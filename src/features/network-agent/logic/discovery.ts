@@ -8,12 +8,20 @@ import type {
 import { clustersInForce, credentialsInForce } from './clusters'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
+import { acceptsMatch, answersInForce, credentialMatch, matchKey } from './deviceCredentials'
 import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
+import { oncePerState } from './memo'
 import { parseVolume, startDiscoveryProblem } from './monitor'
+import { PING_RESPONDERS } from './pingResponders'
+import type { PingResponder } from './pingResponders'
+import {
+  clustersOf, inRuns, intersectRuns, minusRuns, runsOf, scannedRuns, scopeRuns, sizeOfRuns,
+} from './scanRuns'
+import type { ClusterRanges, Run } from './scanRuns'
 import { stepIndex } from './setup'
 import { machineName } from './setupNames'
-import { countTargetIps, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
+import { answerCounts, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
 // Step 3, "Discover": a simulated discovery of the Acme Retail network, about an hour and a half of
@@ -32,8 +40,6 @@ const SAMPLE_MINUTES = 90
 const MIN_TICKS = 4
 const MAX_TICKS = 120
 
-// Devices that answer a ping but not SNMP: the sample has 542 more of them than the 10,214 that do.
-const PING_ONLY_DEVICES = 542
 // Step 4's rows show this where a device has no profile yet and one is being drafted for its model.
 // Once the model is monitoring with its draft, they show the draft's name instead.
 export const BUILDING_PROFILE = 'Building a profile automatically'
@@ -51,15 +57,16 @@ export interface SeparateNetwork {
 }
 
 // What a snapshot covers, worked out once and kept. The ranges are read once for the snapshot, not
-// on every tick. The cache is keyed by the snapshot's two texts, which are all the scan depends on,
-// and holds the last one used: a discovery runs over one snapshot at a time. Devices are found in
-// order, so what has been found at any tick is the first so many of `devices`.
+// on every tick. The cache is keyed by all the scan depends on (scopeKey): the snapshot's two texts, its
+// clusters' ranges and never-scan lists and the lists of credentials they try, and the matches the
+// snapshot kept for its credentials. It holds the last one used: a discovery runs over one snapshot at
+// a time. Devices are found in order, so what has been found at any tick is the first so many of `devices`.
 interface Scope {
   /** How many addresses the scan visits: every target once, less the never-scan addresses. */
   ipCount: number
   /** How many ticks the scan takes. */
   totalTicks: number
-  /** The inventory devices inside the targets and outside the never-scan list, in inventory order. */
+  /** The inventory devices the scan visits (scopeRuns) that answer to a credential, in inventory order. */
   devices: ReadonlyArray<Readonly<Device>>
   /** `unrecognizedIn[n]` is how many of the first n devices are of a model with no profile. */
   unrecognizedIn: Uint32Array
@@ -68,6 +75,11 @@ interface Scope {
    * device models the banner counts, and their drafts are what it waits for.
    */
   newModels: ReadonlyArray<DraftModelId>
+  /**
+   * The devices that answer a ping and not SNMP at the addresses the scan visits (scopeRuns), in address
+   * order. They are records of their own (logic/pingResponders.ts): none is in `devices`.
+   */
+  pingResponders: ReadonlyArray<Readonly<PingResponder>>
   /**
    * The targets that hold no device, as typed, in the order they were typed. The note for each is made
    * with the view (discoveryView), because it names the setup's machine and setups with the same
@@ -93,15 +105,17 @@ const separateNetworkMessage = (text: string, machine: string): string =>
   `${text} didn't answer from ${machine}. It looks like a separate network. ` +
   'Install an agent inside it.'
 
-// The targets that hold no device of the inventory: nothing in them answers from the agent's
-// machine, so they look like a separate network that needs an agent of its own. A line that the
-// never-scan list takes off whole is not scanned, so it can't be one. A line typed twice is told once.
-function separateNetworksIn(targets: TargetEntry[], neverScan: TargetEntry[]): string[] {
-  const addresses = addressesOfInventory()
+// The targets that hold no device of the inventory and none that answers only ping: nothing in them
+// answers from the agent's machine, so they look like a separate network that needs an agent of its own.
+// A device that answers a ping is reached, so a range it is in is no separate network. A line that none
+// of `scanned` holds is not scanned (the never-scan lists take it off whole), so it can't be one. A line
+// typed twice is told once. Each is the text as typed: the note is made with the view (discoveryView).
+function separateNetworksIn(targets: TargetEntry[], scanned: readonly Run[]): string[] {
+  const addresses = [...addressesOfInventory(), ...PING_RESPONDERS.map(({ ip }) => ipToNumber(ip) ?? -1)]
   const networks: string[] = []
   for (const entry of targets) {
     const hasDevice = addresses.some((address) => address >= entry.start && address <= entry.end)
-    if (hasDevice || countTargetIps([entry], neverScan) === 0) continue
+    if (hasDevice || intersectRuns([[entry.start, entry.end]], scanned).length === 0) continue
     if (networks.includes(entry.text)) continue
     networks.push(entry.text)
   }
@@ -122,32 +136,110 @@ function devicesPart(devices: ReadonlyArray<Readonly<Device>>): DevicesPart {
   return { devices, unrecognizedIn, newModels: [...models] }
 }
 
+// Whether the device is tried with a credential that it accepts: the setup's list, or the cluster's own
+// when its address is in a cluster that has one, by the matches the snapshot kept. A snapshot that kept
+// none (a save made before they were kept) says nothing about credentials, so every device is found.
+function answersToCredential(
+  device: Readonly<Device>, address: number, snapshot: DiscoverySnapshot, clusters: readonly ClusterRanges[],
+): boolean {
+  const { credentialMatches } = snapshot
+  if (credentialMatches === undefined) return true
+  const own = clusters.find(({ entries }) => inTargets(entries, address))?.cluster
+  const ids = own?.credentialIds ?? snapshot.credentialIds
+  const owner = own?.credentialIds ? own.id : null
+  return ids.some((id) => acceptsMatch(device, credentialMatches[matchKey(owner, id)] ?? ''))
+}
+
 function buildScope(snapshot: DiscoverySnapshot): Scope {
+  const clusters = clustersOf(snapshot)
   const targets = parseTargets(snapshot.targetsText).entries
-  const neverScan = parseTargets(snapshot.neverScanText).entries
-  const ipCount = countTargetIps(targets, neverScan)
+  const scanned = scannedRuns(targets, parseTargets(snapshot.neverScanText).entries, clusters)
   const addresses = addressesOfInventory()
   const devices = buildInventory().filter(
-    (_, i) => inTargets(targets, addresses[i]) && !inTargets(neverScan, addresses[i]),
+    (device, i) =>
+      inRuns(scanned, addresses[i]) && answersToCredential(device, addresses[i], snapshot, clusters),
   )
+  const ipCount = sizeOfRuns(scanned)
   return {
     ipCount,
     totalTicks: discoveryTicksFor(ipCount),
     ...devicesPart(devices),
-    separateNetworks: separateNetworksIn(targets, neverScan),
+    pingResponders: PING_RESPONDERS.filter((responder) => inRuns(scanned, ipToNumber(responder.ip) ?? -1)),
+    // The callout looks at the lines of the main list and of the clusters.
+    separateNetworks: separateNetworksIn(
+      [...targets, ...clusters.flatMap(({ entries }) => entries)], scanned,
+    ),
   }
 }
 
-let cached: { targetsText: string; neverScanText: string; scope: Scope } | null = null
+// Everything buildScope reads of a snapshot, as one text: the texts, the clusters' ranges and never-scan
+// lists, the lists of credentials, and the matches. Two snapshots with the same key have the same scope.
+function scopeKey(snapshot: DiscoverySnapshot): string {
+  const { targetsText, neverScanText, credentialIds, credentialMatches, clusters } = snapshot
+  return JSON.stringify([
+    targetsText, neverScanText, credentialIds, credentialMatches ?? null,
+    clusters?.map(
+      ({ id, targetsText: ranges, neverScanText: skipped, credentialIds: own }) => [id, ranges, skipped, own],
+    ) ?? null,
+  ])
+}
+
+let cached: { snapshot: DiscoverySnapshot; key: string; scope: Scope } | null = null
 
 function scopeOf(snapshot: DiscoverySnapshot): Scope {
-  const { targetsText, neverScanText } = snapshot
-  if (cached !== null && cached.targetsText === targetsText && cached.neverScanText === neverScanText) {
+  if (cached !== null && cached.snapshot === snapshot) return cached.scope
+  const key = scopeKey(snapshot)
+  if (cached !== null && cached.key === key) {
+    cached = { ...cached, snapshot }
     return cached.scope
   }
   const scope = buildScope(snapshot)
-  cached = { targetsText, neverScanText, scope }
+  cached = { snapshot, key, scope }
   return scope
+}
+
+// The credential lists a snapshot tries, as one text: the setup's ids in the order they are tried, and
+// each cluster's id with the ids of its own list, null while it tries the setup's.
+type ClusterLists = ReadonlyArray<readonly [id: string, own: readonly string[] | null]>
+
+const listsKey = (setup: readonly string[], clusters: ClusterLists): string =>
+  JSON.stringify([setup, clusters])
+
+const completeIds = (list: readonly SnmpCredential[]): string[] =>
+  list.filter((c) => credentialProblem(c) === null).map((c) => c.id)
+
+// The lists the snapshot tried, and the same lists as they stand in force (step 2's own, less what it has
+// dropped since: credentialsInForce and clustersInForce). They are the same text until something is removed.
+const listsOfSnapshot = (snapshot: DiscoverySnapshot): string =>
+  listsKey(snapshot.credentialIds, (snapshot.clusters ?? []).map((c) => [c.id, c.credentialIds] as const))
+
+const listsInForce = oncePerState((s): string => listsKey(
+  completeIds(credentialsInForce(s)),
+  clustersInForce(s).map(
+    (c) => [c.id, c.credentials === 'own' ? completeIds(c.ownCredentials) : null] as const,
+  ),
+))
+
+let inForceCached: { scope: Scope; key: string; result: Scope } | null = null
+
+// The scope once the first discovery is done, with the devices that no longer answer to any credential in
+// force taken out: a device is kept only when a credential the snapshot lists for it, looked up by id in
+// step 2 as it stands, is one it accepts (answersInForce, which asks the matches the snapshot kept, so a
+// credential edited in place moves nothing). So a credential, a cluster or a cluster's own credential
+// removed from step 2 stops finding its devices at once, as it stops answering to them (answeredTo),
+// and one added, or moved in the list, waits for Save, because the snapshot's list is what is in force.
+// Before the first discovery is done step 2 changes nothing here, a snapshot that kept no matches says
+// nothing about credentials, and with nothing removed the scope comes back as it is.
+function scopeInForce(scope: Scope, snapshot: DiscoverySnapshot, s: NetworkAgentState): Scope {
+  if (s.discovery.status !== 'done' || snapshot.credentialMatches === undefined) return scope
+  const key = listsInForce(s)
+  if (key === listsOfSnapshot(snapshot)) return scope
+  if (inForceCached !== null && inForceCached.scope === scope && inForceCached.key === key) {
+    return inForceCached.result
+  }
+  const result = { ...scope, ...devicesPart(scope.devices.filter((device) => answersInForce(device, s))) }
+  inForceCached = { scope, key, result }
+  return result
 }
 
 // How many ticks the discovery over this snapshot takes.
@@ -156,24 +248,62 @@ export function snapshotTicks(snapshot: DiscoverySnapshot): number {
 }
 
 // The devices the discovery over this snapshot finds once it is done, in the order it finds them: the
-// inventory devices inside its ranges and outside its never-scan list. They are fixed from the moment
-// the discovery starts, where foundDevices lists only the first so many of them as it goes, and they
-// hold none of the devices of a scheduled discovery that the customer added.
+// inventory devices inside its ranges and outside its never-scan lists (the setup's, and each cluster's
+// inside its own ranges). They are fixed from the moment the discovery starts, where foundDevices lists
+// only the first so many of them as it goes, and they hold none of the devices of a scheduled discovery
+// that the customer added.
 export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Readonly<Device>> {
   return scopeOf(snapshot).devices
 }
 
+// Whether two lists of credential ids are the same ids in the same order. Null is a cluster that tries
+// the setup's credentials, and is the same only as null.
+function sameIds(a: readonly string[] | null, b: readonly string[] | null): boolean {
+  if (a === null || b === null) return a === b
+  return a.length === b.length && a.every((id, i) => id === b[i])
+}
+
+// Whether two snapshots keep the same clusters, by id, each `same` as its counterpart: a cluster added
+// or removed is a difference, and the order of the list is not one. A snapshot made before clusters
+// were kept has none to compare, and that counts as the same.
+function sameClusters(
+  a: DiscoverySnapshot,
+  b: DiscoverySnapshot,
+  same: (x: SnapshotCluster, y: SnapshotCluster) => boolean,
+): boolean {
+  if (a.clusters === undefined || b.clusters === undefined) return true
+  const others = b.clusters
+  return a.clusters.length === others.length && a.clusters.every((x) => {
+    const y = others.find(({ id }) => id === x.id)
+    return y !== undefined && same(x, y)
+  })
+}
+
+// Whether two snapshots try the same credentials: the setup's and each cluster's own list, by id and in
+// order. A credential edited in place is the same here, and only the fingerprint tells it.
+function sameCredentialLists(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
+  return sameIds(a.credentialIds, b.credentialIds) &&
+    sameClusters(a, b, (x, y) => sameIds(x.credentialIds, y.credentialIds))
+}
+
+// What a cluster scans, as step 2 reads it: its ranges and its own Never scan list, each the same lines
+// whatever their order.
+const sameClusterScan = (x: SnapshotCluster, y: SnapshotCluster): boolean =>
+  sameLines(x.targetsText, y.targetsText) && sameLines(x.neverScanText, y.neverScanText)
+
 // Whether two snapshots scan the same network the same way: the same ranges, the same never-scan
-// list and the same credentials in the same order. The ranges and the never-scan list are compared as
-// the lines step 2 reads (sameLines), as step 2 compares them once the first discovery is done: in
-// another order, with a line typed twice, or with blank lines or spaces, they are the same. The flow
-// and syslog answers are left out, because listeners take in what devices send and scan nothing.
+// list and the same credentials in the same order, and the same clusters, each with the same ranges, the
+// same never-scan list of its own and the same list of credentials. The ranges and the never-scan lists
+// are compared as the lines step 2 reads (sameLines), as step 2 compares them once the first discovery is
+// done: in another order, with a line typed twice, or with blank lines or spaces, they are the same. The
+// flow and syslog answers, a cluster's own too, and a cluster's IP exclusions are left out, because they
+// scan nothing: listeners take in what devices send.
 function sameScan(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&
     sameLines(a.neverScanText, b.neverScanText) &&
-    a.credentialIds.length === b.credentialIds.length &&
-    a.credentialIds.every((id, i) => id === b.credentialIds[i])
+    sameCredentialLists(a, b) &&
+    sameClusters(a, b, sameClusterScan)
   )
 }
 
@@ -191,26 +321,55 @@ function credentialParts(c: SnmpCredential): string[] {
   return [c.version, c.id, c.user, c.authProtocol, c.authPassphrase, c.privProtocol, c.privPassphrase]
 }
 
+// The complete credentials a cluster tries of its own: none for a cluster on the setup's list.
+const completeOwn = (c: Cluster): SnmpCredential[] =>
+  c.credentials === 'own' ? c.ownCredentials.filter((own) => credentialProblem(own) === null) : []
+
 // A cluster as the snapshot keeps it: its number and answers as typed, and for its credentials null
 // while it tries the setup's, else only the ids of its own complete ones in the order they are tried.
 function snapshotCluster(c: Cluster): SnapshotCluster {
   const { id, seq, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate } = c
-  const complete = c.ownCredentials.filter((own) => credentialProblem(own) === null)
   return {
     id, seq, targetsText, neverScanText, excludeText,
-    credentialIds: c.credentials === 'own' ? complete.map((own) => own.id) : null,
+    credentialIds: c.credentials === 'own' ? completeOwn(c).map((own) => own.id) : null,
     flow, flowRate, syslog, syslogRate,
   }
+}
+
+// The fingerprint of the credentials step 2 tries: the setup's complete ones, then, for each cluster
+// with a list of its own, its id and its own complete ones, so one edited in place anywhere changes it.
+// A setup whose clusters all try the setup's list has the fingerprint it had before clusters.
+function credentialsFingerprintOf(complete: readonly SnmpCredential[], clusters: readonly Cluster[]): string {
+  const setup = complete.map(credentialParts)
+  const own = clusters
+    .filter((c) => c.credentials === 'own')
+    .map((c) => [c.id, completeOwn(c).map(credentialParts)])
+  return fingerprintOf(JSON.stringify(own.length === 0 ? setup : [setup, own]))
+}
+
+// Which of the sample's credentials each complete credential is, for the snapshot's `credentialMatches`.
+function credentialMatchesOf(
+  complete: readonly SnmpCredential[], clusters: readonly Cluster[],
+): Record<string, string> {
+  const matches: Record<string, string> = {}
+  for (const c of complete) matches[matchKey(null, c.id)] = credentialMatch(c)
+  for (const cluster of clusters) {
+    for (const c of completeOwn(cluster)) matches[matchKey(cluster.id, c.id)] = credentialMatch(c)
+  }
+  return matches
 }
 
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
 // credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
 // of those credentials, which changes when one is edited in place, the two expected volumes as typed,
 // and each cluster's answers (snapshotCluster, which keeps only the ids of a cluster's own complete
-// credentials). It is what a discovery runs over (startDiscovery),
-// and what saving step 2 after the first discovery takes as the one in force (applyLiveMonitor). From
-// then on, the difference between it and the snapshot in force is what step 2's button would save
-// (liveSaveLine in history.ts words it once live).
+// credentials, whose own complete credentials the fingerprint covers as well as the setup's). The
+// secrets are kept nowhere: what the credentials found is kept as the match each one is
+// (credentialMatches, types.ts), which is what the devices found and each device's answer come from.
+// It is what a discovery runs over (startDiscovery), and what saving step 2 after the first discovery
+// takes as the one in force (applyLiveMonitor). From then on, the difference between it and the
+// snapshot in force is what step 2's button would save (liveSaveLine in history.ts words it once
+// live).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
   const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate, clusters } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
@@ -220,10 +379,11 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     credentialIds: complete.map((c) => c.id),
     flow,
     syslog,
-    credentialsFingerprint: fingerprintOf(JSON.stringify(complete.map(credentialParts))),
+    credentialsFingerprint: credentialsFingerprintOf(complete, clusters),
     flowRate,
     syslogRate,
     clusters: clusters.map(snapshotCluster),
+    credentialMatches: credentialMatchesOf(complete, clusters),
   }
 }
 
@@ -234,11 +394,12 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
 // again is the customer coming back to the step while it runs. If step 2 is as it was (the same lines
 // in another order, or with blank lines or spaces, are as it was), a discovery that is under way or
 // done is left alone. If only the flow or syslog answer changed, or an expected volume, or a
-// credential was edited in place, the discovery goes on as it was and the
-// snapshot takes the new answers, because listeners scan nothing and the same credentials are tried.
-// If the ranges, the never-scan list or the credentials listed changed, a new discovery starts from
-// the new snapshot, and a setup that had moved past Discover goes back to it, so that what follows
-// reviews this discovery's results. The drafts are not touched: profiles already built stay built.
+// credential was edited in place, or a cluster's IP exclusions or flow and syslog answers, the
+// discovery goes on as it was and the snapshot takes the new answers, because they scan nothing and
+// the same credentials are tried. If the ranges, the never-scan list (a cluster's included) or the
+// credentials listed changed, a new discovery starts from the new snapshot, and a setup that had moved
+// past Discover goes back to it, so that what follows reviews this discovery's results. The drafts are
+// not touched: profiles already built stay built.
 // Once the first discovery is done, before go live as after, step 2's button saves it with
 // applyLiveMonitor instead, which never starts a new discovery, so what was found stays found.
 export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
@@ -255,26 +416,52 @@ export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
   return pastDiscover ? { ...fresh, currentStep: 'discover' } : fresh
 }
 
+// The clusters of `kept` with the answers that scan nothing taken from the cluster of the same id in
+// `now`: its IP exclusions and its flow and syslog answers with their volumes. A cluster that only one of
+// them has is left as it is, and so are a cluster's ranges, Never scan and credentials. If `kept` has the
+// answers already, the same list comes back.
+function takeClusterAnswers(
+  kept: SnapshotCluster[] | undefined, now: SnapshotCluster[] | undefined,
+): SnapshotCluster[] | undefined {
+  if (kept === undefined || now === undefined) return kept
+  const taken = kept.map((cluster) => {
+    const answers = now.find(({ id }) => id === cluster.id)
+    if (answers === undefined) return cluster
+    const { excludeText, flow, flowRate, syslog, syslogRate } = answers
+    const same = cluster.excludeText === excludeText && cluster.flow === flow &&
+      cluster.flowRate === flowRate && cluster.syslog === syslog && cluster.syslogRate === syslogRate
+    return same ? cluster : { ...cluster, excludeText, flow, flowRate, syslog, syslogRate }
+  })
+  return taken.every((cluster, i) => cluster === kept[i]) ? kept : taken
+}
+
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
-// `current`, the snapshot in force: the flow and syslog answers, the fingerprint of the credentials
-// and the expected volumes as typed. What `snapshot` scans is not read:
-// Start discovery calls this only when it scans what `current` does (sameScan), and takeAnswersInForce
-// whatever it scans. If `current` has them already, the same state comes back.
+// `current`, the snapshot in force: the flow and syslog answers, the fingerprint of the credentials,
+// with the matches they have (they change together, so a credential edited in place is taken whole)
+// and the expected volumes as typed, and each cluster's IP exclusions, flow and syslog answers and
+// volumes (takeClusterAnswers). What `snapshot` scans is not read: Start discovery calls this only when
+// it scans what `current` does (sameScan), and takeAnswersInForce whatever it scans. If `current` has
+// them already, the same state comes back.
 function takeUnscanned(
   s: NetworkAgentState,
   current: DiscoverySnapshot,
   snapshot: DiscoverySnapshot,
 ): NetworkAgentState {
-  const { flow, syslog, credentialsFingerprint, flowRate, syslogRate } = snapshot
+  const { flow, syslog, credentialsFingerprint, credentialMatches, flowRate, syslogRate } = snapshot
+  const clusters = takeClusterAnswers(current.clusters, snapshot.clusters)
   const same =
     current.flow === flow &&
     current.syslog === syslog &&
     current.credentialsFingerprint === credentialsFingerprint &&
     current.flowRate === flowRate &&
-    current.syslogRate === syslogRate
+    current.syslogRate === syslogRate &&
+    clusters === current.clusters
   if (same) return s
+  const edited = current.credentialsFingerprint !== credentialsFingerprint
   const taken = {
     ...current, flow, syslog, credentialsFingerprint, flowRate, syslogRate,
+    ...(clusters === current.clusters ? {} : { clusters }),
+    ...(edited ? { credentialMatches } : {}),
   }
   return { ...s, discovery: { ...s.discovery, snapshot: taken } }
 }
@@ -290,19 +477,16 @@ function takeUnscanned(
 // taken whatever else step 2 holds, a range added since or a step 2 that can't start a discovery
 // included, because the plan never counted the ranges and does count these. What is scanned stays as
 // the snapshot has it, so a range added waits for step 2's own button. The credentials fingerprint goes
-// with the credentials the snapshot lists: it is taken only while step 2 lists the same ones, or a
-// credential added since would leave a fingerprint no step 2 matches again. The same state comes back
-// with no snapshot.
+// with the credentials the snapshot lists, the setup's and each cluster's own: it is taken only while
+// step 2 lists the same ones, or a credential added since would leave a fingerprint no step 2 matches
+// again. The same state comes back with no snapshot.
 export function takeAnswersInForce(s: NetworkAgentState): NetworkAgentState {
   const current = s.discovery.snapshot
   if (current === null || savedMonitor(s) !== null) return s
   const inForce = snapshotOfStep2(s)
-  const sameCredentials =
-    JSON.stringify(current.credentialIds) === JSON.stringify(inForce.credentialIds)
-  const credentialsFingerprint = sameCredentials
-    ? inForce.credentialsFingerprint
-    : current.credentialsFingerprint
-  return takeUnscanned(s, current, { ...inForce, credentialsFingerprint })
+  const sameCredentials = sameCredentialLists(current, inForce)
+  const { credentialsFingerprint, credentialMatches } = sameCredentials ? inForce : current
+  return takeUnscanned(s, current, { ...inForce, credentialsFingerprint, credentialMatches })
 }
 
 // One tick of a discovery that is running: it is done on the tick that makes the last one it needs.
@@ -399,15 +583,22 @@ const draftsMonitoring = (
 ): boolean => models.every((id) => drafts[id].stage === 'monitoring')
 
 // The banner line for a discovery that is done: how many devices were found, and how many device models
-// with no profile got one drafted for them. A scan that met none leaves that part out. The profiles are
-// still being drafted when the scan ends, so the line says the models are getting them until the draft
-// of every model in the scan is monitoring. A model outside the scan is not waited for.
+// with no profile got one drafted for them. The devices are those that answer SNMP and those that answer only
+// ping, and when some answer only ping the line counts both as step 4's count line does (answerCounts). A
+// scan that met none of the second kind says only how many were found, and one that met no model without a
+// profile leaves that part out. The profiles are still being drafted when the scan ends, so the line says
+// the models are getting them until the draft of every model in the scan is monitoring. A model outside the
+// scan is not waited for.
 function summaryLine(
   found: number,
+  pingFound: number,
   newModels: ReadonlyArray<DraftModelId>,
   drafts: NetworkAgentState['drafts'],
 ): string {
-  const devices = `Discovery finished: ${formatCount(found)} ${found === 1 ? 'device' : 'devices'} found`
+  const total = found + pingFound
+  const counts = pingFound === 0 ? '' : ` · ${answerCounts(found, pingFound).join(' · ')}`
+  const devices =
+    `Discovery finished: ${formatCount(total)} ${total === 1 ? 'device' : 'devices'} found${counts}`
   const models = newModels.length
   if (models === 0) return devices
   const built = draftsMonitoring(newModels, drafts)
@@ -442,24 +633,33 @@ function timeLeftText(done: boolean, made: number, scope: Scope): string {
 // that is done has made them all. Whole numbers throughout: a count multiplies before it divides,
 // which is exact for numbers this small, where a fraction multiplied back up could land just under
 // a whole number. Null before discovery starts. While a scan of added ranges is under way, the scope
-// here is without what that scan has not found out yet (withoutHeldBack): its devices, its addresses and
-// the separate networks among its ranges. So what is found, and every number and callout worked out from
-// it, is the same for every reader.
+// here is without what that scan has not found out yet (withoutHeldBack): its devices, the devices that
+// answer only ping, its addresses and the separate networks among its ranges. So what is found, and every
+// number and callout worked out from it, is the same for every reader. The devices that answer only ping
+// are found at the same even rate, the first so many of those in scope, in address order.
 interface Progress {
   scope: Scope
   done: boolean
   made: number
   found: number
+  pingFound: number
+}
+
+// The scope of the snapshot as it stands in force: what no credential in force finds is out (scopeInForce),
+// and so is what a scan of added ranges that is still under way has not found (withoutHeldBack).
+function scopeNow(s: NetworkAgentState, snapshot: DiscoverySnapshot): Scope {
+  return withoutHeldBack(scopeInForce(scopeOf(snapshot), snapshot, s), snapshot, s.discovery.extraScan)
 }
 
 function progressOf(s: NetworkAgentState): Progress | null {
   const { status, ticks, snapshot } = s.discovery
   if (status === 'idle' || snapshot === null) return null
-  const scope = withoutHeldBack(scopeOf(snapshot), snapshot, s.discovery.extraScan)
+  const scope = scopeNow(s, snapshot)
   const done = status === 'done'
   const made = done ? scope.totalTicks : Math.min(ticks, scope.totalTicks)
   const found = Math.floor((made * scope.devices.length) / scope.totalTicks)
-  return { scope, done, made, found }
+  const pingFound = Math.floor((made * scope.pingResponders.length) / scope.totalTicks)
+  return { scope, done, made, found, pingFound }
 }
 
 // The devices found so far. These are the first so many of the inventory devices in scope, in
@@ -479,6 +679,25 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
   return decided.length === 0 ? fromDiscovery : [...fromDiscovery, ...decided]
 }
 
+// All the devices of the discovery in force, as foundDevices lists them once it is done and whatever it
+// has found so far: the devices of its snapshot (snapshotDevices) less the ones no credential in force
+// finds, since a credential, a cluster or a cluster's own credential removed from step 2 stops finding
+// its devices at once. Fixed from the moment a discovery starts, and none of a scheduled discovery that
+// the customer added is in it.
+export function devicesInForce(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
+  const { snapshot } = s.discovery
+  return snapshot === null ? [] : scopeNow(s, snapshot).devices
+}
+
+// The devices that answer a ping and not SNMP, found so far: the first so many of those inside the ranges
+// scanned, in address order, as foundDevices finds the devices (progressOf). A range of a scan of added
+// ranges that is still under way holds none yet. They are records of their own and never join the
+// devices found, so nothing built from those, such as the list by model, has a row for them.
+export function pingRespondersFound(s: NetworkAgentState): ReadonlyArray<Readonly<PingResponder>> {
+  const progress = progressOf(s)
+  return progress === null ? [] : progress.scope.pingResponders.slice(0, progress.pingFound)
+}
+
 // Everything the Discover screen shows for this state, worked out from the snapshot and the tick,
 // so the screen holds no logic. It reads the discovery slice, and the drafts slice for the names of
 // profiles and for when the banner can say they are built. While the first discovery runs, editing
@@ -491,7 +710,7 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
-  const { scope, done, made, found } = progress
+  const { scope, done, made, found, pingFound } = progress
   const total = scope.totalTicks
   const unrecognized = scope.unrecognizedIn[found]
   return {
@@ -499,7 +718,7 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     timeLeft: timeLeftText(done, made, scope),
     ipCount: scope.ipCount,
     ipsScanned: Math.floor((made * scope.ipCount) / total),
-    responding: found + Math.round((PING_ONLY_DEVICES * found) / buildInventory().length),
+    responding: found + pingFound,
     snmpReachable: found,
     identified: found - unrecognized,
     found,
@@ -512,7 +731,7 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
             text, message: separateNetworkMessage(text, machineName(s, 1)),
           }))
         : [],
-    summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
+    summary: done ? summaryLine(found, pingFound, scope.newModels, s.drafts) : '',
   }
 }
 
@@ -524,8 +743,11 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
 // What it no longer scans is no longer found at once, and the plan re-sizes without it. What it newly
 // scans, a range or address that was added or an entry taken off the never-scan list, is scanned by
 // itself for EXTRA_SCAN_TICKS ticks, and its devices join those found when that ends. Everything found
-// before stays found, so no collector that polls the same devices stops. Before the first discovery is
-// done, step 2 is still taken by Start discovery (startDiscovery).
+// before stays found, so no collector that polls the same devices stops. A cluster's lists go the same
+// way: its ranges are scanned like the main list's, its own Never scan list takes off only addresses of
+// its own ranges (scopeRuns), so an entry taken off it is scanned and one added is saved. A cluster's IP
+// exclusions, flow and syslog scan nothing: they are changes to save, taken in with the other answers.
+// Before the first discovery is done, step 2 is still taken by Start discovery (startDiscovery).
 
 // How long the scan of added ranges takes: 6 ticks of 500 ms, which is 3 s, about as long as a
 // collector takes to start.
@@ -536,50 +758,6 @@ export const EXTRA_SCAN_TICKS = 6
 // `save`: the changes apply at once. `discover`: they add something to scan, which is scanned.
 export type LiveMonitorAction = 'none' | 'save' | 'discover'
 
-// The first and last address of a stretch of addresses, both included.
-type Run = readonly [first: number, last: number]
-
-// The lines as runs of addresses in order, where lines that overlap or touch make one run.
-function runsOf(entries: readonly TargetEntry[]): Run[] {
-  const sorted = entries
-    .map(({ start, end }): [number, number] => [start, end])
-    .sort((a, b) => a[0] - b[0])
-  const runs: Array<[number, number]> = []
-  for (const [start, end] of sorted) {
-    const last = runs[runs.length - 1]
-    if (last !== undefined && start <= last[1] + 1) last[1] = Math.max(last[1], end)
-    else runs.push([start, end])
-  }
-  return runs
-}
-
-// The addresses of `from` that none of `taken` holds. Both are runs in order, none touching another,
-// and so is what comes back.
-function minusRuns(from: readonly Run[], taken: readonly Run[]): Run[] {
-  const left: Run[] = []
-  for (const [first, last] of from) {
-    let next = first
-    for (const [start, end] of taken) {
-      if (end < next) continue
-      if (start > last) break
-      if (start > next) left.push([next, start - 1])
-      next = end + 1
-      if (next > last) break
-    }
-    if (next <= last) left.push([next, last])
-  }
-  return left
-}
-
-// The addresses that both hold.
-const intersectRuns = (a: readonly Run[], b: readonly Run[]): Run[] => minusRuns(a, minusRuns(a, b))
-
-// The addresses a snapshot scans: its ranges, less its never-scan list.
-function scopeRuns({ targetsText, neverScanText }: DiscoverySnapshot): Run[] {
-  const targets = runsOf(parseTargets(targetsText).entries)
-  return minusRuns(targets, runsOf(parseTargets(neverScanText).entries))
-}
-
 // A run of addresses written as a line: the entry as typed when the run is all of it, else the run as
 // "first-last" ("10.11.0.0-10.11.255.255"), or the one address.
 function lineOf([first, last]: Run, entry: TargetEntry): string {
@@ -588,18 +766,38 @@ function lineOf([first, last]: Run, entry: TargetEntry): string {
   return `${ipFromNumber(first)}-${ipFromNumber(last)}`
 }
 
+// A never-scan entry of a snapshot, with the addresses it can take off: any, for the setup's (null), and
+// only those of its own ranges for a cluster's.
+type NeverScanEntry = readonly [entry: TargetEntry, reach: readonly Run[] | null]
+
+// The never-scan entries of a snapshot: the setup's, then each cluster's in the order of the clusters.
+function neverScanEntries(snapshot: DiscoverySnapshot): NeverScanEntry[] {
+  const own = clustersOf(snapshot).flatMap(({ entries, neverScan }) => {
+    const reach = runsOf(entries)
+    return neverScan.map((entry): NeverScanEntry => [entry, reach])
+  })
+  const setup = parseTargets(snapshot.neverScanText).entries.map((entry): NeverScanEntry => [entry, null])
+  return [...setup, ...own]
+}
+
 // What saving adds to what is scanned, as lines to scan: the addresses that the new snapshot scans and
 // the old one did not. A range or address added, a range made wider, and an entry taken off the
-// never-scan list all add some; a line whose addresses were scanned already adds none. Each stretch is
-// named by the entry of step 2 that holds it, the never-scan entries taken off first and then the
-// ranges in the order they were typed, so that nothing that was found is ever scanned again.
+// never-scan list all add some, a cluster's too (a range of its own, one made wider, or an entry of its
+// own never-scan list taken off, which names only the addresses of its own ranges), as the main list's
+// do; a line whose addresses were scanned already adds none, whichever list held it. Each stretch is
+// named by the entry of step 2 that holds it, the never-scan entries taken off first (the setup's, then
+// the clusters') and then the ranges in the order they were typed, the main list's and then the
+// clusters', so that nothing that was found is ever scanned again.
 function addedRanges(before: DiscoverySnapshot, after: DiscoverySnapshot): string[] {
   let left = minusRuns(scopeRuns(after), scopeRuns(before))
-  const oldNeverScan = parseTargets(before.neverScanText).entries
-  const entries = [...oldNeverScan, ...parseTargets(after.targetsText).entries]
+  const ranges = [
+    ...parseTargets(after.targetsText).entries, ...clustersOf(after).flatMap(({ entries }) => entries),
+  ]
+  const entries = [...neverScanEntries(before), ...ranges.map((entry): NeverScanEntry => [entry, null])]
   const lines: string[] = []
-  for (const entry of entries) {
-    const pieces = intersectRuns([[entry.start, entry.end]], left)
+  for (const [entry, reach] of entries) {
+    const span: Run[] = [[entry.start, entry.end]]
+    const pieces = intersectRuns(reach === null ? span : intersectRuns(span, reach), left)
     lines.push(...pieces.map((piece) => lineOf(piece, entry)))
     left = minusRuns(left, pieces)
   }
@@ -642,15 +840,26 @@ const sameOrUnknown = <T>(kept: T | undefined, now: T | undefined): boolean =>
 const sameVolume = (yes: boolean, kept: string | undefined, now: string | undefined): boolean =>
   !yes || kept === undefined || now === undefined || parseVolume(kept) === parseVolume(now)
 
+// Whether two clusters give the same answers that scan nothing: the same IP exclusions as lines, and the
+// same flow and syslog answers, the volumes compared as sameVolume does.
+const sameClusterAnswers = (x: SnapshotCluster, y: SnapshotCluster): boolean =>
+  sameLines(x.excludeText, y.excludeText) &&
+  x.flow === y.flow &&
+  x.syslog === y.syslog &&
+  sameVolume(x.flow, x.flowRate, y.flowRate) &&
+  sameVolume(x.syslog, x.syslogRate, y.syslogRate)
+
 // Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
-// turning a listener off is a change to save, and so do a credential edited in place and an expected
-// volume.
+// turning a listener off is a change to save, and so do a credential edited in place, an expected
+// volume, and a cluster added or removed, or one with other ranges, another never-scan list, another
+// list of credentials, other IP exclusions or other flow and syslog answers (the clusters are matched
+// by id).
 function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&
     sameLines(a.neverScanText, b.neverScanText) &&
-    a.credentialIds.length === b.credentialIds.length &&
-    a.credentialIds.every((id, i) => id === b.credentialIds[i]) &&
+    sameCredentialLists(a, b) &&
+    sameClusters(a, b, (x, y) => sameClusterScan(x, y) && sameClusterAnswers(x, y)) &&
     a.flow === b.flow &&
     a.syslog === b.syslog &&
     sameOrUnknown(a.credentialsFingerprint, b.credentialsFingerprint) &&
@@ -664,7 +873,8 @@ function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
 // difference is `save`. A different order or a blank line is no difference, and a credential that is
 // not finished is not tried, so it isn't one either. Before the first discovery is done, with no
 // snapshot, or with a step 2 that can't start a discovery, there is nothing to do. The exclusion rules
-// are not step 2's answers: they apply at once wherever they are edited, so they are never a change here.
+// (step 4's, not a cluster's IP exclusions, which are step 2's answers and a change to save) are not
+// step 2's answers: they apply at once wherever they are edited, so they are never a change here.
 export function liveMonitorAction(s: NetworkAgentState): LiveMonitorAction {
   const current = s.discovery.snapshot
   if (s.discovery.status !== 'done' || current === null || startDiscoveryProblem(s) !== null) return 'none'
@@ -804,8 +1014,9 @@ export function discardLiveMonitor(s: NetworkAgentState): NetworkAgentState {
   return readsAsSaved || JSON.stringify(monitor) === JSON.stringify(s.monitor) ? s : { ...s, monitor }
 }
 
-// Whether a device is inside one of these ranges or addresses, which are lines as step 2 reads them.
-function insideLines(lines: readonly string[]): (device: Readonly<Device>) => boolean {
+// Whether a device, or a device that answers only ping, is inside one of these ranges or addresses, which
+// are lines as step 2 reads them.
+function insideLines(lines: readonly string[]): (device: Readonly<{ ip: string }>) => boolean {
   const entries = parseTargets(lines.join('\n')).entries
   return (device) => inTargets(entries, ipToNumber(device.ip) ?? -1)
 }
@@ -816,14 +1027,11 @@ function insideLines(lines: readonly string[]): (device: Readonly<Device>) => bo
 // texts as the scope, so the scope and the scan's ranges are all it depends on.
 let heldBack: { scope: Scope; ranges: string; result: Scope } | null = null
 
-// How many addresses these runs hold.
-const sizeOfRuns = (runs: readonly Run[]): number =>
-  runs.reduce((sum, [first, last]) => sum + (last - first + 1), 0)
-
 // The scope without what a scan of added ranges that has not ended has not found out yet, which leaves it
-// as the first discovery had it. The devices inside the scan's ranges are not found, and what follows from
-// the devices is worked out again for the ones left. The addresses inside its ranges are not counted as
-// scanned, only those the snapshot still scans (a never-scan entry may have taken part of a range since).
+// as the first discovery had it. The devices inside the scan's ranges are not found, nor are the devices that
+// answer only ping, and what follows from the devices is worked out again for the ones left. The addresses
+// inside its ranges are not counted as scanned, only those the snapshot still scans (a never-scan entry may
+// have taken part of a range since).
 // A range of step 2 that overlaps them is not called out as a separate network yet, because it is only
 // part scanned, and nothing is said of it until the whole has been tried. So the list of devices found
 // and every number and callout the Discover screen shows agree, and none says what the scan has not yet
@@ -838,6 +1046,7 @@ function withoutHeldBack(scope: Scope, snapshot: DiscoverySnapshot, extraScan: E
   const result = {
     ...scope,
     ...devicesPart(scope.devices.filter((device) => !held(device))),
+    pingResponders: scope.pingResponders.filter((responder) => !held(responder)),
     ipCount: sizeOfRuns(minusRuns(scopeRuns(snapshot), heldRuns)),
     separateNetworks: scope.separateNetworks.filter(
       (text) => intersectRuns(runsOf(parseTargets(text).entries), heldRuns).length === 0,
@@ -863,7 +1072,7 @@ export function extraScanView(s: NetworkAgentState): ExtraScanView | null {
   if (snapshot === null || extraScan === null) return null
   const running = scanUnderway(extraScan) !== null
   const inScan = insideLines(extraScan.ranges)
-  const found = running ? 0 : scopeOf(snapshot).devices.filter(inScan).length
+  const found = running ? 0 : scopeInForce(scopeOf(snapshot), snapshot, s).devices.filter(inScan).length
   return { ranges: [...extraScan.ranges], running, found }
 }
 

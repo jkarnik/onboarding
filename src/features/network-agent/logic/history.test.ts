@@ -361,6 +361,18 @@ test('a rule keeps its noun while the discovery runs again, before it has found 
   }
 })
 
+// A credential removed from step 2 after the first discovery stops finding its devices at once
+// (devicesInForce, discovery.ts), so a rule is named for the devices that are left in force. The head
+// office's phones answered only to the community (cred-1), so without it the Polycom rule removes none.
+test('a rule is named for the devices in force, so a credential removed from step 2 renames it at once', () => {
+  const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
+  const without = removeCredential(ruled, 'cred-1')
+
+  expect(without.discovery.status).toBe('done')
+  expect(afterDiscovery(ruled)).toEqual(['Excluded phones by MAC vendor Polycom'])
+  expect(afterDiscovery(without)).toEqual(['Excluded devices by MAC vendor Polycom'])
+})
+
 test('a rule is named for what it removed from the first discovery, so added devices do not rename it', () => {
   // The two Linkwave routers a scheduled discovery finds are in a range the first discovery has no
   // device in, so a rule for that range removes none of its devices.
@@ -880,7 +892,7 @@ test('an old save that is live and has no log starts its log from the state befo
 test('the versions of a state are worked out once, however often it is compared or read', () => {
   const prev = { ...recordedJourney() }
   const next = { ...prev, review: { ...prev.review, rules: [...prev.review.rules] } }
-  const passes = vi.spyOn(discovery, 'snapshotDevices')
+  const passes = vi.spyOn(discovery, 'devicesInForce')
 
   recordVersions(prev, next)
   expect(passes).toHaveBeenCalledTimes(2)

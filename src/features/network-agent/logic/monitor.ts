@@ -9,9 +9,10 @@ import { clusterOverlaps, keptVolumeProblem } from './clusters'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { seqPastIds } from './ids'
 import { ruleKey } from './ruleKey'
+import { runsOf, scannedRuns, sizeOfRuns } from './scanRuns'
 import { setupIdNumber } from './setupNames'
 import {
-  countTargetIps, discoveryEstimate, parseTargets, parseVolume, type TargetEntry, type TargetProblem,
+  discoveryEstimate, parseTargets, parseVolume, type TargetEntry, type TargetProblem,
 } from './targets'
 
 // parseVolume lives in targets.ts, where clusters.ts reads it without importing this file; it is
@@ -295,34 +296,23 @@ const readClusters = (s: NetworkAgentState): ClusterRead[] =>
     exclude: parseTargets(cluster.excludeText),
   }))
 
-// The never-scan lines cut down to the addresses the ranges hold. A cluster's Never scan covers only
-// its own ranges: a line of it outside them changes nothing, and one across them takes off just the
-// part inside.
-function clippedTo(never: readonly TargetEntry[], ranges: readonly TargetEntry[]): TargetEntry[] {
-  return never.flatMap((line) =>
-    ranges.flatMap((range) => {
-      const start = Math.max(line.start, range.start)
-      const end = Math.min(line.end, range.end)
-      return start <= end ? [{ ...line, start, end, count: end - start + 1 }] : []
-    }))
-}
+// A cluster's two lists, as the scan reads them (scannedRuns cuts its Never scan down to its ranges).
+const listsOf = ({ ranges, neverScan }: ClusterRead) => ({
+  entries: ranges.entries, neverScan: neverScan.entries,
+})
 
 // How many addresses of the cluster's own ranges discovery would visit: the setup's never-scan list
 // and the cluster's own both take addresses off.
-const clusterIpCount = ({ ranges, neverScan }: ClusterRead, setupNever: TargetEntry[]): number =>
-  countTargetIps(ranges.entries, [...setupNever, ...clippedTo(neverScan.entries, ranges.entries)])
+const clusterIpCount = (read: ClusterRead, setupNever: TargetEntry[]): number =>
+  sizeOfRuns(scannedRuns([], setupNever, [listsOf(read)]))
 
 function targetsFrom(s: NetworkAgentState, reads: readonly ClusterRead[]): MonitorTargets {
   const { entries, problems } = parseTargets(s.monitor.targetsText)
   const excluded = parseTargets(s.monitor.neverScanText)
-  const scanned = [...entries, ...reads.flatMap((read) => read.ranges.entries)]
-  const never = [
-    ...excluded.entries,
-    ...reads.flatMap((read) => clippedTo(read.neverScan.entries, read.ranges.entries)),
-  ]
-  const ipCount = countTargetIps(scanned, never)
+  const ipCount = sizeOfRuns(scannedRuns(entries, excluded.entries, reads.map(listsOf)))
   // Every target address counted without the never-scan lists, less the ones that are left.
-  const skipped = countTargetIps(scanned) - ipCount
+  const targets = [...entries, ...reads.flatMap((read) => read.ranges.entries)]
+  const skipped = sizeOfRuns(runsOf(targets)) - ipCount
   return { entries, problems, excluded, ipCount, skipped, estimate: discoveryEstimate(ipCount) }
 }
 

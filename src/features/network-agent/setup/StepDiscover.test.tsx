@@ -30,9 +30,9 @@ const CONTINUE = 'Continue to Exclude devices'
 const STILL_RUNNING = 'Discovery is still running.'
 const START_FIRST = 'Start discovery in step 2 first.'
 const BUILDING_SUMMARY =
-  'Discovery finished: 10,214 devices found. 3 device models are getting profiles drafted automatically'
+  'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically'
 const BUILT_SUMMARY =
-  'Discovery finished: 10,214 devices found. 3 device models got profiles drafted automatically'
+  'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically'
 const NOTHING_FOUND = 'No devices answered in these ranges.'
 // The line under the list by model, by how many models found so far have no profile.
 const RAISED = 'a pull request to the public profile library is raised automatically.'
@@ -471,7 +471,7 @@ test('after finishing and going on, an added range is scanned on its own and ste
   renderStep()
   act(() => updateState(skipDiscovery))
   const region = screen.getByRole('status')
-  expect(region).toHaveTextContent('Discovery finished: 7,190 devices found')
+  expect(region).toHaveTextContent('Discovery finished: 7,440 devices found · 7,190 answer SNMP · 250 answer ping only')
 
   // Continue opens step 4 and saves it as the place to resume.
   await user.click(screen.getByRole('button', { name: CONTINUE }))
@@ -487,7 +487,7 @@ test('after finishing and going on, an added range is scanned on its own and ste
   expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
   expect(getState()).toMatchObject({ currentStep: 'exclude', discovery: { status: 'done' } })
   const status = screen.getByRole('status')
-  expect(status).toHaveTextContent('Discovery finished: 7,190 devices found')
+  expect(status).toHaveTextContent('Discovery finished: 7,440 devices found · 7,190 answer SNMP · 250 answer ping only')
   expect(within(status).getByText('Discovering new devices in 10.10.24.0/24…')).toBeInTheDocument()
   expect(continueButton()).toBeInTheDocument()
 
@@ -496,7 +496,8 @@ test('after finishing and going on, an added range is scanned on its own and ste
     for (let i = 0; i < EXTRA_SCAN_TICKS; i++) updateState(advanceExtraScan)
   })
   expect(screen.getAllByRole('status')).toEqual([status])
-  expect(status).toHaveTextContent('Discovery finished: 7,445 devices found')
+  // The 255 new addresses are all taken by devices that answer SNMP, so no device answers only ping there.
+  expect(status).toHaveTextContent('Discovery finished: 7,695 devices found · 7,445 answer SNMP · 250 answer ping only')
   expect(within(status).getByText('Found 255 new devices in 10.10.24.0/24.')).toBeInTheDocument()
 })
 

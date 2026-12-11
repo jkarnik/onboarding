@@ -8,7 +8,9 @@ import { draftedProfilePath } from './logic/draftedProfile'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
 import { completeStep, startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { connectInRegion, discovered, eventFound, filledSample, readyToStart, running } from './logic/testStates'
+import {
+  connectInRegion, discovered, eventFound, filledSample, readyToStart, running,
+} from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'

@@ -66,15 +66,16 @@ export function clusterOfAddress(address: number, clusters: readonly Cluster[]):
 // Whether the first discovery is done with a snapshot to go by, which is when step 2's answers in
 // force are the ones last saved (savedMonitor, discovery.ts, has the same rule; it is read from the
 // state here, because discovery.ts imports this file and this file can't import it back).
-const savedSnapshot = (s: NetworkAgentState) =>
+// deviceCredentials.ts reads the matches of the credentials from it.
+export const savedSnapshot = (s: NetworkAgentState) =>
   s.discovery.status === 'done' ? s.discovery.snapshot : null
 
 // The setup's credentials in force: step 2's own until the first discovery is done, and then the ones
 // the snapshot lists, in its order. A credential added since isn't in force, and one removed since
 // isn't brought back, as savedMonitor treats them; one edited in place stays as edited, because the
 // snapshot keeps an id and a fingerprint and not the secret. What decides which credential a device
-// answers to reads this and not step 2's list, so a credential edit moves nothing before step 2 is
-// saved.
+// answers to reads this and not step 2's list, so a credential added, reordered or edited in place
+// moves nothing before step 2 is saved, while one removed acts at once.
 export const credentialsInForce = oncePerState((s): readonly SnmpCredential[] => {
   const saved = savedSnapshot(s)
   if (saved === null) return s.monitor.credentials
@@ -113,8 +114,11 @@ const rangesInForce = oncePerState((s) =>
 
 // The cluster a device sits in, by its address, in the clusters in force (step 4, step 6 and the
 // overview see them as saved; step 2's own screens read step 2's clusters), or null when it is in
-// none. As in clusterOfAddress, the first cluster that holds the address has it.
-export function deviceCluster(device: Device, s: NetworkAgentState): Cluster | null {
+// none. As in clusterOfAddress, the first cluster that holds the address has it. Only the address is read,
+// so a device that answers only ping (an id, an address) has a cluster too.
+export function deviceCluster(
+  device: Readonly<Pick<Device, 'ip'>>, s: NetworkAgentState,
+): Cluster | null {
   const address = ipToNumber(device.ip)
   if (address === null) return null
   return rangesInForce(s).find(({ entries }) => inTargets(entries, address))?.cluster ?? null

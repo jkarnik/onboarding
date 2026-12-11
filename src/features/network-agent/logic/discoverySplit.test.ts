@@ -6,7 +6,7 @@ import { setTargetsText } from './monitor'
 import {
   ADDRESSES_PER_CONTAINER, DISCOVERY_CONTAINERS_PER_MACHINE, discoveryContainers, discoverySplitLine,
 } from './discoverySplit'
-import { sampleReady, withMachines } from './testStates'
+import { changeCluster, sampleReady, testCluster, withCluster, withMachines } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -65,4 +65,26 @@ test('once the scan of added ranges ends, the line is of everything discovered',
   for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) scanned = advanceExtraScan(scanned)
   expect(extraScanView(scanned)?.running).toBe(false)
   expect(discoverySplitLine(scanned)).toBe('Discovered 4 ranges')
+})
+
+test('a cluster\'s ranges count as ranges, except inside the main list\'s', () => {
+  const dataCenter = testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21')
+  expect(discoverySplitLine(startDiscovery(withCluster(sampleReady(), dataCenter)))).toMatch(/^Discovering 3 ranges/)
+  const outside = withCluster(sampleReady(), testCluster('dr', 'DR site', '10.220.0.0/22'))
+  expect(discoverySplitLine(startDiscovery(outside))).toMatch(/^Discovering 4 ranges/)
+})
+test('a finished discovery counts a cluster outside the main list too', () => {
+  const outside = withCluster(sampleReady(), testCluster('dr', 'DR site', '10.220.0.0/22\n10.220.8.7'))
+  expect(discoverySplitLine(skipDiscovery(startDiscovery(outside)))).toBe('Discovered 4 ranges and 1 IP')
+})
+test('the containers of a running scan of added ranges leave out what a cluster\'s Never scan takes off', () => {
+  // DR site's /20 (4,096 addresses) with its first /21 never scanned, then that /21 scanned by itself,
+  // then half of it skipped again.
+  const dr = testCluster('dr', 'DR site', '10.220.0.0/20', { neverScanText: '10.220.0.0/21' })
+  const done = skipDiscovery(startDiscovery(withCluster(sampleReady(), dr)))
+  const scanning = applyLiveMonitor(changeCluster(done, 'dr', { neverScanText: '' }))
+  expect([discoveryContainers(scanning), extraScanView(scanning)?.ranges]).toEqual([2, ['10.220.0.0/21']])
+  const less = applyLiveMonitor(changeCluster(scanning, 'dr', { neverScanText: '10.220.0.0/22' }))
+  expect([extraScanView(less)?.running, extraScanView(less)?.ranges]).toEqual([true, ['10.220.0.0/21']])
+  expect(discoveryContainers(less)).toBe(1)
 })

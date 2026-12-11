@@ -24,7 +24,8 @@ import { startSetup } from './setup'
 import { TICK_MS } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 import {
-  DC_IDS, HQ_IDS, LINKWAVE_IDS, connectInRegion, eventFound, filledSample, idsOf, liveOver, running, settle,
+  DC_IDS, HQ_IDS, LINKWAVE_IDS, MONITORING_STARTED, connectInRegion, eventFound, filledSample, idsOf,
+  liveOver, running, settle, testCluster, withCluster,
 } from './testStates'
 
 // The ids of the 14 devices the one simulated scheduled discovery finds. They are the saved state's
@@ -351,6 +352,24 @@ test('a new discovery over other ranges decides which of the 14 are inside, and 
   expect(narrower.discovery.snapshot?.targetsText).toBe('10.64.0.0/16')
   expect(eventDevices(narrower)).toEqual([])
   expect(idsOf(eventDevices(again))).toEqual(SCHEDULED_DEVICE_IDS)
+})
+
+// A cluster's own Never scan takes off the event's devices inside the cluster's ranges, as it does the first
+// discovery's, and a cluster's ranges outside the main list's are scanned again too.
+const clusterEvent = (ranges: string, neverScan: string, main = SAMPLE_TARGETS_TEXT): NetworkAgentState => {
+  const ready = withCluster(setTargetsText(filledSample(startSetup(initialState())), main),
+    testCluster('dc2', 'Data center 2', ranges, { neverScanText: neverScan }))
+  const discovered = skipDiscovery(startDiscovery(ready))
+  const golive = { ...MONITORING_STARTED.golive, baseline: discovered.discovery.snapshot }
+  return triggerScheduledDiscovery({ ...discovered, ...MONITORING_STARTED, golive })
+}
+
+test.each<[string, string, string, string, number[]]>([
+  ['a cluster\'s Never scan inside its ranges', DC_RANGE, '10.10.19.93-10.10.19.95', SAMPLE_TARGETS_TEXT, places(3, 13)],
+  ['a cluster\'s Never scan outside its ranges', DC_RANGE, '10.10.40.12\n10.10.26.129', SAMPLE_TARGETS_TEXT, places(0, 13)],
+  ['a cluster outside the main list, less its own Never scan', LINKWAVE_RANGE, '10.10.40.12', '10.64.0.0/16', [13]],
+])('the event finds the devices of the 14 that %s leaves', (_name, ranges, neverScan, main, at) => {
+  expect(idsOf(eventDevices(clusterEvent(ranges, neverScan, main)))).toEqual(at.map((i) => SCHEDULED_DEVICE_IDS[i]))
 })
 
 // The ids of the devices in the review list, in the order it holds them.
