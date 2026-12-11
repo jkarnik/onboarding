@@ -140,11 +140,15 @@ function Diagrams() {
   )
 }
 
+// The notes of the setup's trap address: the block, and the row that gives the address inside it.
+const TRAP_NOTES = { block: SETUP_NOTES.goLiveTrapAddresses, row: SETUP_NOTES.goLiveTraps }
+
 // Where the setup's devices send their SNMP traps, under its diagrams, or in their place when flow and
 // syslog are both off. It is there once the machine that holds the address is connected, and not at all
-// while traps are off or no device is polled over SNMP (trapAddress).
+// while traps are off or no device is polled over SNMP (trapAddress), and its notes with it. A cluster's
+// trap address has no note of its own: the note on its rows of diagrams covers it.
 function SetupTraps() {
-  return <TrapAddress whose="your devices'" address={trapAddress(useNetworkAgent())} />
+  return <TrapAddress whose="your devices'" address={trapAddress(useNetworkAgent())} notes={TRAP_NOTES} />
 }
 
 // Step 6, the last one: what to provision, how the plan reaches New Relic, the command that joins a
@@ -162,8 +166,11 @@ function SetupTraps() {
 // is still to join, the whole plan once every one is in. It is off until something fits, with the
 // reason beside it (see `whyOff`). Pressing it starts monitoring and the step stays, and what the plan
 // still needs starts as its machines join. Nothing comes after this step, so once monitoring has
-// started the footer is Back alone. Four notes are pinned, in page order: the table, the diagrams, the
-// command and the start.
+// started the footer is Back alone. The notes are pinned in page order: the table, the diagrams, the
+// setup's trap address and the row of its address, the clusters' diagrams, the command, the clusters'
+// commands, the lists of addresses to allow, the Ping only cards' heading and the start. A note on a
+// block that comes and goes (the trap address, the clusters' diagrams and commands, the Ping only
+// cards) is pinned inside that block's component, so it is never pinned to nothing.
 export function StepGoLive({ onBack }: StepProps) {
   const state = useNetworkAgent()
   const started = state.golive.started
@@ -176,13 +183,17 @@ export function StepGoLive({ onBack }: StepProps) {
       </Noted>
       <Diagrams />
       <SetupTraps />
-      <ClusterDiagrams withTraps />
+      <ClusterDiagrams withTraps note={SETUP_NOTES.goLiveClusterMachines} />
       <Noted note={SETUP_NOTES.goLiveCommand}>
         <Command />
       </Noted>
-      <ClusterCommands />
-      <AllowList />
-      <RoleMachineCards />
+      <ClusterCommands
+        note={SETUP_NOTES.goLiveClusters} headingNote={SETUP_NOTES.goLiveClusterMachines}
+      />
+      <Noted note={SETUP_NOTES.goLiveAllowList}>
+        <AllowList />
+      </Noted>
+      <RoleMachineCards pingNote={SETUP_NOTES.goLivePingOnly} />
       <Started />
       <StepFooter
         onBack={onBack}
