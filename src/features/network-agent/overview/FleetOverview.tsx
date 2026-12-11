@@ -22,6 +22,7 @@ import { LIVE_NOTES } from '../notes/liveNotes'
 import { SetupPicker } from '../SetupPicker'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { CapacityAlerts } from './CapacityAlerts'
+import { CredentialAlerts } from './CredentialAlerts'
 import { DevicesLine } from './DevicesLine'
 import { FleetMachinesTable } from './FleetMachinesTable'
 import { ImagePullAlert } from './ImagePullAlert'
@@ -106,7 +107,8 @@ function Section({ title, headingRef, note, children }: {
 }
 
 // The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
-// the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
+// the one that replaces it (RecoveryPanel), the devices whose credential stopped working
+// (CredentialAlerts), the problems, the capacity alerts, the upgrade banner, the
 // machine that can't get an image (ImagePullAlert) and the scheduled-discovery alert. A kind with
 // nothing to say adds no row, so a fleet with nothing to warn about shows no alerts at all. The
 // upgrade banner hands the focus to `focusGoesTo` when it goes with the focus on it, and the image
@@ -123,6 +125,7 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
   return (
     <div>
       <RecoveryPanel />
+      <CredentialAlerts />
       <ProblemList />
       {roleCapacityAlerts(state).length > 0 && (
         <Noted note={LIVE_NOTES.overviewCapacity}>

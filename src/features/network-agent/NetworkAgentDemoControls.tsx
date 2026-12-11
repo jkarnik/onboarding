@@ -4,6 +4,7 @@ import { Select } from '../../components/ui/Select'
 import { updateState, useNetworkAgent } from './data/networkAgentStore'
 import { canShare } from './golive/ClusterCommands'
 import { clusterPlans } from './logic/clusterPlan'
+import { changeDeviceCredentials } from './logic/credentialAlerts'
 import { listenersInForce, skipDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
@@ -244,6 +245,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(triggerScheduledDiscovery)}
       >
         Trigger a scheduled discovery
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={changeDeviceCredentials(state) === state}
+        onClick={() => updateState(changeDeviceCredentials)}
+      >
+        Change a credential on the devices
       </Button>
       <Button
         variant="ghost"

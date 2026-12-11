@@ -1,4 +1,5 @@
 import type { NetworkAgentState } from '../types'
+import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
 import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
@@ -80,15 +81,23 @@ function noPingProblem(hostnames: readonly string[]): Problem[] {
   return [deviceProblem(text, hostnames)]
 }
 
+// The devices that no longer answer to any of their credentials, one problem each with the words of its
+// credential alert: SNMP polling of the device has stopped, though ping still says whether it is online.
+// A device that switched to another credential is polled all the same, and has its alert alone.
+function credentialProblems(s: NetworkAgentState): Problem[] {
+  return credentialAlerts(s).filter(({ switched }) => !switched).map(({ text }) => deviceProblem(text))
+}
+
 // The device problems, once monitoring has started: the devices that went offline, those that stopped
-// answering SNMP, the store that doesn't answer its polls and the devices that don't answer ping.
+// answering SNMP, the store that doesn't answer its polls, the devices that don't answer ping and those
+// that answer to none of their credentials.
 // Nothing is said of a device whose status is unknown, which the failure banner tells of.
 function deviceProblems(s: NetworkAgentState): Problem[] {
   if (!s.golive.started) return []
   const { offline, snmpStopped, noPing } = deviceProblemLists(s)
   return [
     ...offlineProblem(s, offline), ...snmpStoppedProblem(snmpStopped), ...storeProblems(s),
-    ...noPingProblem(noPing),
+    ...noPingProblem(noPing), ...credentialProblems(s),
   ]
 }
 

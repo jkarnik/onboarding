@@ -13,6 +13,7 @@ import type { DraftModelId } from './data/profiles'
 import { LAB_TARGETS_TEXT } from './data/sampleData'
 import { newClusterDraft, saveCluster } from './logic/clusterEdits'
 import { startRoles } from './logic/containers'
+import { credentialAlerts } from './logic/credentialAlerts'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
@@ -54,6 +55,8 @@ const addRulesButton = () =>
 const mergeButton = () => screen.getByRole('button', { name: "Merge a draft profile's PR" })
 const addMachineButton = () => screen.getByRole('button', { name: 'Add a machine' })
 const triggerButton = () => screen.getByRole('button', { name: 'Trigger a scheduled discovery' })
+const credentialButton = () =>
+  screen.getByRole('button', { name: 'Change a credential on the devices' })
 const offerButton = () => screen.getByRole('button', { name: 'Offer an upgrade' })
 const releaseButton = () =>
   screen.getByRole('button', { name: "Release a version that isn't in the company's registry yet" })
@@ -1320,4 +1323,35 @@ test("Connect a cluster's machine is off with no cluster, and while discovery is
   render(<NetworkAgentDemoControls />)
   expect(clusterChoices()).toEqual([])
   expect(clusterButton()).toBeDisabled()
+})
+
+// "Change a credential on the devices" (step 7): on two head office devices the credential they answer to
+// is changed, so the Overview has an alert for each. It waits for monitoring to start, and once both are
+// changed there is nothing left for it to do.
+test('Change a credential on the devices is off until monitoring has started, and off again once pressed', async () => {
+  const user = userEvent.setup()
+  updateState(() => discovered())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(credentialButton()).toBeDisabled()
+  unmount()
+
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(credentialButton()).toBeEnabled()
+  expect(credentialAlerts(getState())).toEqual([])
+
+  await user.click(credentialButton())
+
+  expect(credentialAlerts(getState()).map(({ text, switched }) => ({ text, switched }))).toEqual([
+    {
+      text: 'NY-NYC-HQ01-SW1 stopped answering to SNMPv3 user nr-poller. ' +
+        'It answers to SNMPv2c community 1, which polling now uses.',
+      switched: true,
+    },
+    {
+      text: "NY-NYC-HQ01-UPS1 no longer answers to any of the setup's credentials.",
+      switched: false,
+    },
+  ])
+  expect(credentialButton()).toBeDisabled()
 })
