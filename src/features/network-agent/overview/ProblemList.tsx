@@ -25,7 +25,8 @@ import { AlertRow } from './AlertRow'
 // them" closes it again: "See it" and "Hide it" for the one device. The list is closed whenever the
 // row comes on the page and is not saved: it is a look at something, not a setting. A problem about
 // clusters shows the command that sets up a machine for them under the sentence (InstallCommand, with
-// the clusters' ids as its NR_CLUSTERS), as the Overview's "Add a machine" does for a cluster. A problem
+// the clusters' ids as its NR_CLUSTERS), as the Overview's "Add a machine" does for a cluster, once for
+// each list of clusters and lead, under the first problem that has it (commandRows). A problem
 // that lists no cluster, `clusters: []`, shows the setup's own command, the one with no NR_CLUSTERS, and
 // one with no `clusters` at all shows none. What the lead above the command says is for a new machine when
 // clusters are listed and for running it again on each machine, without a cluster, when none is
@@ -64,6 +65,31 @@ const MORE: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSize
 const COMMAND: CSSProperties = { margin: '12px 0 0' }
 const LEAD: CSSProperties = { margin: '0 0 10px' }
 
+// What the lead above a problem's command says: its own `lead`, else the one for a new machine when it lists
+// clusters and the one for running the setup's command again when it lists none. Null for a problem that
+// shows no command, which lists no `clusters` at all.
+function leadOf({ clusters, lead }: Problem): string | null {
+  if (clusters === undefined) return null
+  return lead ?? (clusters.length > 0 ? NEW_MACHINE_LEAD : AGAIN_LEAD)
+}
+
+// The problems that show their command: the first problem of each pair of clusters and lead that has one.
+// Two problems with the same pair ask for one action, so the command stands under the first and not twice
+// (a cluster that waits for its machine while its flow is carried is two problems of the same cluster),
+// and the setup's own command under two different leads is two actions and stays twice.
+export function commandRows(list: readonly Problem[]): ReadonlySet<Problem> {
+  const [seen, shown] = [new Set<string>(), new Set<Problem>()]
+  for (const problem of list) {
+    const lead = leadOf(problem)
+    if (lead === null) continue
+    const pair = JSON.stringify([problem.clusters, lead])
+    if (seen.has(pair)) continue
+    seen.add(pair)
+    shown.add(problem)
+  }
+  return shown
+}
+
 // The devices of a problem, as a list of their hostnames, and under it, when it is cut short, how many
 // there are in all.
 export function DeviceList({ devices }: { devices: readonly string[] }) {
@@ -96,12 +122,15 @@ export function SeeThem({ count, open, listId, textId, onToggle }: {
 }
 
 // One problem: its label as a chip in the colour of its kind, then its sentence. Under the sentence,
-// the devices it is about while "See them" has opened the list, and the command for its clusters.
-export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
+// the devices it is about while "See them" has opened the list, and the command for its clusters, which
+// the list leaves out of a problem that asks for the same one as an earlier problem (commandRows).
+export function ProblemRow({ problem, showCommand = true }: {
+  problem: Readonly<Problem>; showCommand?: boolean
+}) {
   const [open, setOpen] = useState(false)
   const listId = useId(), textId = useId()
   const color = CHIP_COLOR[problem.kind]
-  const { devices, clusters, lead } = problem
+  const { devices, clusters } = problem
   const seeThem = devices === undefined || devices.length === 0 ? undefined : (
     <SeeThem
       count={devices.length} open={open} listId={listId} textId={textId}
@@ -113,9 +142,9 @@ export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
       <span style={{ ...CHIP, color, border: `1px solid ${color}` }}>{problem.label}</span>
       <span id={textId}>{problem.text}</span>
       {devices !== undefined && <div id={listId}>{open && <DeviceList devices={devices} />}</div>}
-      {clusters !== undefined && (
+      {showCommand && clusters !== undefined && (
         <div style={COMMAND}>
-          <p style={LEAD}>{lead ?? (clusters.length > 0 ? NEW_MACHINE_LEAD : AGAIN_LEAD)}</p>
+          <p style={LEAD}>{leadOf(problem)}</p>
           <InstallCommand clusters={clusters} />
         </div>
       )}
@@ -128,14 +157,18 @@ export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
 export function ProblemList() {
   const list = problems(useNetworkAgent())
   const firstAccessList = list.find(({ accessList }) => accessList)
+  const withCommand = commandRows(list)
   return (
     <>
       {list.map((problem) => {
         const key = `${problem.label} ${problem.text}`
+        const showCommand = withCommand.has(problem)
         return problem === firstAccessList ? (
-          <Noted key={key} note={LIVE_NOTES.liveAccessLists}><ProblemRow problem={problem} /></Noted>
+          <Noted key={key} note={LIVE_NOTES.liveAccessLists}>
+            <ProblemRow problem={problem} showCommand={showCommand} />
+          </Noted>
         ) : (
-          <ProblemRow key={key} problem={problem} />
+          <ProblemRow key={key} problem={problem} showCommand={showCommand} />
         )
       })}
     </>
