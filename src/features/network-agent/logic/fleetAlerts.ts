@@ -1,7 +1,7 @@
 import type { Cluster, NetworkAgentState } from '../types'
 import { failoverNames, machineAddress } from './allowList'
 import { carriedClusters, clusterPlans, clusterWaiting, keepsKind } from './clusterPlan'
-import { clustersInForce, possessive } from './clusters'
+import { clustersInForce, heldKindsOf, possessive } from './clusters'
 import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
 import { listenersInForce } from './discovery'
@@ -30,10 +30,11 @@ import { clusterTrapAddress, trapAddress } from './trapAddresses'
 // devices lists their `devices`, by hostname, for the Overview to show under it, and a problem about
 // clusters lists their ids as `clusters`, so the Overview shows the command that sets up a machine for
 // them. An empty list shows the setup's own command, the one for a machine of no cluster, and no
-// `clusters` shows none. The Overview words the line above a command itself, for a new machine when
-// clusters are listed and for running it again on each machine when none is, and a problem that asks for
-// something else says it in its own `lead`. A problem about devices whose access lists leave the failover
-// machine out is marked `accessList`, which is how the Overview finds the one its note is pinned to.
+// `clusters` shows none. The line above a command is the problem's own `lead` when it has one, and else
+// for a new machine when clusters are listed and for running it again on each machine when none is (the
+// leads below); the Overview shows a command once for each list of clusters and lead, on the first problem
+// that has it. A problem about devices whose access lists leave the failover machine out is marked
+// `accessList`, which is how the Overview finds the one its note is pinned to.
 export interface Problem {
   readonly kind: 'device' | 'agent'
   readonly label: 'Device or network issue' | 'Agent or machine issue'
@@ -191,33 +192,41 @@ function carriedProblems(s: NetworkAgentState): Problem[] {
   })
 }
 
-// What the Overview says above the command of a problem that asks for a new machine.
-const NEW_MACHINE_LEAD = 'Run this command on a new machine.'
+// What the Overview says above a problem's command, each written here once: for a machine that is new (a
+// problem about clusters has it by default), for the setup's own command run again on each machine (the
+// default of a problem that lists no cluster), and for the same when it may be another cluster's command
+// instead, which the problems of machines left without work ask for.
+export const NEW_MACHINE_LEAD = 'Run this command on a new machine.'
+export const AGAIN_LEAD = 'Run this command again on each machine, without a cluster.'
+export const AGAIN_OR_OTHER_LEAD =
+  "Run this command again on each machine, without a cluster, or run another cluster's command."
 
 // The devices moved to ping only after go live that the setup's SNMP machines still ping, once monitoring
 // has started (pingedMeanwhile, plan.ts): one agent or machine issue that says so while no Ping only
 // machine is connected ("58 devices moved to ping only are pinged by their SNMP machines until a Ping only
-// machine connects."). It lists no cluster (`clusters: []`), so the Overview shows the setup's own
-// command, the one a machine takes the Ping only role with, led in as one for a new machine. It goes once
-// a machine holds that role, and a device that SNMP polls again leaves its count.
+// machine connects.", and for one device "... is pinged by its SNMP machine ..."). It lists no cluster
+// (`clusters: []`), so the Overview shows the setup's own command, the one a machine takes the Ping only
+// role with, led in as one for a new machine. It goes once a machine holds that role, and a device that
+// SNMP polls again leaves its count.
 function pingedMeanwhileProblems(s: NetworkAgentState): Problem[] {
   const n = s.golive.started ? pingedMeanwhile(s).length : 0
   if (n === 0) return []
   const text = `${countOf(n, 'device')} moved to ping only ${n === 1 ? 'is' : 'are'} pinged by ` +
-    `${n === 1 ? 'its' : 'their'} SNMP machines until a Ping only machine connects.`
+    `${n === 1 ? 'its SNMP machine' : 'their SNMP machines'} until a Ping only machine connects.`
   return [{ ...agentProblem(text), clusters: [], lead: NEW_MACHINE_LEAD }]
 }
 
-// The kinds of data the cluster's devices may still send to the machines it had for them: those it kept
-// on machines of its own when monitoring started (`golive.baseline`) and doesn't keep now while the
-// setup still collects them, in the order flow, syslog. Like the carry (carriedClusters) it is worked
-// out from the state alone, so a cluster that never kept a kind, or was added after go live, has none
-// to say, and neither has a save made before the baseline kept its clusters.
+// The kinds of data the cluster's devices may still send to the machines it had for them: those its own
+// machines have held since monitoring started (`fleet.heldKinds`) that it doesn't keep now while the
+// setup still collects them, in the order flow, syslog. The cluster's machines say it, whether it kept the
+// kind when monitoring started or moved it on after (`golive.baseline` can't tell), so a cluster that never
+// had a machine for a kind has none to say, though it answered Yes to it, and neither has a save made
+// before the fleet kept the record.
 function movedBackKinds(s: NetworkAgentState, cluster: Cluster): DataKind[] {
-  const before = s.golive.baseline?.clusters?.find(({ id }) => id === cluster.id)
+  const held = heldKindsOf(s, cluster.id)
   const collected = listenersInForce(s)
   return (['flow', 'syslog'] as const).filter(
-    (kind) => before?.[kind] === true && collected[kind] && !keepsKind(s, cluster, kind),
+    (kind) => held.includes(kind) && collected[kind] && !keepsKind(s, cluster, kind),
   )
 }
 
@@ -228,10 +237,11 @@ function movedBackKinds(s: NetworkAgentState, cluster: Cluster): DataKind[] {
 // for any machine the cluster doesn't need. The line says where the devices that still send to those
 // machines go ("nyc-netagent-05, nyc-netagent-06 and nyc-netagent-07 were set up for Data center and have
 // no work now. If Data center's devices still send flow to them, point them at your setup's flow
-// machines. Run their command again without a cluster, or with another cluster's."), and, when the
-// cluster has no flow or syslog of its own left and traps are in force, where its traps go. It lists no
-// cluster (`clusters: []`), so the Overview shows the command of a machine set up for none. A machine
-// named for several clusters is left out, as its other clusters may still need it.
+// machines."), and, when the cluster has no flow or syslog of its own left and traps are in force, where
+// its traps go. It lists no cluster (`clusters: []`), so the Overview shows the command of a machine set up
+// for none, and its `lead` asks to run it again on each machine, without a cluster or with another
+// cluster's (AGAIN_OR_OTHER_LEAD). A machine named for several clusters is left out, as its other clusters
+// may still need it.
 function idleProblems(s: NetworkAgentState): Problem[] {
   if (!s.golive.started) return []
   return clustersInForce(s).flatMap((cluster) => {
@@ -249,9 +259,8 @@ function idleProblems(s: NetworkAgentState): Problem[] {
       (kinds.length === 0 ? '' :
         ` If ${name} devices still send ${what} to ${one ? 'it' : 'them'}, point them at your setup's ` +
         `${what} machines.`) +
-      (traps ? ` Point ${name} SNMP traps at your setup's trap address, ${setup.address}.` : '') +
-      ` Run ${one ? 'its' : 'their'} command again without a cluster, or with another cluster's.`
-    return [{ ...agentProblem(text), clusters: [] }]
+      (traps ? ` Point ${name} SNMP traps at your setup's trap address, ${setup.address}.` : '')
+    return [{ ...agentProblem(text), clusters: [], lead: AGAIN_OR_OTHER_LEAD }]
   })
 }
 
@@ -261,12 +270,12 @@ function idleProblems(s: NetworkAgentState): Problem[] {
 // in the order the first of its machines joined. It names the machines and the clusters ("nyc-netagent-02,
 // ... and nyc-netagent-08 were set up for Data center, which no longer exists. Point the devices it had at
 // your setup's flow and syslog machines, and their SNMP traps at your setup's trap address, 10.20.0.23 UDP
-// 162. Run their command again without a cluster, or with another cluster's."). The sentence about where
-// the devices point is there when a cluster kept flow or syslog on machines of its own when it was
-// removed, and names those kinds, flow then syslog, and the traps while they are in force (trapAddress).
-// It lists no cluster (`clusters: []`), so the Overview shows the command of a machine set up for none. A
-// machine still named for a cluster in force has work or waits for it, and one that has stopped
-// responding is the failure banner's (failureBanners, failover.ts).
+// 162."). The sentence about where the devices point is there when a cluster kept flow or syslog on
+// machines of its own when it was removed, and names those kinds, flow then syslog, and the traps while
+// they are in force (trapAddress). It lists no cluster (`clusters: []`), so the Overview shows the command
+// of a machine set up for none, and its `lead` asks to run it again on each machine, without a cluster or
+// with another cluster's (AGAIN_OR_OTHER_LEAD). A machine still named for a cluster in force has work or
+// waits for it, and one that has stopped responding is the failure banner's (failureBanners, failover.ts).
 function removedProblems(s: NetworkAgentState): Problem[] {
   const { removedClusters } = s.fleet
   const gone = (id: string): boolean => Object.prototype.hasOwnProperty.call(removedClusters, id)
@@ -289,9 +298,8 @@ function removedProblems(s: NetworkAgentState): Problem[] {
       `${listOf(ids.map((id) => removedClusters[id].name))}, which no longer ${once ? 'exists' : 'exist'}.` +
       (kinds.length === 0 ? '' :
         ` Point the devices ${once ? 'it' : 'they'} had at your setup's ${kinds.join(' and ')} ` +
-        `machines${traps}.`) +
-      ` Run ${one ? 'its' : 'their'} command again without a cluster, or with another cluster's.`
-    return { ...agentProblem(text), clusters: [] }
+        `machines${traps}.`)
+    return { ...agentProblem(text), clusters: [], lead: AGAIN_OR_OTHER_LEAD }
   })
 }
 

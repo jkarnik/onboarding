@@ -1,8 +1,10 @@
-import type { Cluster, NetworkAgentState, RemovedCluster } from '../types'
+import type { Cluster, FleetState, NetworkAgentState, RemovedCluster } from '../types'
 import { keepsKind } from './clusterPlan'
-import { clusterIdFor, clusterOverlaps, clustersInForce, type ClusterOverlap } from './clusters'
+import {
+  clusterIdFor, clusterOverlaps, clustersInForce, heldKindsOf, type ClusterOverlap,
+} from './clusters'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
-import { foundDevices } from './discovery'
+import { foundDevices, listenersInForce } from './discovery'
 import { ruleMatches } from './exclusions'
 import {
   FIX_LINES, movedById, NEED_CREDENTIAL, NEED_FLOW_VOLUME, NEED_SYSLOG_VOLUME, NEED_TARGET, patched,
@@ -142,12 +144,22 @@ export function renameCluster(s: NetworkAgentState, id: string, name: string): N
   return patchCluster(s, id, { name: name.trim() })
 }
 
-// The kinds of data a cluster keeps on machines of its own now, in the order flow, syslog, as its
-// plan has them in force (keepsKind): none for an id that is no cluster in force.
+// The kinds of data a cluster kept on machines of its own, in the order flow, syslog: those it keeps now,
+// as its plan has them in force (keepsKind), and those its machines have held since monitoring started
+// (`fleet.heldKinds`) while the setup still collects them, which is where its devices were pointed.
+// None for an id that is no cluster in force.
 function keptKinds(s: NetworkAgentState, id: string): DataKind[] {
   const cluster = clustersInForce(s).find((c) => c.id === id)
+  if (cluster === undefined) return []
+  const [held, collected] = [heldKindsOf(s, id), listenersInForce(s)]
   const kinds: readonly DataKind[] = ['flow', 'syslog']
-  return cluster === undefined ? [] : kinds.filter((kind) => keepsKind(s, cluster, kind))
+  return kinds.filter((kind) => keepsKind(s, cluster, kind) || (collected[kind] && held.includes(kind)))
+}
+
+// The record of the kinds a cluster's machines held, without the cluster's entry.
+function withoutHeld(heldKinds: FleetState['heldKinds'], id: string): FleetState['heldKinds'] {
+  if (!Object.prototype.hasOwnProperty.call(heldKinds, id)) return heldKinds
+  return Object.fromEntries(Object.entries(heldKinds).filter(([key]) => key !== id))
 }
 
 // Removes the cluster. Its number is not given again. Before go live the machines set up for it lose
@@ -157,20 +169,23 @@ function keptKinds(s: NetworkAgentState, id: string): DataKind[] {
 // (`fleet.removedClusters`), so the machines can be told what they were set up for, they hold no role
 // (settleRoles), and its id is not given again. A cluster no machine is named for leaves no record, and
 // its id is free. Once the first discovery is done, a removal acts at once and Discard doesn't bring
-// the cluster back (clustersInForce, logic/clusters.ts).
+// the cluster back (clustersInForce, logic/clusters.ts). The kinds its machines held (`fleet.heldKinds`)
+// go with it, after they are counted in what it kept.
 export function removeCluster(s: NetworkAgentState, id: string): NetworkAgentState {
   const cluster = s.monitor.clusters.find((c) => c.id === id)
   if (cluster === undefined) return s
   const monitor = { ...s.monitor, clusters: s.monitor.clusters.filter((c) => c.id !== id) }
-  if (!s.machines.some((m) => m.clusters.includes(id))) return { ...s, monitor }
+  const heldKinds = withoutHeld(s.fleet.heldKinds, id)
+  const fleet = heldKinds === s.fleet.heldKinds ? s.fleet : { ...s.fleet, heldKinds }
+  if (!s.machines.some((m) => m.clusters.includes(id))) return { ...s, monitor, fleet }
   if (s.golive.started) {
     const gone: RemovedCluster = { name: cluster.name, kept: keptKinds(s, id) }
     const removedClusters = { ...s.fleet.removedClusters, [id]: gone }
-    return { ...s, monitor, fleet: { ...s.fleet, removedClusters } }
+    return { ...s, monitor, fleet: { ...fleet, removedClusters } }
   }
   const machines = s.machines.map((m) =>
     m.clusters.includes(id) ? { ...m, clusters: m.clusters.filter((c) => c !== id) } : m)
-  return { ...s, monitor, machines }
+  return { ...s, monitor, machines, fleet }
 }
 
 // The cluster's ranges, its own Never scan list and its own IP exclusions, each as typed, one CIDR,

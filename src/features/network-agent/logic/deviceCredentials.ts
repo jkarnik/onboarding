@@ -152,10 +152,11 @@ export function answeredToLabel(a: AnsweredTo, c: SnmpCredential): string {
   return a.cluster === null ? what : `${a.cluster.name} · ${what}`
 }
 
-// What a device answers to, as two answers are told apart and worded: `identity` is the credential, by
-// its id in its list, and the sample's credential it matches, so a credential moved in the list is the
-// same answer and one edited in place to another is not; `owner` is the cluster whose own list it is
-// from, null for the setup's; `kind` is "SNMPv2c community 2" or "SNMPv3 user nr-poller", the place
+// What a device answers to, as two answers are told apart and worded: `identity` is the list the
+// credential is in and the sample's credential it matches (`${owner}|${match}`), and not its id, so a
+// credential moved in the list is the same answer, and so is the same credential put back under a new
+// id after it was removed, while one edited in place to another match is not; `owner` is the cluster
+// whose own list it is from, null for the setup's; `kind` is "SNMPv2c community 2" or "SNMPv3 user nr-poller", the place
 // counted in that list so a community string is never shown, and `label` has the cluster's name
 // before it when the list is a cluster's ("Stores · SNMPv2c community 1").
 export interface Answer {
@@ -167,12 +168,12 @@ export interface Answer {
 }
 
 function answerOf(
-  key: string, match: string, version: SnmpCredential['version'], what: string | number,
+  match: string, version: SnmpCredential['version'], what: string | number,
   owner: { id: string; name: string } | null,
 ): Answer {
   const kind = `${credentialLabel({ version })} ${what}`
   return {
-    identity: `${key}|${match}`, owner: owner?.id ?? null, version, kind,
+    identity: `${owner?.id ?? ''}|${match}`, owner: owner?.id ?? null, version, kind,
     label: owner === null ? kind : `${owner.name} · ${kind}`,
   }
 }
@@ -186,10 +187,7 @@ export function answerNow(device: Device, s: NetworkAgentState): Answer | null {
   if (answered === null || credential === undefined) return null
   const { cluster } = answered
   const what = credential.version === 'v3' ? credential.user : answered.position
-  return answerOf(
-    matchKey(cluster?.id ?? null, credential.id), matchInForce(credential, cluster, s),
-    credential.version, what, cluster,
-  )
+  return answerOf(matchInForce(credential, cluster, s), credential.version, what, cluster)
 }
 
 // The clusters of the baseline of go live with their ranges read, once for each baseline.
@@ -227,10 +225,9 @@ export function answerAtBaseline(device: Device, s: NetworkAgentState): Answer |
   const [list, cluster] = own?.own ? [own.own, own] : [baseline.credentialIds, null]
   const i = list.findIndex((id) => acceptsMatch(device, matches[matchKey(cluster?.id ?? null, id)] ?? ''))
   if (i < 0) return null
-  const key = matchKey(cluster?.id ?? null, list[i])
-  const match = matches[key]
+  const match = matches[matchKey(cluster?.id ?? null, list[i])]
   const owner = cluster === null ? null : { id: cluster.id, name: clusterName(cluster.id, s) }
   return match === NR_USER || match === DC_USER
-    ? answerOf(key, match, 'v3', match, owner)
-    : answerOf(key, match, 'v2c', i + 1, owner)
+    ? answerOf(match, 'v3', match, owner)
+    : answerOf(match, 'v2c', i + 1, owner)
 }

@@ -52,7 +52,8 @@ function afterLabel(before: Answer, after: Answer): string {
 }
 
 // The change of a device that answered to `before` and now answers to another credential `after`, or none
-// when it is the same one (a credential moved in the list is the same).
+// when it is the same one: the same match in the same list (identity), so a credential moved in the list,
+// or removed and added back, is the same.
 function switchOf(before: Answer, after: Answer): Change | null {
   return after.identity === before.identity
     ? null : { switched: true, before: before.label, after: afterLabel(before, after) }
