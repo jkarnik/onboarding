@@ -846,9 +846,11 @@ test('the setup\'s credentials edited in place are still "Changed the SNMP crede
   expect(afterStart(rotatedSetup)).toEqual(['Changed the SNMP credentials'])
 })
 
-// Every change that step 2 can save has words, so the line under the button always names at least one:
-// it is never the first sentence alone. A cluster's own credentials edited while it stays on its own, the
-// one change that had none, is "Changes the SNMP credentials" now (see above).
+// Every change that step 2 can save has words in the history, bar one: a cluster removed. It acts at once
+// and is told when it happens, and the snapshot keeps the cluster until the next save, so a save that
+// holds only a removal has nothing more to say (see after this list). Every other change has its words,
+// so the line under the button names at least one: a cluster's own credentials edited while it stays on
+// its own, which had none, are "Changes the SNMP credentials" now (see above).
 const SAVED_CHANGES: ReadonlyArray<readonly [string, Change]> = [
   ['a range of the setup', addRange('10.20.0.0/16')],
   ['the setup\'s never-scan list', SETUP_NEVER],
@@ -896,4 +898,30 @@ test('a range of the setup inside a cluster\'s ranges adds nothing to scan, what
     "Applies at once, with no restarts. Adds 10.20.5.0/24 to what's monitored.",
   )
   expect(lineAfter(held, addRange('10.99.0.0/16'))).toBe('Applies at once, with no restarts. Scans 10.99.0.0/16.')
+})
+
+// A cluster removed acts at once (removeCluster), and the snapshot keeps it until the next save, so step 2
+// differs from what is saved with nothing to say: the button is on, the line is its first sentence alone,
+// and saving adds no version, since "Removed the cluster" was told when the cluster went. A rename, which
+// is in force at once as well, leaves step 2 as saved, so the button is off and there is no line.
+test('a save that only removes a cluster has the first sentence alone, and adds no version', () => {
+  const live = startedWithClusters((s) => addDataCenter(addWest(s)))
+  const removed = recorded(live, dropCluster('data-center'))
+  const line = 'Applies at once, with no restarts.'
+
+  expect(afterStart(removed)).toEqual(['Removed the cluster Data center'])
+  expect(liveMonitorAction(removed)).toBe('save')
+  expect(liveSaveLine(removed)).toBe(line)
+  expect(lineAfter(live, dropCluster('west-stores'))).toBe(line)
+  // Saving it changes the snapshot and tells nothing more.
+  const saved = recorded(removed, save())
+  expect(saved.history).toBe(removed.history)
+  expect(liveSaveLine(saved)).toBeNull()
+  // The same with a cluster that has credentials of its own.
+  const own = startedWithClusters((s) => edited(westOwn)(addWest(s)))
+  expect(lineAfter(own, dropCluster('west-stores'))).toBe(line)
+  // A rename alone leaves nothing to save.
+  const renamed = recorded(live, renameTo('west-stores', 'Pacific stores'))
+  expect(liveMonitorAction(renamed)).toBe('none')
+  expect(liveSaveLine(renamed)).toBeNull()
 })

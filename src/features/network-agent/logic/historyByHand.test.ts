@@ -260,7 +260,9 @@ test('one change that includes a chosen device and one that is not chosen is two
 
 // Step 4's two actions for a device that answers only ping are told as they are named, and not as a move
 // of an SNMP device: "Monitor with ping only" is "Started monitoring 10.10.2.199 with ping only" and "Don't
-// monitor" is "Stopped monitoring 10.10.2.199", the one device by its address, several by their count.
+// monitor" is "Stopped monitoring 10.10.2.199 with ping only", the one device by its address, several by
+// their count. The words after the address keep it apart from step 2's "Stopped monitoring 10.10.2.199",
+// which says a line was taken off the ranges.
 test("Monitor with ping only and Don't monitor on a device that answers only ping are told as they are", () => {
   const chosen = recorded(live, (s) => moveToPingOnly(s, [RESPONDER]))
   const taken = recorded(chosen, (s) => dontMonitor(s, RESPONDER))
@@ -270,7 +272,8 @@ test("Monitor with ping only and Don't monitor on a device that answers only pin
     version: before.length + 1, what: `Started monitoring ${RESPONDER_ADDRESS} with ping only`, when: 'today',
   })
   expect(whats(taken).slice(before.length)).toEqual([
-    `Started monitoring ${RESPONDER_ADDRESS} with ping only`, `Stopped monitoring ${RESPONDER_ADDRESS}`,
+    `Started monitoring ${RESPONDER_ADDRESS} with ping only`,
+    `Stopped monitoring ${RESPONDER_ADDRESS} with ping only`,
   ])
   expect(whats(taken).join('|')).not.toContain('SNMP')
 })
@@ -285,7 +288,7 @@ test('devices that answer only ping and devices that answer SNMP, moved in one c
     'Moved 2 devices to ping only', 'Started monitoring 3 devices with ping only',
   ])
   expect(whats(taken).slice(before.length + 2)).toEqual([
-    'Moved 2 devices back to SNMP', 'Stopped monitoring 3 devices',
+    'Moved 2 devices back to SNMP', 'Stopped monitoring 3 devices with ping only',
   ])
 })
 

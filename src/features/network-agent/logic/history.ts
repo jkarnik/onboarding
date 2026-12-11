@@ -401,10 +401,11 @@ function isResponder(id: string): boolean {
 // change put on the list of those that are only pinged (`review.pingOnly`), are one version, the ones it
 // took off it another, each counted as it is moved, whichever way they got there. A device that answers
 // only ping was never polled over SNMP, so step 4's two actions for it are told as they are named: "Started
-// monitoring 3 devices with ping only" (Monitor with ping only) and "Stopped monitoring 10.10.2.199"
-// (Don't monitor), each its own version, the one device by its address. In the order the four are told
-// here. A draft shows none, as for `byHand`: a state holds only the ids, and a version counts what one
-// change moved.
+// monitoring 3 devices with ping only" (Monitor with ping only) and "Stopped monitoring 10.10.2.199 with
+// ping only" (Don't monitor), each its own version, the one device by its address. Both end with "with
+// ping only", so "Stopped monitoring 10.10.2.199" stays what step 2 says of a line taken off its ranges.
+// In the order the four are told here. A draft shows none, as for `byHand`: a state holds only the ids,
+// and a version counts what one change moved.
 function pingOnlyBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
   const [was, now] = [prev.review.pingOnly, next.review.pingOnly]
   // Most ticks leave the list as it is, the very array, and there is nothing to compare.
@@ -425,7 +426,9 @@ function pingOnlyBetween(prev: NetworkAgentState, next: NetworkAgentState): Item
     versions.push({ key: 'snmp', what: `Moved ${countOf(back.length, 'device')} back to SNMP` })
   }
   if (stopped.length > 0) {
-    versions.push({ key: 'ping-stopped', what: `Stopped monitoring ${devicesNamed(next, stopped)}` })
+    versions.push({
+      key: 'ping-stopped', what: `Stopped monitoring ${devicesNamed(next, stopped)} with ping only`,
+    })
   }
   return versions
 }
@@ -892,10 +895,13 @@ const NAMED_CHANGES = 3
 // ones the button reads "Discover the new ranges" for, is "Scans <range>"; one that brings none, such as
 // an address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
 // named, then "and N more". Every change that is saved has words in the history (the ranges in another
-// order are no change to step 2, so nothing is saved for them), so the line names at least one: a
-// cluster's own credentials edited while it stays on its own are in the credentials fingerprint, and
-// are "Changes the SNMP credentials". Before go live the button applies an edit too, once the first discovery is done,
-// but nothing is monitored or listening yet for these words to be about, so there is no line.
+// order are no change to step 2, so nothing is saved for them), bar one: a cluster removed. It is in
+// force at once and told when it happens, and the snapshot keeps the cluster until the next save, so a
+// step 2 that differs only by a removal has the button on and nothing to name, and the line is its first
+// sentence alone. A cluster's own credentials edited while it stays on its own are in the credentials
+// fingerprint, and are "Changes the SNMP credentials". Before go live the button applies an edit too,
+// once the first discovery is done, but nothing is monitored or listening yet for these words to be
+// about, so there is no line.
 export function liveSaveLine(s: NetworkAgentState): string | null {
   const saved = s.discovery.snapshot
   if (!s.golive.started || saved === null || liveMonitorAction(s) === 'none') return null
@@ -907,6 +913,7 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
     if (range !== null && what === RANGES.put(range) && scanned(range)) return `Scans ${range}`
     return what.replace(/^\w+/, (verb) => PRESENT_TENSE[verb] ?? verb)
   })
+  if (changes.length === 0) return APPLIES_AT_ONCE
   const named = changes.slice(0, NAMED_CHANGES)
   const rest = changes.length - named.length
   const parts = rest > 0 ? [...named, `and ${rest} more`] : named
