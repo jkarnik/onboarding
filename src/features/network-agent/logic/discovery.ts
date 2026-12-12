@@ -444,8 +444,8 @@ function takeClusterAnswers(
 // with the matches and the fingerprints of each one they have (they change together, so a credential
 // edited in place is taken whole) and the expected volumes as typed, and each cluster's IP exclusions,
 // flow and syslog answers and volumes (takeClusterAnswers). What `snapshot` scans is not read: Start
-// discovery calls this only when it scans what `current` does (sameScan), and takeAnswersInForce
-// whatever it scans. If `current` has them already, the same state comes back.
+// discovery calls this only when it scans what `current` does (sameScan). If `current` has them
+// already, the same state comes back.
 function takeUnscanned(
   s: NetworkAgentState,
   current: DiscoverySnapshot,
@@ -471,29 +471,6 @@ function takeUnscanned(
     ...(edited ? { credentialMatches, credentialFingerprints } : {}),
   }
   return { ...s, discovery: { ...s.discovery, snapshot: taken } }
-}
-
-// What Start monitoring in step 6 takes into the snapshot (startRoles): the answers in force, the ones
-// the plan on the screen is sized by (listenersInForce, expectedVolumes), and not step 2's draft. From
-// the first discovery done on, the snapshot is what is in force (savedMonitor), and the start asks for
-// a discovery that is done (canStartRoles), so at the press there is nothing to take, a credential
-// edited in place included (savedMonitor lays it over the snapshot's), and the same state comes back:
-// an edit waiting in step 2 is neither started by the press nor used up by it. Before that
-// (savedMonitor is null: while the first discovery runs) the answers in force are step 2's own, so a
-// listener, a volume or a credential edited in place since Start discovery is
-// taken whatever else step 2 holds, a range added since or a step 2 that can't start a discovery
-// included, because the plan never counted the ranges and does count these. What is scanned stays as
-// the snapshot has it, so a range added waits for step 2's own button. The credentials fingerprint goes
-// with the credentials the snapshot lists, the setup's and each cluster's own: it is taken only while
-// step 2 lists the same ones, or a credential added since would leave a fingerprint no step 2 matches
-// again. The same state comes back with no snapshot.
-export function takeAnswersInForce(s: NetworkAgentState): NetworkAgentState {
-  const current = s.discovery.snapshot
-  if (current === null || savedMonitor(s) !== null) return s
-  const inForce = snapshotOfStep2(s)
-  const sameCredentials = sameCredentialLists(current, inForce)
-  const { credentialsFingerprint, credentialMatches, credentialFingerprints } = sameCredentials ? inForce : current
-  return takeUnscanned(s, current, { ...inForce, credentialsFingerprint, credentialMatches, credentialFingerprints })
 }
 
 // One tick of a discovery that is running: it is done on the tick that makes the last one it needs.
