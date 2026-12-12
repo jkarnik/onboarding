@@ -85,8 +85,8 @@ test('the first step shows the install view', () => {
 
   expect(screen.getByRole('heading', { level: 2, name: 'Install the agent' })).toBeInTheDocument()
   expect(screen.getByLabelText('Setup name')).toHaveValue('Acme Retail – Production')
-  // The agent is waited for from the press of Copy, so there is no waiting line yet.
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  // The agent is waited for from the press of Copy, so the waiting line's region is there but holds nothing yet.
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
 })
 
 // Step 4 is Exclude devices, which took the place of Unrecognized devices. The indicator lists the six
