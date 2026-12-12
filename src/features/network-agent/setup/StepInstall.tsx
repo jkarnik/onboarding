@@ -29,6 +29,12 @@ import { StepFooter } from './StepFooter'
 // chosen region (FirewallRules).
 const DOCKER_NEEDED = 'A machine that runs Docker'
 
+// What the step says while the command has been copied and the agent has not connected yet. It is the text of
+// the one status region at the top of the connection panel, empty the rest of the time.
+const WAITING = 'Waiting for the agent to connect…'
+// The region takes no room while it is empty: with no words in it, it has no margin either.
+const WAITING_EMPTY: CSSProperties = { margin: 0 }
+
 // What the step says once every check has its result, depending on whether the clock still warns.
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
@@ -129,6 +135,8 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
   // remembered from before shows no panel yet.
   const regionPicked = state.install.region !== null
   const showPanel = (state.install.copied && regionPicked) || connected
+  // The agent is waited for from the press of Copy until it connects.
+  const waiting = showPanel && !connected
   // The checks are done when the agent has connected and every check has finished. A warning does not
   // hold Continue back.
   const checksDone = connected && preflightDone(state)
@@ -216,21 +224,21 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
           <Noted note={SETUP_NOTES.installRerun}><RerunCommands /></Noted>
         </div>
       )}
-      {showPanel && (
-        <Noted note={SETUP_NOTES.installConnect}>
-          {connected ? (
-            <MachineCard machine={state.machines[0]} />
-          ) : (
-            <p role="status" style={{ ...NOTE, margin: '20px 0 0' }}>Waiting for the agent to connect…</p>
-          )}
-          <PreflightList />
-          {checksDone && (
-            <p style={{ margin: '12px 0 0', color: hasWarning ? 'var(--amber)' : 'var(--green)' }}>
-              {hasWarning ? ONE_WARNING : ALL_PASSED}
-            </p>
-          )}
-        </Noted>
-      )}
+      {/* The connection panel is on the page from the start, and its note comes with the press of Copy. The
+          waiting line is a status region, and a screen reader announces a region's change only if the region
+          was there before the words came: it is empty until Copy, and again once the agent has connected. */}
+      <Noted note={SETUP_NOTES.installConnect} withNote={showPanel}>
+        <p role="status" style={waiting ? { ...NOTE, margin: '20px 0 0' } : WAITING_EMPTY}>
+          {waiting ? WAITING : null}
+        </p>
+        {connected && <MachineCard machine={state.machines[0]} />}
+        <PreflightList />
+        {checksDone && (
+          <p style={{ margin: '12px 0 0', color: hasWarning ? 'var(--amber)' : 'var(--green)' }}>
+            {hasWarning ? ONE_WARNING : ALL_PASSED}
+          </p>
+        )}
+      </Noted>
       <StepFooter onBack={onBack} onContinue={onContinue} reason={reason} />
     </section>
   )
