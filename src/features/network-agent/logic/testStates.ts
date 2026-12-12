@@ -124,8 +124,8 @@ export function filledSample(s: NetworkAgentState): NetworkAgentState {
   const nextRuleSeq = Math.max(filled.review.nextRuleSeq, past)
   const review = { ...filled.review, rules, nextRuleSeq }
   const whole = { ...filled, monitor, review }
-  if (JSON.stringify(whole) === JSON.stringify(s)) return s
-  return JSON.stringify(whole) === JSON.stringify(filled) ? filled : whole
+  // A state that is the sample already comes back as it is.
+  return JSON.stringify(whole) === JSON.stringify(s) ? s : whole
 }
 
 // A demo whose monitoring has started and whose first discovery has run to its end over the given

@@ -24,7 +24,9 @@ import {
 } from './sizing'
 import { agentIntegrations, monitoredDevices } from './summary'
 import { inTargets, ipToNumber, parseTargets } from './targets'
-import { accountOf, connectInRegion, idsOf, settle, withPingOnly } from './testStates'
+import {
+  accountOf, connectInRegion, idsOf, settle, testCluster, withCluster, withPingOnly,
+} from './testStates'
 import { clusterTrapAddress, trapAddress } from './trapAddresses'
 
 // The sample's numbers with the additions of phases 1 to 16, read from the real fill: the Demo's
@@ -367,9 +369,29 @@ test("advanced: none of Data center's 82 is a shared switch or a device polled f
 
   // DC02's two routers sit inside Data center's ranges and stay monitored, with their warning.
   const also = alsoMonitoredBy(accountOf(s), s.id)
-  expect(excludeRows(s, '', 'shared', also).map(({ id, cluster, status, statusText }) => [id, cluster, status, statusText]))
-    .toEqual(POLLED_OUTSIDE_IDS.map((id) => [id, 'Data center', 'monitored', `Also monitored by ${OUTSIDE_AGENT}`]))
+  const shared = excludeRows(s, '', 'shared', also)
+  expect(shared.map(({ id, cluster, status, statusText }) => [id, cluster, status, statusText])).toEqual(
+    POLLED_OUTSIDE_IDS.map((id) => [id, 'Data center', 'monitored', `Also monitored by ${OUTSIDE_AGENT}`]),
+  )
 }, SLOW)
+
+test('advanced: the fill replaces the clusters the setup already had with the four, and the counter stays past them', () => {
+  const advanced = setSetupMode(startSetup(initialState()), 'advanced')
+  const own = withCluster(withCluster(advanced, testCluster('west', 'West', '10.64.0.0/22')),
+    testCluster('east', 'East', '10.64.4.0/22'))
+  expect(own.monitor.clusters.map(({ id }) => id)).toEqual(['west', 'east'])
+  expect(own.monitor.nextClusterSeq).toBe(3)
+
+  // Neither of the setup's two is left, and the counter is past the sample's four.
+  const filled = fillSampleMonitor(own)
+  expect(filled.monitor.clusters).toEqual(SAMPLE_CLUSTERS)
+  expect(filled.monitor.nextClusterSeq).toBe(5)
+  expect(fillSampleMonitor(filled)).toBe(filled)
+
+  // A counter already past them stays where it is: it never moves back.
+  const counted = { ...own, monitor: { ...own.monitor, nextClusterSeq: 9 } }
+  expect(fillSampleMonitor(counted).monitor.nextClusterSeq).toBe(9)
+})
 
 // ---- Both ----
 
