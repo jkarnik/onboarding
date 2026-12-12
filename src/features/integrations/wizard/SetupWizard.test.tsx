@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { TestRouter } from '../../../test/router'
 import { SetupWizard } from './SetupWizard'
 import { createIntegration, getIntegration } from '../data/integrationsStore'
 
@@ -16,12 +17,12 @@ const savedWithOldRules = () => createIntegration({
 })
 
 test('Next is disabled on Connect until connection is tested', () => {
-  render(<MemoryRouter><SetupWizard type="juniper-mist" onClose={() => {}} onComplete={() => {}} /></MemoryRouter>)
+  render(<TestRouter><SetupWizard type="juniper-mist" onClose={() => {}} onComplete={() => {}} /></TestRouter>)
   expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
 })
 
 test('shows three steps: Connect, Select scope, Review', () => {
-  render(<MemoryRouter><SetupWizard type="juniper-mist" onClose={() => {}} onComplete={() => {}} /></MemoryRouter>)
+  render(<TestRouter><SetupWizard type="juniper-mist" onClose={() => {}} onComplete={() => {}} /></TestRouter>)
   expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(3)
   expect(screen.getByText('Connect')).toBeInTheDocument()
   expect(screen.getByText('Select scope')).toBeInTheDocument()
@@ -33,7 +34,7 @@ test('shows three steps: Connect, Select scope, Review', () => {
 
 test('editing an integration with old tagging rules opens at Review and saves', async () => {
   const saved = savedWithOldRules()
-  render(<MemoryRouter><SetupWizard type="juniper-mist" editing={saved} onClose={() => {}} onComplete={() => {}} /></MemoryRouter>)
+  render(<TestRouter><SetupWizard type="juniper-mist" editing={saved} onClose={() => {}} onComplete={() => {}} /></TestRouter>)
   expect(screen.getByText('Review').closest('li')).toHaveAttribute('data-active', 'true')
   expect(screen.getByText('Old Mist')).toBeInTheDocument()
   expect(screen.queryByText('Tagging rules')).not.toBeInTheDocument()
@@ -44,7 +45,7 @@ test('editing an integration with old tagging rules opens at Review and saves', 
 })
 
 test('no step has a Skip button', async () => {
-  render(<MemoryRouter><SetupWizard type="juniper-mist" editing={savedWithOldRules()} onClose={() => {}} onComplete={() => {}} /></MemoryRouter>)
+  render(<TestRouter><SetupWizard type="juniper-mist" editing={savedWithOldRules()} onClose={() => {}} onComplete={() => {}} /></TestRouter>)
   const steps = within(screen.getByRole('list')).getAllByRole('listitem')
   for (const step of steps) {
     await userEvent.click(step) // editing makes every step in the list clickable
@@ -57,12 +58,12 @@ test('finishing setup and choosing tagging rules goes to Network management', as
   const onComplete = vi.fn()
   const onClose = vi.fn()
   render(
-    <MemoryRouter>
+    <TestRouter>
       <Routes>
         <Route path="/" element={<SetupWizard type="juniper-mist" onClose={onClose} onComplete={onComplete} />} />
         <Route path="/network-management/tagging-rules" element={<div data-testid="tagging-rules-page" />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
   // Connect: the mock check passes (after half a second) for any token without "fail" in it.
   await userEvent.type(screen.getByLabelText(/api token/i), 'good-token')

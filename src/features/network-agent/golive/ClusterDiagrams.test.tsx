@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { newClusterDraft, saveCluster } from '../logic/clusterEdits'
@@ -22,9 +23,6 @@ beforeEach(() => {
 })
 
 const STEP_6 = '/network-agent/setup/go-live'
-
-// Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
 
 // Ticks the demo until a tick changes nothing, so the page opens as it settles. The cap makes a demo
 // that never settles fail the test and not hang it.
@@ -50,11 +48,11 @@ function atGoLiveWith(state: NetworkAgentState) {
 // The setup page at step 6, in a router because the table of what to provision has a link in it.
 function renderStep6() {
   return render(
-    <MemoryRouter initialEntries={[STEP_6]} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={[STEP_6]}>
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

@@ -1,15 +1,15 @@
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../test/router'
 import { AppRoutes } from './AppRoutes'
 
 beforeEach(() => localStorage.clear())
 
 test('renders the dashboard at /', () => {
-  render(<MemoryRouter initialEntries={['/']}><AppRoutes /></MemoryRouter>)
+  render(<TestRouter initialEntries={['/']}><AppRoutes /></TestRouter>)
   expect(screen.getByRole('heading', { name: 'Juniper Mist' })).toBeInTheDocument()
 })
 
 test('renders the integrations page at /integrations', () => {
-  render(<MemoryRouter initialEntries={['/integrations']}><AppRoutes /></MemoryRouter>)
+  render(<TestRouter initialEntries={['/integrations']}><AppRoutes /></TestRouter>)
   expect(screen.getByText(/connect your first integration/i)).toBeInTheDocument()
 })

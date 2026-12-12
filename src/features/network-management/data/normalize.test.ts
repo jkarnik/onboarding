@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, expect, test } from 'vitest'
+import { TestRouter } from '../../../test/router'
 import { TOPOLOGY_RUN_TICKS, advanceTopology, renameSite, runTopologyNow } from '../logic/topology'
 import { NetworkManagementDemoControls } from '../NetworkManagementDemoControls'
 import { SitesPage } from '../sites/SitesPage'
@@ -337,7 +337,7 @@ test('the Tagging rules page renders with wrong-shaped rules saved', () => {
   ]
   localStorage.setItem(NETWORK_MANAGEMENT_KEY, JSON.stringify({ ...initialNmState(), rules }))
 
-  render(createElement(MemoryRouter, null, createElement(TaggingRulesPage)))
+  render(createElement(TestRouter, null, createElement(TaggingRulesPage)))
   expect(screen.getByText(GOOD_RULE.name)).toBeInTheDocument()
   for (const name of ['No value maps', 'No target', 'Unknown source']) {
     expect(screen.queryByText(name)).not.toBeInTheDocument()

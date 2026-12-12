@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { TestRouter } from '../../test/router'
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
 import { draftedProfilePath } from './logic/draftedProfile'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
@@ -72,14 +73,14 @@ test('network agent manifest adds its background ticker and its Demo controls se
 // about the address passes `Where`, which shows it.
 function renderAt(path: string, tracker?: ReactNode) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <TestRouter initialEntries={[path]}>
       <Routes>
         {networkAgentFeature.routes.map((r) => (
           <Route key={r.path} path={r.path} element={r.element} />
         ))}
       </Routes>
       {tracker}
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

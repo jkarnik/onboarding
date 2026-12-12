@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialAccount } from '../data/initialState'
@@ -55,9 +55,9 @@ function pickRegion() {
 function renderStep(onContinue: () => void = () => {}, onBack: () => void = () => {}) {
   pickRegion()
   return render(
-    <MemoryRouter>
+    <TestRouter>
       <StepInstall onBack={onBack} onContinue={onContinue} />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -66,11 +66,11 @@ function renderStep(onContinue: () => void = () => {}, onBack: () => void = () =
 function renderNoted() {
   pickRegion()
   return render(
-    <MemoryRouter>
+    <TestRouter>
       <NotesLayout>
         <StepInstall onBack={() => {}} onContinue={() => {}} />
       </NotesLayout>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

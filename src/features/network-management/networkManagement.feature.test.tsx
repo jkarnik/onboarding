@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../test/router'
 import { DemoControls } from '../../components/DemoControls/DemoControls'
 import { nmStore, resetNetworkManagement } from './data/networkManagementStore'
 import { networkManagementFeature } from './networkManagement.feature'
@@ -59,13 +60,13 @@ test('the shared Demo controls panel starts the job, and Reset demo to empty cle
 // Renders the manifest's own routes, so each route's element is what the manifest says it is.
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <TestRouter initialEntries={[path]}>
       <Routes>
         {networkManagementFeature.routes.map((r) => (
           <Route key={r.path} path={r.path} element={r.element} />
         ))}
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

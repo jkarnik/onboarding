@@ -2,8 +2,9 @@ import { StrictMode } from 'react'
 import { expect, test } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import type { Location } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { useRoutedNotice } from './useRoutedNotice'
 
 const SAVED = 'Saved to your account'
@@ -46,11 +47,11 @@ function Moves() {
 // `before` it in the history.
 function renderAt(entry: Partial<Location>, before: string[] = []) {
   return render(
-    <MemoryRouter initialEntries={[...before, entry]} initialIndex={before.length}>
+    <TestRouter initialEntries={[...before, entry]} initialIndex={before.length}>
       <Page />
       <Where />
       <Moves />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -104,14 +105,14 @@ test('replaces the history entry and does not add one', async () => {
 test('shows once: it does not come back when the customer leaves the page and returns', async () => {
   const user = userEvent.setup()
   render(
-    <MemoryRouter initialEntries={[{ pathname: '/page', state: { notice: SAVED } }]}>
+    <TestRouter initialEntries={[{ pathname: '/page', state: { notice: SAVED } }]}>
       <Routes>
         <Route path="/page" element={<Page />} />
         <Route path="/away" element={<p>Somewhere else</p>} />
       </Routes>
       <Where />
       <Moves />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   expect(notice()).toBe(SAVED)
 
@@ -138,10 +139,10 @@ test('keeps the notice on the page until the page clears it', async () => {
 test('hands out the notice under StrictMode too', () => {
   render(
     <StrictMode>
-      <MemoryRouter initialEntries={[{ pathname: '/page', state: { notice: SAVED } }]}>
+      <TestRouter initialEntries={[{ pathname: '/page', state: { notice: SAVED } }]}>
         <Page />
         <Where />
-      </MemoryRouter>
+      </TestRouter>
     </StrictMode>,
   )
 

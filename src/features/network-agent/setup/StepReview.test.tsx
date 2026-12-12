@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
@@ -57,13 +58,13 @@ function Address() {
 function renderStep(path = REVIEW) {
   setNotesOn(false)
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <TestRouter initialEntries={[path]}>
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
         <Route path="/network-agent/profiles/:profileId/edit" element={<ProfileEditorPage />} />
       </Routes>
       <Address />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

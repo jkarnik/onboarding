@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
@@ -92,21 +93,18 @@ function Where() {
 
 const where = () => screen.getByTestId('where').textContent
 
-// Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
-
 // The setup page at step 6, with the dashboard's address and the setup summary's beside it for the links
 // and Back to land on.
 function renderStep6() {
   return render(
-    <MemoryRouter initialEntries={[STEP_6]} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={[STEP_6]}>
       <Routes>
         <Route path="/" element={<div>dashboard</div>} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
         <Route path={SETUP_SUMMARY_PATH} element={<div>setup summary</div>} />
       </Routes>
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

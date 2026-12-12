@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
@@ -69,11 +70,11 @@ function monitorEveryDraft() {
 
 function renderStep(address = '/network-agent/setup/discover') {
   return render(
-    <MemoryRouter initialEntries={[address]}>
+    <TestRouter initialEntries={[address]}>
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -415,12 +416,12 @@ test('View drafted profile and Back to Discover lead back to the open row', asyn
   // The screen is there once a draft's walk has started, which monitoring is far past.
   act(() => monitorEveryDraft())
   render(
-    <MemoryRouter initialEntries={['/network-agent/setup/discover']}>
+    <TestRouter initialEntries={['/network-agent/setup/discover']}>
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
         <Route path="/network-agent/profiles/:profileId/draft" element={<DraftedProfilePage />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 
   await user.click(within(listOfModels()).getByRole('button', { name: /RUCKUS ICX 8200-48PF/ }))
@@ -575,9 +576,9 @@ test('the models note is pinned on the list', () => {
   setNotesOn(true)
   discovering(30)
   render(
-    <MemoryRouter>
+    <TestRouter>
       <StepDiscover onBack={() => {}} onContinue={() => {}} />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 
   const card = screen.getByLabelText(/^Note \d+: Devices by model$/)

@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialState } from '../data/initialState'
 import { getState, updateAccount, updateState } from '../data/networkAgentStore'
@@ -33,12 +34,12 @@ function discovering() {
 // The Flow page at its address, with a stand-in for the overview that the empty state's button can lead to.
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={['/network-agent/flow']}>
+    <TestRouter initialEntries={['/network-agent/flow']}>
       <Routes>
         <Route path="/network-agent/flow" element={<FlowPage />} />
         <Route path="/network-agent" element={<p>The overview</p>} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

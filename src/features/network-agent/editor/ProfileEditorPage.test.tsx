@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { getState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
@@ -104,9 +105,9 @@ function AppRoutes() {
 }
 
 const treeAt = (url: string) => (
-  <MemoryRouter initialEntries={[url]}>
+  <TestRouter initialEntries={[url]}>
     <AppRoutes />
-  </MemoryRouter>
+  </TestRouter>
 )
 const renderAt = (url: string) => render(treeAt(url))
 
@@ -595,9 +596,9 @@ test('opens the editor once under React StrictMode, which runs every effect twic
   const fetchMock = answerWith(DATA)
   render(
     <StrictMode>
-      <MemoryRouter initialEntries={['/network-agent/profiles/ruckus-icx/edit']}>
+      <TestRouter initialEntries={['/network-agent/profiles/ruckus-icx/edit']}>
         <AppRoutes />
-      </MemoryRouter>
+      </TestRouter>
     </StrictMode>,
   )
   const post = framePosts()

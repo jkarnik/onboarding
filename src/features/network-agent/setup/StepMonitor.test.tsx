@@ -1,7 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
@@ -399,18 +400,15 @@ const discoverButton = () => screen.getByRole('button', { name: 'Discover the ne
 const discardButton = () => screen.getByRole('button', { name: 'Discard changes' })
 const noDiscard = () => expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument()
 
-// Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
-
 // Step 2 of the sample demo with monitoring started and discovery done over its three /16 ranges, so
 // the answers on the screen are the ones in force and there is nothing to save yet.
 function renderLive(onContinue: () => void = () => {}, onBack: () => void = () => {}) {
   updateState(() => liveOver())
   return render(
-    <MemoryRouter initialEntries={[STEP_2]} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={[STEP_2]}>
       <StepMonitor onBack={onBack} onContinue={onContinue} />
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -881,10 +879,10 @@ function renderDiscovered(onContinue: () => void = () => {}) {
   updateState(startDiscovery)
   updateState(skipDiscovery)
   return render(
-    <MemoryRouter initialEntries={[STEP_2]} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={[STEP_2]}>
       <StepMonitor onBack={() => {}} onContinue={onContinue} />
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
@@ -59,19 +60,16 @@ const FLOW_NEAR =
   'nyc-netagent-18, nyc-netagent-19 and nyc-netagent-20 are each at 94% of what one machine takes. ' +
   'Point some of their devices at the machine you add, once it connects.'
 
-// The router's opt-in to its next version's behavior, so its warnings stay out of the test output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
-
 // The alerts at the Overview's address, with a stand-in for the Profiles page, which has tests of
 // its own: here it only shows that the link opened it.
 function renderAlerts() {
   return render(
-    <MemoryRouter initialEntries={['/network-agent']} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={['/network-agent']}>
       <Routes>
         <Route path="/network-agent" element={<CapacityAlerts />} />
         <Route path="/network-agent/profiles" element={<p>The Profiles page</p>} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

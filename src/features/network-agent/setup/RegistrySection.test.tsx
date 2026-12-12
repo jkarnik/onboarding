@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { getState, updateState } from '../data/networkAgentStore'
 import { REGISTRY_EXAMPLE } from '../data/sampleData'
 import { setupHistory } from '../logic/history'
@@ -92,9 +92,9 @@ function renderLive() {
     return { ...s, mode: 'advanced', install: { ...s.install, region: 'US', registry } }
   })
   return render(
-    <MemoryRouter>
+    <TestRouter>
       <StepInstall onBack={() => {}} onContinue={() => {}} />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
