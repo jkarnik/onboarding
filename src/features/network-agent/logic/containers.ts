@@ -1,7 +1,6 @@
 import type { MachineRole, NetworkAgentState } from '../types'
 import { clusterPlans, clusterShareAt, clusterShares, keepsKind } from './clusterPlan'
 import { clustersInForce, keptVolume } from './clusters'
-import { takeAnswersInForce } from './discovery'
 import { placeClusters, placesOf } from './places'
 import { collectorPlan } from './plan'
 import type { PlannedCollector } from './plan'
@@ -278,19 +277,18 @@ export function canStartRoles(s: NetworkAgentState): boolean {
 // Starts monitoring: the setup is finished (`status` is live), and the container of every machine that
 // does work and is connected starts, at no ticks. The machines still to join start on their own when
 // they do. The step 2 answers it starts with, the discovery's snapshot, are kept as the baseline that
-// later changes to step 2 are compared with, and they are the answers in force that the screen sized
-// the plan by (takeAnswersInForce), so the press starts what step 6 showed: the answers step 2 saved,
-// as discovery is done by the time it can start, and never an edit of step 2 that is not saved, which
-// the screen did not show and which stays waiting for step 2's own button. Round 1's start took step
-// 2's as the customer left it instead. The go-live part is marked started, with the baseline. If
-// monitoring cannot be started, the same state comes back.
+// later changes to step 2 are compared with. Discovery is done by the time it can start, so the snapshot
+// is the answers in force that the screen sized the plan by, and the press starts what step 6 showed:
+// the answers step 2 saved, and never an edit of step 2 that is not saved, which the screen did not show
+// and which stays waiting for step 2's own button. Round 1's start took step 2's as the customer left it
+// instead. The go-live part is marked started, with the baseline. If monitoring cannot be started, the
+// same state comes back.
 export function startRoles(s: NetworkAgentState): NetworkAgentState {
   if (!canStartRoles(s)) return s
-  const taken = takeAnswersInForce(s)
   const containers: Record<string, number> = {}
-  for (const key of containerKeys(taken)) containers[key] = 0
-  const golive = { started: true, baseline: taken.discovery.snapshot }
-  return { ...taken, status: 'live', golive, fleet: { ...taken.fleet, containers } }
+  for (const key of containerKeys(s)) containers[key] = 0
+  const golive = { started: true, baseline: s.discovery.snapshot }
+  return { ...s, status: 'live', golive, fleet: { ...s.fleet, containers } }
 }
 
 // One tick of the containers once monitoring has started. Every container the roles ask for is
