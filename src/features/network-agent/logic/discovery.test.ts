@@ -535,7 +535,7 @@ test.each<[string, string, string]>([
   expect(profileNameOf(found[0], s.drafts)).toBe(profileName)
 })
 
-// The profile name of the device found at this address, as step 4's rows show it.
+// The profile name of the device found at this address, as profileNameOf gives it.
 function profileNameAt(s: NetworkAgentState, ip: string): string {
   const device = foundDevices(s).find((d) => d.ip === ip)
   if (device === undefined) throw new Error(`no device found at ${ip}`)

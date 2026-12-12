@@ -6,19 +6,19 @@ import { foundDevices, isMerged } from './discovery'
 import { exclusionOf } from './exclusions'
 import type { Device } from './inventory'
 
-// The unrecognized-device pipeline, which shows in step 3's models, in step 4's rows, in the Profiles
-// table of step 5 and, for a scheduled discovery's devices, on the Overview's New devices page: the
-// automatic pipeline that gives a device model with no profile one. As soon as discovery has found a
-// device of the model, New Relic pulls an SNMP walk from it (`walk`), drafts a profile from the walk
-// with the SNMP profile creation skill (`draft`) and starts monitoring the model's devices with the
-// draft while a pull request to the New Relic profile repo is open (`monitoring`). A scheduled
-// discovery that finds a device of a new model starts it the same way, without waiting for the
-// customer to add the device. Only each model's stage, the ticks it has done in it, whether its pull
-// request has merged and whether the customer had changed the draft by then are saved (see
-// DraftProgress in types.ts). `mergeDraftPr` sets `merged` and that record, which the Demo menu
-// simulates, and the ticks here leave them as they are. The lines the screen shows are worked out from
-// the stage and `merged`. Every reducer is pure. When nothing would change it gives back the very
-// state it was handed, so the store can skip the save.
+// The unrecognized-device pipeline, which shows in step 3's models, in the Profiles table of step 5
+// and, for a scheduled discovery's model, on the Overview's New devices page: the automatic pipeline
+// that gives a device model with no profile one. As soon as discovery has found a device of the
+// model, New Relic pulls an SNMP walk from it (`walk`), drafts a profile from the walk with the SNMP
+// profile creation skill (`draft`) and starts monitoring the model's devices with the draft while a
+// pull request to the New Relic profile repo is open (`monitoring`). A scheduled discovery that finds
+// a device of a new model starts it the same way, without waiting for the customer to add the device.
+// Only each model's stage, the ticks it has done in it, whether its pull request has merged and
+// whether the customer had changed the draft by then are saved (see DraftProgress in types.ts).
+// `mergeDraftPr` sets `merged` and that record, which the Demo menu simulates, and the ticks here
+// leave them as they are. The lines the screen shows are worked out from the stage and `merged`. Every
+// reducer is pure. When nothing would change it gives back the very state it was handed, so the store
+// can skip the save.
 
 // The two stages that take time: how many ticks each lasts, and the stage that follows it. A model
 // that is waiting is held up by discovery, not by ticks, and one that is monitoring stays there.
@@ -71,9 +71,11 @@ export function foundForTypes(s: NetworkAgentState): ReadonlyArray<Readonly<Devi
 // found device is of, in the order of DRAFT_MODELS and not in the order they were found. A device the
 // scheduled discovery found counts only once the customer has added it, which is when it is among the
 // devices found. One they ignored is found too, but excluded by them, and does not count while the
-// ignore stands (see foundForTypes). Its model's card, on the New devices page, and its row in the
+// ignore stands (see foundForTypes). Its model's card in unrecognizedCards and its row in the
 // Profiles table wait for that, although the model's draft is built from the moment the device is
-// found (see modelsFound).
+// found (see modelsFound). The New devices page still shows a card for a device that waits in the
+// review list, worked out as if it were added (newTypeCards there), and a first discovery's model has
+// no card on that page at all.
 export function newDeviceTypes(s: NetworkAgentState): Array<Readonly<DraftModelDef>> {
   const found = modelsOf(foundForTypes(s))
   return DRAFT_MODELS.filter(({ id }) => found.has(id))

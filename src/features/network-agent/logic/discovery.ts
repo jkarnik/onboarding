@@ -39,8 +39,9 @@ const SAMPLE_MINUTES = 90
 const MIN_TICKS = 4
 const MAX_TICKS = 120
 
-// Step 4's rows show this where a device has no profile yet and one is being drafted for its model.
-// Once the model is monitoring with its draft, they show the draft's name instead.
+// What profileNameOf gives a device that has no profile yet while one is being drafted for its model.
+// Once the model is monitoring with its draft, it gives the draft's name instead. The rows of
+// deviceRows.ts read it for their "Building profile" status, and no screen lists those rows now.
 export const BUILDING_PROFILE = 'Building a profile automatically'
 
 // How many ticks a scan of this many addresses takes.
