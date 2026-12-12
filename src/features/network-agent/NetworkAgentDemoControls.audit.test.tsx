@@ -8,8 +8,8 @@
 // States are built with logic/testStates.ts and the Demo's own reducers, never by copying a setup
 // block; only the Fill in cases build a step 2 by pressing the button, since the fill now depends on
 // the setup and its mode.
-import { beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TestRouter } from '../../test/router'
 import { setNotesOn } from '../../components/notes/notesStore'
@@ -36,6 +36,7 @@ import {
 } from './logic/testStates'
 import { clusterTrapAddress, trapAddress } from './logic/trapAddresses'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
+import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 import { CapacityAlerts } from './overview/CapacityAlerts'
 import { ProfilesTable } from './review/ProfilesTable'
 import { StepDiscover } from './setup/StepDiscover'
@@ -264,8 +265,10 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
     expect(getAccount().setups[0]).toBe(production)
   })
 
-  // Pressed again, the fill changes nothing: the state is the very one the first press made, and the
-  // button is off. In every kind of setup the fill reaches.
+  // Pressed again, the fill changes nothing. The panel turns the button off exactly when its reducer would
+  // return the same state, so the check is that the button is off after the first press (a click on an off
+  // button is skipped, so nothing is clicked) and that the fill, run again, hands the very state back. In
+  // every kind of setup the fill reaches.
   test.each<[string, () => void]>([
     ['simple', () => updateState(() => atStepTwo('simple'))],
     ['advanced', () => updateState(() => atStepTwo('advanced'))],
@@ -277,13 +280,9 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
     expect(button(FILL)).toBeEnabled()
 
     await user.click(button(FILL))
-    const once = getState()
-    const account = getAccount()
-    expect(button(FILL)).toBeDisabled()
-    await user.click(button(FILL))
 
-    expect(getState()).toBe(once)
-    expect(getAccount()).toBe(account)
+    expect(button(FILL)).toBeDisabled()
+    expect(fillSampleMonitor(getState())).toBe(getState())
   })
 })
 
@@ -565,9 +564,41 @@ describe('Add every machine the plan needs', () => {
     expect(screen.queryByText(/· Waiting ·/)).not.toBeInTheDocument()
     expect(getState().fleet.joining).toBe(0)
     expect(button(EVERY)).toBeDisabled()
-    // The 22 ticks that bring them in take 11 seconds of the demo's clock: a presenter can watch them.
-    expect(22 * TICK_MS).toBeLessThanOrEqual(15_000)
   }, 30_000)
+
+  // Spec: "quickly enough to watch the cards turn Connected". Run on the app's own clock
+  // (NetworkAgentRuntime ticks `advance` every TICK_MS), with fake timers: after the press the first tick
+  // brings in one machine and not the plan, and every machine of the plan is Connected 15 seconds after.
+  describe('on the app\'s clock', () => {
+    afterEach(() => vi.useRealTimers())
+
+    test('every machine is Connected within 15 seconds of the press, and not at the first tick', () => {
+      vi.useFakeTimers()
+      updateState(() => discoveredSample())
+      render(
+        <>
+          <NetworkAgentRuntime />
+          <RoleMachineCards />
+          <NetworkAgentDemoControls />
+        </>,
+      )
+      expect(machinesHeading()).toBe('Machines · 1 of 23 connected')
+
+      // A real click, with the timers faked: user-event would wait on them.
+      fireEvent.click(button(EVERY))
+      act(() => { vi.advanceTimersByTime(TICK_MS) })
+
+      expect(machinesHeading()).toBe('Machines · 2 of 23 connected')
+      expect(getState().machines.length).toBeLessThan(23)
+
+      act(() => { vi.advanceTimersByTime(15_000 - TICK_MS) })
+
+      expect(getState().machines).toHaveLength(23)
+      expect(getState().fleet.joining).toBe(0)
+      expect(machinesHeading()).toBe('Machines · 23 of 23 connected')
+      expect(screen.getAllByText('Connected')).toHaveLength(23)
+    }, 60_000)
+  })
 
   // The plan of an advanced setup holds its clusters' machines too, and "every machine the plan needs"
   // brings them all: the step 6 heading ends with every machine of the plan connected.
