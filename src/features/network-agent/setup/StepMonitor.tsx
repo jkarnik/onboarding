@@ -41,9 +41,11 @@ const SETUP_LABEL: Record<LiveMonitorAction, string> = { ...LIVE_LABEL, save: 'C
 // the running agents and opens the setup summary, not step 3, telling it the save came from What to monitor
 // so it can move the focus there. Before go live any change that scans nothing new reads "Continue", and
 // either label applies the change and opens step 3, which shows the scan of what was added. It never starts
-// a discovery, so what was found stays found. "Discard changes" stands beside it whenever there is a change
-// to drop, which includes a step 2 that can't be saved, and puts step 2 back to the answers saved last
-// (discardLiveMonitor). Dropping the change takes that button off the page, and the focus with it, so the
+// a discovery, so what was found stays found. "Discard changes" stands beside it whenever dropping would change
+// step 2, which includes a step 2 that can't be saved, and puts step 2 back to the answers saved last
+// (discardLiveMonitor). A credential can't be put back, since the saved answers keep no secrets, so an edit of
+// one, or a move of one to or from a secret manager, waits for the main button and shows no Discard changes
+// of its own: a button that changed nothing would read as broken. Dropping the change takes that button off the page, and the focus with it, so the
 // focus moves to the main button. That button can be off at that moment, which is why the footer is told to
 // hold the focus (aria-disabled and not disabled: a disabled button can't hold it). It is the same button
 // whatever its label, so the focus stays on it when the label turns to Continue. This is its own component
@@ -53,7 +55,7 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
   const navigate = useNavigate()
   const live = state.golive.started
   const action = liveMonitorAction(state)
-  const canDiscard = action !== 'none' || discardLiveMonitor(state) !== state
+  const canDiscard = discardLiveMonitor(state) !== state
 
   const press = () => {
     if (action === 'none') {

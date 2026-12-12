@@ -729,6 +729,55 @@ test('Discard changes shows with a change to drop and not without one', async ()
   noDiscard()
 })
 
+// Discard changes shows only when pressing it would change step 2. A credential can't be put back (the
+// saved answers keep no secrets), so an edit of one waits for Save changes and can't be discarded.
+const communityBox = () => screen.getByLabelText('Community string')
+const EDIT_COMMUNITY = async (user: User) => {
+  await user.clear(communityBox())
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+}
+
+test('a flow change after go live shows Save changes and Discard changes, and Discard puts it back', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  const saved = getState()
+
+  await FLOW_OFF(user)
+  expect(saveButton()).toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+
+  await user.click(discardButton())
+  expect(answer(FLOW_QUESTION, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(getState()).toEqual(saved)
+  noDiscard()
+})
+
+test('a community edit alone shows Save changes and no Discard changes', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await EDIT_COMMUNITY(user)
+
+  expect(saveButton()).toBeInTheDocument()
+  noDiscard()
+})
+
+test('a community edit with a flow change shows both, and Discard puts the flow back and keeps the edit', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await EDIT_COMMUNITY(user)
+  await FLOW_OFF(user)
+  expect(saveButton()).toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+
+  await user.click(discardButton())
+
+  expect(answer(FLOW_QUESTION, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(communityBox()).toHaveValue('acme-rw-4Tn8')
+  expect(saveButton()).toBeInTheDocument()
+  noDiscard()
+})
+
 test('Discard changes puts the saved ranges and listeners back, goes, and the focus lands on the main button', async () => {
   const user = userEvent.setup()
   renderLive()
