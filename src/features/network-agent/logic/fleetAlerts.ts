@@ -11,7 +11,7 @@ import { oncePerState } from './memo'
 import { clusterMachines } from './places'
 import { pingedMeanwhile } from './plan'
 import { listOf } from './planText'
-import { WORK_WORDS, clusterRoleFill, roleOf } from './roles'
+import { WORK_WORDS, clusterRoleFill, clusterStandIns, roleOf } from './roles'
 import { secretAlerts } from './secretAccess'
 import type { DataKind } from './sizing'
 import { countOf } from './targets'
@@ -304,17 +304,28 @@ function removedProblems(s: NetworkAgentState): Problem[] {
   })
 }
 
-// The address the failover machine polls from: the first failover machine that has connected, in the
-// order the machines joined, which is the one step 6 lists first for the devices to allow (allowList.ts),
-// or null when none has, and then nobody stands in for a machine that fails. A machine standing in for
-// a failed one has left the failover list for that machine's place, which a takeover names, so both
-// the waiting and the standing-in machines are read (failoverNames, allowList.ts): it polls, and the
-// devices that refuse it are a live problem. A failed machine that waits in the list is offline, so it
-// is never the one read.
-function failoverAddress(s: NetworkAgentState): string | null {
+// The failover machine the access lists are read for: the first failover machine that has connected, in
+// the order the machines joined, which is the one step 6 lists first for the devices to allow
+// (allowList.ts), or null when none has, and then nobody stands in for a machine that fails. A machine
+// standing in for a failed one has left the failover list for that machine's place, which a takeover
+// names, so both the waiting and the standing-in machines are read (failoverNames, allowList.ts): it
+// polls, and the devices that refuse it are a live problem. A failed machine that waits in the list is
+// offline, so it is never the one read.
+function failoverMachine(s: NetworkAgentState): string | null {
   const failover = failoverNames(s)
   const machine = s.machines.find(({ name, status }) => status === 'connected' && failover.includes(name))
-  return machine === undefined ? null : machineAddress(s, machine.name)
+  return machine === undefined ? null : machine.name
+}
+
+// Whether the machine took over a failed setup machine's place, which a takeover names (`by`) while it
+// holds the place, and which is not a cluster's: there it stands in only until the cluster has a
+// machine again (clusterStandIns, roles.ts). A machine that waits, or stands in at a cluster's place,
+// has not taken over, and the problem says it stands in.
+function tookOverSetupPlace(s: NetworkAgentState, name: string): boolean {
+  const standIns = clusterStandIns(s)
+  return s.recovery.takeovers.some((takeover) =>
+    takeover.by === name && s.fleet.roles[takeover.role][takeover.slot] === name &&
+    !standIns.includes(takeover))
 }
 
 // The devices that don't accept SNMP from the failover machine (`devices.refuseFailover`), once monitoring
@@ -323,11 +334,17 @@ function failoverAddress(s: NetworkAgentState): string | null {
 // has some, in the order of step 2's list, and last for those in no cluster: "12 devices in West don't
 // accept SNMP from the failover machine (10.21.0.21). Add it to their access lists, or they go unpolled
 // while it stands in." The place is "in no cluster" when clusters are in force and left out when none
-// is, since then every device is in the setup. Only the devices polled with SNMP count, as ping needs no
-// access list, and the problem lists them by hostname.
+// is, since then every device is in the setup. Said of a machine that took over a failed setup machine's
+// place (tookOverSetupPlace), it reads "...(10.21.0.21), which took over a failed machine's place. Add it
+// to their access lists, or it can't poll them." and "Add the machine to its access list, or the machine
+// can't poll it." for one device, since "stands in" is for a machine that waits or stands in at a
+// cluster's place. Only the devices polled with SNMP count, as ping needs no access list, and the problem
+// lists them by hostname.
 function refuseFailoverProblems(s: NetworkAgentState): Problem[] {
-  const address = failoverAddress(s)
-  if (!s.golive.started || address === null || s.devices.refuseFailover.length === 0) return []
+  const machine = failoverMachine(s)
+  if (!s.golive.started || machine === null || s.devices.refuseFailover.length === 0) return []
+  const address = machineAddress(s, machine)
+  const tookOver = tookOverSetupPlace(s, machine)
   const refusing = new Set(s.devices.refuseFailover)
   const clusters = clustersInForce(s)
   const places = [
@@ -340,11 +357,16 @@ function refuseFailoverProblems(s: NetworkAgentState): Problem[] {
       .map(({ device }) => device.hostname)
     if (hostnames.length === 0) return []
     const one = hostnames.length === 1
-    const text = `${countOf(hostnames.length, 'device')}${where} ${one ? "doesn't" : "don't"} accept ` +
-      `SNMP from the failover machine (${address}). ` +
-      (one
+    const which = tookOver ? ", which took over a failed machine's place. " : '. '
+    const ask = tookOver
+      ? (one
+        ? "Add the machine to its access list, or the machine can't poll it."
+        : "Add it to their access lists, or it can't poll them.")
+      : (one
         ? 'Add the machine to its access list, or it goes unpolled while the machine stands in.'
         : 'Add it to their access lists, or they go unpolled while it stands in.')
+    const text = `${countOf(hostnames.length, 'device')}${where} ${one ? "doesn't" : "don't"} accept ` +
+      `SNMP from the failover machine (${address})${which}${ask}`
     return [{ ...deviceProblem(text, hostnames), accessList: true }]
   })
 }
