@@ -18,7 +18,7 @@ import { SETUP_SUMMARY_PATH, setSetupMode, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import {
-  joined, liveOver, readyToStart, running, settle, testCluster, withCluster,
+  joined, liveOver, readyToStart, running, secretLive, settle, testCluster, withCluster,
 } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { SetupSummaryPage } from './SetupSummaryPage'
@@ -783,6 +783,20 @@ test('Switch to simple is off with the reason beside it while a cluster is in th
 
   expect(getState().mode).toBe('advanced')
   expect(versionsOf(getState())).toHaveLength(before)
+})
+
+test('Switch to simple is off while a credential is kept in the secret manager, and says what to do with it', async () => {
+  const user = userEvent.setup()
+  updateState(() => secretLive())
+  renderPage()
+
+  expect(switchTo('simple')).toBeDisabled()
+  expect(typeLine()).toHaveTextContent(
+    'Setup type: AdvancedSwitch to simpleKeep every SNMPv3 credential in New Relic first.',
+  )
+  expect(switchTo('simple')).toHaveAccessibleDescription('Keep every SNMPv3 credential in New Relic first.')
+  await user.click(switchTo('simple'))
+  expect(getState().mode).toBe('advanced')
 })
 
 test('the reason names every part in use and goes when the last is removed', () => {

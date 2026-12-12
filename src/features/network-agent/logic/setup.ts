@@ -73,6 +73,9 @@ export function isStepReachable(s: NetworkAgentState, step: SetupStepKey): boole
   return i >= 0 && i <= stepIndex(s.currentStep)
 }
 
+// The name of the part for the secret manager, which the refusal words apart from the others.
+const SECRET_MANAGER_PART = 'the secret manager'
+
 // The parts of an advanced setup that keep it advanced, one check each and in the order a refusal names
 // them. A check gives the part's name as the sentence says it ("the 4 clusters"), or null when the part
 // is not in use. A part a later phase adds is one more entry here and one more test.
@@ -95,7 +98,7 @@ const ADVANCED_PARTS: ReadonlyArray<(s: NetworkAgentState) => string | null> = [
   // choice of where a credential is kept, so it could never move one back. Like a cluster, one that step 2
   // holds and has not saved counts, since its next Save would put it in force in a simple setup (the
   // id '' is no cluster's, so secretsInOtherLists counts every list of step 2).
-  (s) => (secretCredentials(s).length > 0 || secretsInOtherLists(s, '') > 0 ? 'the secret manager' : null),
+  (s) => (secretCredentials(s).length > 0 || secretsInOtherLists(s, '') > 0 ? SECRET_MANAGER_PART : null),
   ({ polling }) => (Object.keys(polling.overrides).length > 0 ? 'the polling overrides' : null),
 ]
 
@@ -106,10 +109,16 @@ export function advancedInUse(s: NetworkAgentState): string[] {
 }
 
 // Why the setup can't go back to simple, or null when it can: "Remove the 4 clusters and the company
-// registry first."
+// registry first." The secret manager is not removed but emptied, by moving its credentials, so it is told
+// in a sentence of its own after the parts to remove: "Keep every SNMPv3 credential in New Relic first."
 export function simpleRefusal(s: NetworkAgentState): string | null {
   const inUse = advancedInUse(s)
-  return inUse.length === 0 ? null : `Remove ${listOf(inUse)} first.`
+  const removals = inUse.filter((part) => part !== SECRET_MANAGER_PART)
+  const sentences = [
+    ...(removals.length > 0 ? [`Remove ${listOf(removals)} first.`] : []),
+    ...(removals.length < inUse.length ? ['Keep every SNMPv3 credential in New Relic first.'] : []),
+  ]
+  return sentences.length === 0 ? null : sentences.join(' ')
 }
 
 // Step 1's simple or advanced choice. A setup can go advanced at any time and it only sets the mode:

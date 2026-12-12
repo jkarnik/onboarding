@@ -728,6 +728,127 @@ test('Discard changes shows with a change to drop and not without one', async ()
   noDiscard()
 })
 
+// Discard changes shows only when pressing it would change step 2. A credential can't be put back (the
+// saved answers keep no secrets), so an edit of one waits for Save changes and can't be discarded.
+const communityBox = () => screen.getByLabelText('Community string')
+const EDIT_COMMUNITY = async (user: User) => {
+  await user.clear(communityBox())
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+}
+
+test('a flow change after go live shows Save changes and Discard changes, and Discard puts it back', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  const saved = getState()
+
+  await FLOW_OFF(user)
+  expect(saveButton()).toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+
+  await user.click(discardButton())
+  expect(answer(FLOW_QUESTION, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(getState()).toEqual(saved)
+  noDiscard()
+})
+
+test('a community edit alone shows Save changes and no Discard changes', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await EDIT_COMMUNITY(user)
+
+  expect(saveButton()).toBeInTheDocument()
+  noDiscard()
+})
+
+test('a community edit with a flow change shows both, and Discard puts the flow back and keeps the edit', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await EDIT_COMMUNITY(user)
+  await FLOW_OFF(user)
+  expect(saveButton()).toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+
+  await user.click(discardButton())
+
+  expect(answer(FLOW_QUESTION, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(communityBox()).toHaveValue('acme-rw-4Tn8')
+  expect(saveButton()).toBeInTheDocument()
+  noDiscard()
+})
+
+// Once live, the button that applies step 2's change is off while a credential in step 2 is unfinished, with
+// the reason beside it: applying would drop the credential, and the devices that answered to it would answer
+// to nothing. Start discovery's rule (one complete credential is enough) is not this one, so its words are not.
+const UNFINISHED = 'Finish or remove the unfinished SNMP credential.'
+const UNFINISHED_MANY = 'Finish or remove the unfinished SNMP credentials.'
+const addEmptyCommunity = (user: User) => user.click(screen.getByRole('button', { name: '+ Add SNMPv2c community' }))
+
+test('Save changes is off, with its reason, while one credential is unfinished beside a complete one, and on once it is finished', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await user.clear(communityBox())
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  expect(screen.queryByText(NEED_CREDENTIAL)).not.toBeInTheDocument()
+  const before = getState()
+  await user.click(saveButton())
+  expect(getState()).toBe(before)
+  expect(where()).toBe(STEP_2)
+
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+  expect(isOff(saveButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+  await user.click(saveButton())
+  expect(where()).toBe(SUMMARY)
+})
+
+test('with two credentials unfinished the reason says credentials, and goes once they are finished or removed', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await user.clear(communityBox())
+  await addEmptyCommunity(user)
+
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED_MANY))
+
+  await user.click(screen.getByRole('button', { name: 'Remove SNMPv2c community 3' }))
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+  expect(isOff(saveButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+})
+
+test('Discover the new ranges has the same gate and reason as Save changes', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await ADD_RANGE(user)
+  expect(isOff(discoverButton())).toBe(false)
+  await addEmptyCommunity(user)
+
+  expect(isOff(discoverButton())).toBe(true)
+  expect(discoverButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  const before = getState()
+  await user.click(discoverButton())
+  expect(getState()).toBe(before)
+
+  await user.click(screen.getByRole('button', { name: 'Remove SNMPv2c community 3' }))
+  expect(isOff(discoverButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+})
+
+// Before go live the footer keeps Start discovery's rule: one complete credential is enough, so the button
+// that applies the change stays on beside an unfinished one.
+test('before go live, Continue stays on beside an unfinished credential', async () => {
+  const user = userEvent.setup()
+  renderDiscovered()
+  await user.clear(communityBox())
+
+  expect(isOff(continueButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+})
+
 test('Discard changes puts the saved ranges and listeners back, goes, and the focus lands on the main button', async () => {
   const user = userEvent.setup()
   renderLive()

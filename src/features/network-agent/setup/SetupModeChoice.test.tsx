@@ -3,7 +3,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { setSetupMode } from '../logic/setup'
-import { testCluster, withCluster } from '../logic/testStates'
+import { secretLive, testCluster, withCluster } from '../logic/testStates'
 import { reload } from '../testing'
 import { SetupModeChoice } from './SetupModeChoice'
 import { StepInstall } from './StepInstall'
@@ -160,6 +160,16 @@ test('the reason follows the setup, and goes once Simple is allowed or Advanced 
   expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('radio', { name: /Simple/ }))
   expect(screen.getByText(REFUSAL)).toBeInTheDocument()
+})
+
+test('picking Simple while a credential is kept in the secret manager says what to do with it', async () => {
+  updateState(() => secretLive())
+  render(<SetupModeChoice />)
+
+  await userEvent.click(screen.getByRole('radio', { name: /Simple/ }))
+
+  expect(getState().mode).toBe('advanced')
+  expect(screen.getByRole('alert')).toHaveTextContent('Keep every SNMPv3 credential in New Relic first.')
 })
 
 test('Simple is picked as before when nothing advanced is in use, with no reason shown', async () => {

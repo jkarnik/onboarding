@@ -439,3 +439,18 @@ export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   if (syslog && parseVolume(syslogRate) === null) return NEED_SYSLOG_VOLUME
   return keptVolumeProblem(s)
 }
+
+// Why a live step 2 can't be applied while a credential in it is unfinished, or null when none is: "Finish or
+// remove the unfinished SNMP credential." (credentials when there are several), counted over the setup's list
+// and the own list of each cluster that uses one. Start discovery lets an unfinished credential stand beside a
+// complete one, because it takes only the complete ones, so its words (NEED_CREDENTIAL, "Add at least one
+// complete...") would be false here; but applying the change does the same dropping: it takes the unfinished
+// credential out of the tried list, and the devices that answered to it no longer answer to any. A cluster's
+// own list that the cluster isn't using is not in force, so it is not asked about.
+export function unfinishedCredentialProblem(s: NetworkAgentState): string | null {
+  const unfinished = (list: readonly SnmpCredential[]) => list.filter((c) => credentialProblem(c) !== null).length
+  const count = unfinished(s.monitor.credentials) +
+    s.monitor.clusters.reduce((n, c) => n + (c.credentials === 'own' ? unfinished(c.ownCredentials) : 0), 0)
+  if (count === 0) return null
+  return `Finish or remove the unfinished SNMP credential${count === 1 ? '' : 's'}.`
+}

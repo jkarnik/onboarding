@@ -290,6 +290,30 @@ test('removing community 1 and adding the same community back raises nothing onc
   expect(problems(first).some((p) => p.text.includes('stopped answering'))).toBe(false)
 })
 
+// A credential kept in a secret manager matches as the user the secret holds (the sample's nr-poller), and
+// answers are told apart by list and match, so moving a live credential into or out of the manager changes no
+// device's answer and raises no "stopped answering" or credential-switch alert, once saved (09's rule with 16's).
+test('moving cred-2 into a secret manager, and out of it again, raises no credential alert once saved', () => {
+  const secret: SnmpCredential = { id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' }
+  const noAlert = (s: NetworkAgentState) => {
+    expect(credentialAlerts(s)).toEqual([])
+    expect(problems(s).some((p) => p.text.includes('stopped answering') || p.text.includes('answer to any of')))
+      .toBe(false)
+  }
+
+  const into = saved(replaceCredential(lived(), secret))
+  expect(into.monitor.credentials[1]).toEqual(secret)
+  expect(into.discovery.snapshot).not.toBe(lived().discovery.snapshot) // the save did apply
+  noAlert(into)
+
+  const out = saved(replaceCredential(into, USER))
+  expect(out.monitor.credentials[1]).toEqual(USER)
+  expect(out.discovery.snapshot).not.toBe(into.discovery.snapshot)
+  noAlert(out)
+  // Nor does the sample that starts in the manager, moved to a typed user the secret holds.
+  noAlert(saved(replaceCredential(secretLive(), USER)))
+})
+
 test('a credential re-added and then edited in place to another community is a switch', () => {
   const removed = saved(removeCredential(lived(), 'cred-1'))
   const added = saved(replaceCredential(addCredential(removed, 'v2c'), { ...COMMUNITY, id: 'cred-3' }))
