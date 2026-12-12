@@ -270,17 +270,25 @@ const cred2BackInNewRelic = (s: NetworkAgentState): NetworkAgentState => {
 test('a credential kept in the secret manager refuses the switch to simple, and says so', () => {
   const s = kept()
   expect(advancedInUse(s)).toEqual(['the secret manager'])
-  expect(simpleRefusal(s)).toBe('Remove the secret manager first.')
+  expect(simpleRefusal(s)).toBe('Keep every SNMPv3 credential in New Relic first.')
   expect(setSetupMode(s, 'simple')).toBe(s)
 })
 
-test('with the company registry the secret manager comes after it, and the polling overrides after both', () => {
+// The secret manager is not a part to remove, so the refusal tells what to do with the credentials in its own
+// sentence, after the parts to remove: the registry and the polling overrides keep their sentence.
+test('with the company registry and the polling overrides, the credentials come last, in a sentence of their own', () => {
   const withRegistry = setRegistrySource(kept(), 'company')
-  expect(simpleRefusal(withRegistry)).toBe('Remove the company registry and the secret manager first.')
+  expect(simpleRefusal(withRegistry)).toBe(
+    'Remove the company registry first. Keep every SNMPv3 credential in New Relic first.',
+  )
   expect(setSetupMode(withRegistry, 'simple')).toBe(withRegistry)
   const all = setOverride(addCluster(withRegistry, 'West'), 'ruckus-icx', 'snmp', 30)
   expect(advancedInUse(all)).toEqual(
     ['the cluster', 'the company registry', 'the secret manager', 'the polling overrides'],
+  )
+  expect(simpleRefusal(all)).toBe(
+    'Remove the cluster, the company registry and the polling overrides first. ' +
+    'Keep every SNMPv3 credential in New Relic first.',
   )
 })
 
