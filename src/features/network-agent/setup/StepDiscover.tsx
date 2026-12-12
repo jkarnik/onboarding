@@ -108,16 +108,17 @@ function NotStarted() {
 // the ranges to call out come from discoveryView, the line about a scan of added ranges from the setup
 // summary's scanLine, the progress panel reads its own numbers, and under it the devices found are
 // listed by model (ModelsFound), with the models that have no profile marked. Nothing arrives from flow
-// or syslog before go live, so there is no panel of senders, and the stages of each draft are step 5's.
-// The app's clock (NetworkAgentRuntime) ticks discovery, so the screen is a view of the saved ticks:
-// leaving it stops nothing, and coming back finds it where it got to. Step 4 is reached through the
-// banner once the discovery is done, and through the footer's Continue, which waits for the same thing
-// and says what it is waiting for. With no discovery started, the progress panel would have nothing but
-// zeros to show, so the step offers the way back to step 2 instead. Three notes are pinned here, each on
-// a block of its own: one on each callout for a separate network, one on the progress panel, and one on
-// the list by model, heading, table and the line under it together, so that its card comes after all
-// three. A drafted profile's screen leads back to this step with `?model=<draft id>`; the list opens
-// that model's row, but only when it mounts, which coming back to the step does.
+// or syslog before go live, so there is no panel of senders, and the stages of each draft are on the
+// Overview's New devices page. The app's clock (NetworkAgentRuntime) ticks discovery, so the screen is
+// a view of the saved ticks: leaving it stops nothing, and coming back finds it where it got to. Step 4
+// is reached through the banner once the discovery is done, and through the footer's Continue, which
+// waits for the same thing and says what it is waiting for. With no discovery started, the progress
+// panel would have nothing but zeros to show, so the step offers the way back to step 2 instead. Three
+// notes are pinned here, each on a block of its own: one on each callout for a separate network, one
+// on the progress panel, and one on the list by model, heading, table and the line under it together,
+// so that its card comes after all three. A drafted profile's screen leads back to this step with
+// `?model=<draft id>`; the list opens that model's row, but only when it mounts, which coming back to
+// the step does.
 export function StepDiscover({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const { status } = state.discovery

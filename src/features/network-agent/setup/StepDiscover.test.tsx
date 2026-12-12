@@ -121,8 +121,8 @@ test('runs in the background and says so', () => {
 
 // Nothing arrives before go live, so step 3 has no panel of flow and syslog senders. The panel of new device
 // types, which listed each model with its three stages, is gone too: the list by model takes its place (below),
-// and the stages are step 5's. The mark and the line under that list say the profiles are drafted from an SNMP
-// walk, so the walk is not among what the step leaves out.
+// and the stages are on the Overview's New devices page. The mark and the line under that list say the
+// profiles are drafted from an SNMP walk, so the walk is not among what the step leaves out.
 test('no senders panel and no per-stage panel', () => {
   discovering(30)
   renderStep()
@@ -185,8 +185,8 @@ test('the list by model is under the progress panel, with its line', () => {
   expect(screen.queryByText(/is being drafted|are being drafted|you'll find/)).not.toBeInTheDocument()
 })
 
-// A model has the mark until its pull request merges, which step 5 does, so the profiles all being drafted
-// changes the banner's words and not the line.
+// A model has the mark until its pull request merges, which the Demo menu does, so the profiles all
+// being drafted changes the banner's words and not the line.
 test('the line stays when the banner says the profiles got drafted', () => {
   discovering(10)
   renderStep()

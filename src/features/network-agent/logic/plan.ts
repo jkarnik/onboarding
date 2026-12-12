@@ -18,7 +18,7 @@ import type { PlanSplit, PlanUnit } from './packing'
 // range they sit in (a block of stores, the HQ's subnet, a data center's, or a /24), but the range
 // a unit shows can be narrower than that group: see shownBlock in packing.ts, which holds how
 // ranges are cut and packed. Nothing here is saved. The units are worked out from
-// setupSnmpLoads, so changing a polling interval or the metrics of a profile in step 4
+// setupSnmpLoads, so changing a polling interval or the metrics of a profile in step 5
 // changes them too, and a device that is only pinged or sits in a cluster is in none of them (a
 // cluster's devices are packed by clusterPlan.ts, with the same buildUnits and packUnits), unless a
 // cluster added or widened after go live carries it over until its machine connects, or the device
@@ -112,7 +112,7 @@ export const planUnits = oncePerState(buildPlanUnits)
 // The collector plan: the units packed into collectors. A collector takes whole units where it can,
 // so several small subnets share one collector and a subnet is split across collectors only when it
 // is alone bigger than one collector can take (buildUnits has already halved those). The plan is
-// worked out from the units, so changing a polling interval or the metrics of a profile in step 4
+// worked out from the units, so changing a polling interval or the metrics of a profile in step 5
 // re-sizes it. The plan is shared by everyone who asks about the state, so it is read-only.
 
 // One collector of the plan: the ranges it takes and the devices in them.

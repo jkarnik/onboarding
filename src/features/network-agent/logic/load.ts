@@ -11,7 +11,7 @@ import { profileIdOf, profileRows } from './profiles'
 // collector can take. Nothing here is saved. A load is worked out from how the device is monitored
 // (effectiveMonitoring, which follows the polling defaults and the overrides of its profile) and from
 // the profile it uses (profileRows), so changing the SNMP interval, turning SNMP off for a profile or
-// changing the metrics in step 5 changes the loads, and the plan of collectors with them. Every
+// changing the metrics in step 5 changes the loads, and the plan of machines by role with them. Every
 // function here is pure. The loads of a state are worked out in one pass and kept for as long as the
 // state lives.
 
