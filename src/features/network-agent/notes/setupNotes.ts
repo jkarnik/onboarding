@@ -19,8 +19,10 @@ export type SetupNoteKey =
   | 'installRegistryScope'
   | 'installControlPlane'
   | 'installCopy'
+  | 'installRerun'
   | 'installConnect'
   | 'monitorCredentials'
+  | 'monitorSecretManager'
   | 'monitorExclusions'
   | 'monitorVolumes'
   | 'monitorTraps'
@@ -65,8 +67,9 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          'Simple leaves out clusters, the company registry, customizing profiles and polling ' +
-          'per profile. A simple setup can switch to advanced at any time.',
+          'Simple leaves out clusters, the company registry, credentials read from your secret ' +
+          'manager, customizing profiles and polling per profile. A simple setup can switch to ' +
+          'advanced at any time.',
       },
       {
         label: 'Backend',
@@ -113,7 +116,8 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'Backend',
         text:
-          "Outbound TCP 443 to the region's endpoints, the control plane and the image registry; " +
+          "Outbound TCP 443 to the region's endpoints, the control plane and the image registry, " +
+          'and the secret manager when a credential is kept in one; ' +
           'UDP 161 and ICMP echo to the devices; inbound UDP 162, 9995 and 514 only for traps, ' +
           'flow and syslog. With a proxy, the 443 rules go through it.',
       },
@@ -190,7 +194,9 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
         label: 'Must get right',
         text:
           'The control plane is what answers that check, so every machine takes its config from ' +
-          'New Relic and none needs config files of its own.',
+          'New Relic and none needs config files of its own. A credential kept in a secret ' +
+          "manager comes in that config as the secret's place only; the machine reads it with " +
+          'the access settings its command carries.',
       },
     ],
   },
@@ -208,15 +214,38 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'Backend',
         text:
-          "The command carries this setup's join token. It starts the agent, which checks the " +
-          'machine and registers with New Relic over an outbound-only channel, so nothing has to ' +
-          'reach the machine from outside.',
+          "The command carries this setup's join token and, once a credential is kept in a " +
+          "secret manager, that cloud's access settings as placeholders filled in on the " +
+          'machine. It starts the agent, which checks the machine and registers with New Relic ' +
+          'over an outbound-only channel, so nothing has to reach the machine from outside.',
       },
       {
         label: 'Open question',
         text:
           'How long does a join token stay valid, and can one token join several machines? The ' +
           'mock shows 24 hours and any number of machines.',
+      },
+    ],
+  },
+  // The machines that ran the install command before it carried a secret manager's access settings.
+  installRerun: {
+    id: 'installRerun',
+    title: 'Machines to run the command again',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "Once a credential is kept in a secret manager, every machine's command carries the " +
+          "cloud's access settings as placeholders, filled in on the machine, so New Relic " +
+          'never sees them. Machines installed before that are listed here and on the Overview ' +
+          "until they've run the new command.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'The setup must know which machines have the access settings it needs now: a machine ' +
+          "without them can't read the secret.",
       },
     ],
   },
@@ -257,6 +286,32 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
         text:
           "Today New Relic's discovery accepts the first credential that passes and writes the " +
           "device with it into the agent's device list, which polling reads.",
+      },
+    ],
+  },
+  // Today's agent reads an SNMPv3 credential from a secret manager, so the Backend part may say how.
+  monitorSecretManager: {
+    id: 'monitorSecretManager',
+    title: 'Kept in your secret manager',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Advanced only. Each SNMPv3 user is kept in New Relic, as before, or read from the ' +
+          "customer's AWS Secrets Manager, Azure Key Vault or GCP Secret Manager, one per " +
+          'setup, and the list shows only where the secret is. Community strings always stay ' +
+          'in New Relic: the agent reads only SNMPv3 credentials from a secret manager.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "New Relic keeps only where the secret is: the manager, the secret's name, and " +
+          "Azure's vault name or GCP's project ID. Each machine reads the secret when it loads " +
+          'its config, with the access settings its install command carries; discovery and the ' +
+          "profile builder's SNMP walk read it the same way. Today's agent reads an SNMPv3 " +
+          'credential from one secret like this: aws.sm.<name>, azure.kv.<name> or ' +
+          'gcp.sm.<name> in its SNMP file.',
       },
     ],
   },

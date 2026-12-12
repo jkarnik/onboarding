@@ -23,14 +23,16 @@ import {
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { connectAgentNow, setInstallRegion } from '../logic/install'
 import { joinMachine } from '../logic/joining'
+import { fillSampleMonitor } from '../logic/monitor'
 import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
+import { rerunMachines, settleSecretAccess } from '../logic/secretAccess'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { TICK_MS, advance } from '../logic/simulation'
-import { filledSample, settle, withMachines } from '../logic/testStates'
+import { connectInRegion, filledSample, settle, withMachines } from '../logic/testStates'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DiscoverySnapshot, DraftStage, ExclusionRule, FleetState,
@@ -85,6 +87,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       clusters: [],
       nextClusterSeq: 1,
       traps: false,
+      secretManager: { kind: 'aws', vaultName: '', projectId: '' },
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     review: {
@@ -121,6 +124,8 @@ test('initialState is empty, simple, on the install step, with every check pendi
       containers: {},
       grownClusters: [],
       otherNetwork: [],
+      commandRerun: {},
+      secretUnreadable: [],
       removedClusters: {},
       heldKinds: {},
     },
@@ -429,6 +434,7 @@ const FILLED_MONITOR: MonitorState = {
   clusters: [],
   nextClusterSeq: 1,
   traps: false,
+  secretManager: { kind: 'aws', vaultName: '', projectId: '' },
 }
 
 // Step 2 as FILLED_MONITOR has it, taken when Start discovery was pressed. Its 196,352 addresses
@@ -3273,9 +3279,9 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
 // many machines "Add every machine the plan needs" has still to join, whether the Demo's "Raise flow
 // volume" is on, how far each machine's container has got since monitoring started, and which
 // clusters the Demo has grown or put in another network. `roles` lists machine names in slot order,
-// and a name is in one list only. The six fields are repaired on their own, and so is each name. That every name is a saved
-// machine is for the normalizer to decide after the slices (see the end of the cross-slice tests
-// below).
+// and a name is in one list only. The eight fields are repaired on their own, and so is each name. That
+// every name is a saved machine is for the normalizer to decide after the slices (see the end of the
+// cross-slice tests below).
 const machineNamed = (name: string) => ({ ...FIRST_MACHINE, name })
 const THREE_MACHINES = [NYC_01, NYC_02, NYC_03].map(machineNamed)
 const NO_FLEET: FleetState = {
@@ -3285,6 +3291,8 @@ const NO_FLEET: FleetState = {
   containers: {},
   grownClusters: [],
   otherNetwork: [],
+  commandRerun: {},
+  secretUnreadable: [],
   removedClusters: {},
   heldKinds: {},
 }
@@ -3309,7 +3317,8 @@ test('a save from before the fleet loads with an empty fleet', () => {
 // Revision 2's additions put new fields in the state: the setup's mode, the data region, the proxy and
 // the image registry, the upgrade's images found and failed pull, the clusters and their counter, the
 // machines' clusters, the snapshot's clusters, the traps answer, the ping-only list, the Demo's device
-// events, the ping only role, the grown clusters and the offline count. A save from before them has
+// events, the ping only role, the grown clusters, the offline count, the secret manager and the two
+// lists of machines it adds (to run the command again, and cut off from their secret). A save from before them has
 // none, and loads with each at its default while everything it did save is kept. A save with no mode
 // is advanced, and one with machines and no region is in US (the defaults of phase 01's Task 2 and 3).
 test('a save from before the additions loads every new field at its default', () => {
@@ -3345,6 +3354,7 @@ test('a save from before the additions loads every new field at its default', ()
   delete before.monitor.clusters
   delete before.monitor.nextClusterSeq
   delete before.monitor.traps
+  delete before.monitor.secretManager
   for (const machine of before.machines) delete machine.clusters
   delete before.review.pingOnly
   delete before.devices
@@ -3352,6 +3362,8 @@ test('a save from before the additions loads every new field at its default', ()
   delete before.fleet.roles.ping
   delete before.fleet.grownClusters
   delete before.fleet.otherNetwork
+  delete before.fleet.commandRerun
+  delete before.fleet.secretUnreadable
   const state = loadSaved(JSON.stringify(before))
 
   expect(state.mode).toBe('advanced')
@@ -3376,6 +3388,8 @@ test('a save from before the additions loads every new field at its default', ()
   expect(state.fleet.roles.ping).toEqual([])
   expect(state.fleet.grownClusters).toEqual([])
   expect(state.fleet.otherNetwork).toEqual([])
+  expect(state.monitor.secretManager).toEqual({ kind: 'aws', vaultName: '', projectId: '' })
+  expect([state.fleet.commandRerun, state.fleet.secretUnreadable]).toEqual([{}, []])
   expect(state).toEqual(kept)
 })
 
@@ -3394,6 +3408,8 @@ test('keeps a valid fleet as it is', () => {
     containers: { [`snmp-0@${NYC_01}`]: 6, [`flow-0@${NYC_02}`]: 2, [`failover-0@${NYC_03}`]: 0 },
     grownClusters: ['stores', 'stores-north'],
     otherNetwork: [],
+    commandRerun: { [NYC_01]: 'none', [NYC_02]: 'azure:acme-netops' },
+    secretUnreadable: [NYC_03],
     removedClusters: {},
     heldKinds: {},
   }
@@ -3448,6 +3464,8 @@ test('repairs a hand-edited fleet', () => {
     containers: {},
     grownClusters: [],
     otherNetwork: [],
+    commandRerun: {},
+    secretUnreadable: [],
     removedClusters: {},
     heldKinds: {},
   })
@@ -3653,6 +3671,8 @@ test('keeps the fleet through a reload', () => {
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
     grownClusters: ['stores'],
     otherNetwork: [],
+    commandRerun: { [NYC_02]: 'none' },
+    secretUnreadable: [NYC_01],
     removedClusters: {},
     heldKinds: {},
   }
@@ -3683,6 +3703,8 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
       containers: { [`snmp-0@${NYC_01}`]: 4 },
       grownClusters: ['stores'],
       otherNetwork: ['stores'],
+      commandRerun: { [NYC_01]: 'none' },
+      secretUnreadable: [NYC_01],
       removedClusters: {},
       heldKinds: {},
     },
@@ -3693,6 +3715,41 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
 
   expect(getState().fleet).toEqual(NO_FLEET)
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// The machines that must run their command again are settled after every change the store takes
+// (settleSecretAccess), whatever reducer made it. Each test writes one fixture: an advanced setup
+// whose first machine has joined, with no credential kept in a secret manager.
+const JOINED_FIRST = (): NetworkAgentState =>
+  connectInRegion(startSetup({ ...initialState(), mode: 'advanced' }))
+
+test('a change that keeps a credential in a secret manager lists the machine that joined before it', () => {
+  updateState(JOINED_FIRST)
+  expect(getState().machines.map((m) => m.name)).toEqual([NYC_01])
+  expect(rerunMachines(getState())).toEqual([])
+
+  updateState(fillSampleMonitor)
+
+  expect(getState().fleet.commandRerun).toEqual({ [NYC_01]: 'none' })
+  expect(rerunMachines(getState())).toEqual([NYC_01])
+  // The list is saved with the setup, and comes back with it.
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  expect(loadSaved(raw).fleet.commandRerun).toEqual({ [NYC_01]: 'none' })
+})
+
+test('a state written whole in one update keeps the list it holds', () => {
+  const before = JOINED_FIRST()
+  const listed = settleSecretAccess(before, fillSampleMonitor(before))
+  expect(rerunMachines(listed)).toEqual([NYC_01])
+
+  // The store holds a new setup with no machine and no secret manager, so the settings differ from
+  // the fixture's and the setup it replaces has no machine to list: the list the fixture holds stays.
+  updateState(() => listed)
+
+  expect(getState().fleet.commandRerun).toEqual({ [NYC_01]: 'none' })
+  expect(rerunMachines(getState())).toEqual([NYC_01])
 })
 
 // An upgrade can't be under way before monitoring has started, because the Demo offers it only
@@ -3880,6 +3937,8 @@ const FLEET_WITH_CONTAINERS = {
   containers: SOME_CONTAINERS,
   grownClusters: [],
   otherNetwork: [],
+  commandRerun: {},
+  secretUnreadable: [],
   removedClusters: {},
   heldKinds: {},
 }

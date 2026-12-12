@@ -17,6 +17,7 @@ import {
   CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, REGION_FIRST, REGISTRY_ADDRESS_FIRST, connectAgentNow, markCopied,
   setInstallProxy, setInstallRegion, setRegistrySource,
 } from '../logic/install'
+import { fillSampleMonitor } from '../logic/monitor'
 import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { SETUP_SUMMARY_PATH, setSetupMode, startSetup } from '../logic/setup'
@@ -90,7 +91,7 @@ const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 // The same cards by their titles alone, and a note's pin and box found by its card's title: step 1 has up to
-// nine notes, whose numbers move with the setup's mode, so the tests that are about one of them name it.
+// ten notes, whose numbers move with the setup's mode, so the tests that are about one of them name it.
 const cardTitles = () => cardNames().map((name) => name!.replace(/^Note \d+: /, ''))
 const numberOf = (title: string) =>
   Number(cardNames().find((name) => name!.endsWith(`: ${title}`))!.match(/^Note (\d+)/)![1])
@@ -673,6 +674,48 @@ describe("step 1's notes for the additions", () => {
     expect(boxOf('The company registry')).toContainElement(
       screen.getByRole('radiogroup', { name: "Where machines get the agent's images" }),
     )
+  })
+})
+
+// The note on the list of machines that run the command again (phase 16, Task 13). The list is there once a
+// credential is kept in a secret manager and a machine ran its command before: an advanced setup whose
+// first machine joined, then step 2's fill, which keeps the sample's secret in AWS Secrets Manager.
+describe('the note on the machines that run the command again', () => {
+  beforeEach(() => setNotesOn(true))
+
+  const RERUN_TITLE = 'Machines to run the command again'
+  const listed = () => {
+    updateState((s) => connectInRegion(setSetupMode(startSetup(s), 'advanced')))
+    updateState(fillSampleMonitor)
+  }
+
+  test('is pinned on the list with -01 in it, after the Copy note and before the connection panel', () => {
+    listed()
+    renderNoted()
+
+    expect(cardTitles()).toEqual([...ADVANCED_NOTES, RERUN_TITLE, 'Waiting to connect'])
+    const box = boxOf(RERUN_TITLE)
+    expect(box).toContainElement(screen.getByText(/^Run the install command again on/))
+    expect(box).toContainElement(screen.getByRole('button', { name: 'Copy the command' }))
+    expect(box).not.toContainElement(copyButton())
+  })
+
+  test('is not there while no machine must run the command again', () => {
+    updateState((s) => connectInRegion(setSetupMode(startSetup(s), 'advanced')))
+    renderNoted()
+
+    expect(cardTitles()).not.toContain(RERUN_TITLE)
+    expect(screen.queryByRole('button', { name: 'Copy the command' })).not.toBeInTheDocument()
+  })
+
+  test('with notes off the list has no pin and no card, and is still there', () => {
+    listed()
+    setNotesOn(false)
+    renderNoted()
+
+    expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(0)
+    expect(screen.getByText(/^Run the install command again on/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy the command' })).toBeInTheDocument()
   })
 })
 

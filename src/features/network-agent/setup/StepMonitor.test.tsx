@@ -729,6 +729,127 @@ test('Discard changes shows with a change to drop and not without one', async ()
   noDiscard()
 })
 
+// Discard changes shows only when pressing it would change step 2. A credential can't be put back (the
+// saved answers keep no secrets), so an edit of one waits for Save changes and can't be discarded.
+const communityBox = () => screen.getByLabelText('Community string')
+const EDIT_COMMUNITY = async (user: User) => {
+  await user.clear(communityBox())
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+}
+
+test('a flow change after go live shows Save changes and Discard changes, and Discard puts it back', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  const saved = getState()
+
+  await FLOW_OFF(user)
+  expect(saveButton()).toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+
+  await user.click(discardButton())
+  expect(answer(FLOW_QUESTION, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(getState()).toEqual(saved)
+  noDiscard()
+})
+
+test('a community edit alone shows Save changes and no Discard changes', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await EDIT_COMMUNITY(user)
+
+  expect(saveButton()).toBeInTheDocument()
+  noDiscard()
+})
+
+test('a community edit with a flow change shows both, and Discard puts the flow back and keeps the edit', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await EDIT_COMMUNITY(user)
+  await FLOW_OFF(user)
+  expect(saveButton()).toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+
+  await user.click(discardButton())
+
+  expect(answer(FLOW_QUESTION, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(communityBox()).toHaveValue('acme-rw-4Tn8')
+  expect(saveButton()).toBeInTheDocument()
+  noDiscard()
+})
+
+// Once live, the button that applies step 2's change is off while a credential in step 2 is unfinished, with
+// the reason beside it: applying would drop the credential, and the devices that answered to it would answer
+// to nothing. Start discovery's rule (one complete credential is enough) is not this one, so its words are not.
+const UNFINISHED = 'Finish or remove the unfinished SNMP credential.'
+const UNFINISHED_MANY = 'Finish or remove the unfinished SNMP credentials.'
+const addEmptyCommunity = (user: User) => user.click(screen.getByRole('button', { name: '+ Add SNMPv2c community' }))
+
+test('Save changes is off, with its reason, while one credential is unfinished beside a complete one, and on once it is finished', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await user.clear(communityBox())
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  expect(screen.queryByText(NEED_CREDENTIAL)).not.toBeInTheDocument()
+  const before = getState()
+  await user.click(saveButton())
+  expect(getState()).toBe(before)
+  expect(where()).toBe(STEP_2)
+
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+  expect(isOff(saveButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+  await user.click(saveButton())
+  expect(where()).toBe(SUMMARY)
+})
+
+test('with two credentials unfinished the reason says credentials, and goes once they are finished or removed', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await user.clear(communityBox())
+  await addEmptyCommunity(user)
+
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED_MANY))
+
+  await user.click(screen.getByRole('button', { name: 'Remove SNMPv2c community 3' }))
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+  expect(isOff(saveButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+})
+
+test('Discover the new ranges has the same gate and reason as Save changes', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await ADD_RANGE(user)
+  expect(isOff(discoverButton())).toBe(false)
+  await addEmptyCommunity(user)
+
+  expect(isOff(discoverButton())).toBe(true)
+  expect(discoverButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  const before = getState()
+  await user.click(discoverButton())
+  expect(getState()).toBe(before)
+
+  await user.click(screen.getByRole('button', { name: 'Remove SNMPv2c community 3' }))
+  expect(isOff(discoverButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+})
+
+// Before go live the footer keeps Start discovery's rule: one complete credential is enough, so the button
+// that applies the change stays on beside an unfinished one.
+test('before go live, Continue stays on beside an unfinished credential', async () => {
+  const user = userEvent.setup()
+  renderDiscovered()
+  await user.clear(communityBox())
+
+  expect(isOff(continueButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+})
+
 test('Discard changes puts the saved ranges and listeners back, goes, and the focus lands on the main button', async () => {
   const user = userEvent.setup()
   renderLive()
@@ -1112,14 +1233,17 @@ test('an advanced step 2 pins the clusters note on the Clusters section', () => 
   expect(cardNames()).toEqual([
     'Note 1: Never scan and IP exclusions',
     'Note 2: SNMP credentials',
-    'Note 3: Expected flow and syslog volumes',
-    'Note 4: SNMP traps',
-    'Note 5: Clusters',
+    'Note 3: Kept in your secret manager',
+    'Note 4: Expected flow and syslog volumes',
+    'Note 5: SNMP traps',
+    'Note 6: Clusters',
   ])
   const clusters = screen.getByRole('heading', { level: 3, name: 'Clusters (optional)' })
-  expect(boxOfPin(5)).toContainElement(clusters)
-  expect(boxOfPin(5)).toContainElement(screen.getByRole('button', { name: '+ Add cluster' }))
-  expect(boxOfPin(5)).not.toContainElement(screen.getByText(TRAPS_QUESTION))
+  expect(boxOfPin(6)).toContainElement(clusters)
+  expect(boxOfPin(6)).toContainElement(screen.getByRole('button', { name: '+ Add cluster' }))
+  expect(boxOfPin(6)).not.toContainElement(screen.getByText(TRAPS_QUESTION))
+  // The secret manager's note is on the first SNMPv3 row's choice, inside the credentials' box.
+  expect(boxOfPin(3)).toContainElement(screen.getByRole('radiogroup', { name: /^Where SNMPv3 user \d+ is kept$/ }))
 })
 
 // Notes off takes the pins and the cards away and leaves the step as it was: what was typed is still in the

@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
+import { SAMPLE_CREDENTIALS } from '../data/sampleData'
 import {
-  AUTH_PROTOCOLS, CREDENTIALS_NOTE, PRIV_PROTOCOLS, credentialLabel, credentialProblem, newCredential,
-  type SnmpCredential,
+  AUTH_PROTOCOLS, CREDENTIALS_NOTE, PRIV_PROTOCOLS, credentialLabel, credentialProblem, inSecretManager,
+  keepCredential, keptIn, newCredential, type SnmpCredential,
 } from './credentials'
 
 const NEED_COMMUNITY = 'Enter the community string.'
@@ -9,7 +10,7 @@ const NEED_USER = 'Enter the user name.'
 const NEED_AUTH = 'Auth passphrase needs at least 8 characters.'
 const NEED_PRIV = 'Privacy passphrase needs at least 8 characters.'
 
-type V3Credential = Extract<SnmpCredential, { version: 'v3' }>
+type V3Credential = Extract<SnmpCredential, { user: string }>
 
 // A v2c credential with the community string a test passes in.
 const v2cCredential = (community: string): SnmpCredential => ({ id: 'c1', version: 'v2c', community })
@@ -110,4 +111,52 @@ test('says where credentials are stored', () => {
   expect(CREDENTIALS_NOTE).toBe(
     'Credentials are stored encrypted in your New Relic account. New and replacement machines get them automatically.',
   )
+})
+
+// A credential kept in a secret manager keeps only the secret's name: New Relic holds nothing else of it.
+const secretCredential = (secretName: string): SnmpCredential => ({ id: 'cred-2', version: 'v3', secretName })
+
+test('a credential kept in a secret manager keeps only its secret\'s name', () => {
+  const kept = keepCredential(SAMPLE_CREDENTIALS[1], 'secret-manager')
+  expect(kept).toEqual({ id: 'cred-2', version: 'v3', secretName: '' })
+  expect(credentialProblem(kept)).toBe("Enter the secret's name.")
+  expect(keepCredential(kept, 'new-relic')).toEqual(newCredential('cred-2', 'v3'))
+  expect(keepCredential(SAMPLE_CREDENTIALS[0], 'secret-manager')).toBe(SAMPLE_CREDENTIALS[0])
+})
+
+test('a credential moved into a secret manager can be given the name it had there', () => {
+  expect(keepCredential(SAMPLE_CREDENTIALS[1], 'secret-manager', 'snmp/acme-retail-v3')).toEqual(
+    secretCredential('snmp/acme-retail-v3'),
+  )
+  // The name is ignored on the way out, where the credential starts empty, and for a community string.
+  const kept = secretCredential('snmp/acme-retail-v3')
+  expect(keepCredential(kept, 'new-relic', 'other')).toEqual(newCredential('cred-2', 'v3'))
+  expect(keepCredential(SAMPLE_CREDENTIALS[0], 'secret-manager', 'other')).toBe(SAMPLE_CREDENTIALS[0])
+})
+
+test('a credential already where it is asked to be comes back as it is', () => {
+  const kept = secretCredential('snmp/acme-retail-v3')
+  expect(keepCredential(kept, 'secret-manager')).toBe(kept)
+  expect(keepCredential(SAMPLE_CREDENTIALS[1], 'new-relic')).toBe(SAMPLE_CREDENTIALS[1])
+  expect(keepCredential(SAMPLE_CREDENTIALS[0], 'new-relic')).toBe(SAMPLE_CREDENTIALS[0])
+})
+
+test('a secret is complete once it has a name, and spaces alone are no name', () => {
+  expect(credentialProblem(secretCredential(''))).toBe("Enter the secret's name.")
+  expect(credentialProblem(secretCredential('  \t '))).toBe("Enter the secret's name.")
+  expect(credentialProblem(secretCredential('snmp/acme-retail-v3'))).toBeNull()
+  expect(credentialProblem(secretCredential('  snmp/acme-retail-v3 '))).toBeNull()
+})
+
+test('a credential is kept in a secret manager only when it is an SNMPv3 one with a secret', () => {
+  expect([SAMPLE_CREDENTIALS[0], SAMPLE_CREDENTIALS[1], secretCredential('')].map(keptIn))
+    .toEqual(['new-relic', 'new-relic', 'secret-manager'])
+  expect([SAMPLE_CREDENTIALS[0], SAMPLE_CREDENTIALS[1], secretCredential('')].map(inSecretManager))
+    .toEqual([false, false, true])
+})
+
+test('a secret is an SNMPv3 credential of its own kind and survives a round trip through JSON', () => {
+  const kept = secretCredential('snmp/acme-retail-v3')
+  expect(credentialLabel(kept)).toBe('SNMPv3 user')
+  expect(JSON.parse(JSON.stringify(kept))).toStrictEqual(kept)
 })

@@ -9,7 +9,7 @@ import {
 } from '../logic/discovery'
 import type { LiveMonitorAction } from '../logic/discovery'
 import { liveSaveLine } from '../logic/history'
-import { startDiscoveryProblem } from '../logic/monitor'
+import { startDiscoveryProblem, unfinishedCredentialProblem } from '../logic/monitor'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import { IpExclusions } from '../review/ExclusionRules'
@@ -37,13 +37,18 @@ const SETUP_LABEL: Record<LiveMonitorAction, string> = { ...LIVE_LABEL, save: 'C
 // quiet, is what pressing does or why it is off, and the button points to it. On, once live, that is a line
 // saying the change applies at once and what changes (liveSaveLine); before go live nothing runs yet for it
 // to apply to, so there is none. Off, it is the problem Start discovery would show, because a step 2 that
-// can't be saved can't be gone on from either. Once live, pressing a button that saves applies the change to
-// the running agents and opens the setup summary, not step 3, telling it the save came from What to monitor
+// can't be saved can't be gone on from either; and once live, the buttons that apply a change ("Save changes"
+// and "Discover the new ranges") are off too while any credential is unfinished, with the reason that says to
+// finish or remove it (unfinishedCredentialProblem), though Start discovery would let one stand beside a
+// complete one. Once live, pressing a button that saves applies the change to the running agents and opens the
+// setup summary, not step 3, telling it the save came from What to monitor
 // so it can move the focus there. Before go live any change that scans nothing new reads "Continue", and
 // either label applies the change and opens step 3, which shows the scan of what was added. It never starts
-// a discovery, so what was found stays found. "Discard changes" stands beside it whenever there is a change
-// to drop, which includes a step 2 that can't be saved, and puts step 2 back to the answers saved last
-// (discardLiveMonitor). Dropping the change takes that button off the page, and the focus with it, so the
+// a discovery, so what was found stays found. "Discard changes" stands beside it whenever dropping would change
+// step 2, which includes a step 2 that can't be saved, and puts step 2 back to the answers saved last
+// (discardLiveMonitor). A credential can't be put back, since the saved answers keep no secrets, so an edit of
+// one, or a move of one to or from a secret manager, waits for the main button and shows no Discard changes
+// of its own: a button that changed nothing would read as broken. Dropping the change takes that button off the page, and the focus with it, so the
 // focus moves to the main button. That button can be off at that moment, which is why the footer is told to
 // hold the focus (aria-disabled and not disabled: a disabled button can't hold it). It is the same button
 // whatever its label, so the focus stays on it when the label turns to Continue. This is its own component
@@ -53,7 +58,11 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
   const navigate = useNavigate()
   const live = state.golive.started
   const action = liveMonitorAction(state)
-  const canDiscard = action !== 'none' || discardLiveMonitor(state) !== state
+  const canDiscard = discardLiveMonitor(state) !== state
+  // Once live, the button that applies the change, Save changes or Discover the new ranges, is off while any
+  // credential is unfinished, the setup's or a cluster's own: applying drops it from the tried list, and the
+  // devices that answered to it would answer to nothing. Before go live Continue keeps Start discovery's rule.
+  const reason = problem ?? (live && action !== 'none' ? unfinishedCredentialProblem(state) : null)
 
   const press = () => {
     if (action === 'none') {
@@ -79,7 +88,7 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
       onBack={onBack}
       onContinue={press}
       continueLabel={(live ? LIVE_LABEL : SETUP_LABEL)[action]}
-      reason={problem}
+      reason={reason}
       note={liveSaveLine(state)}
       holdFocus
       extra={canDiscard && <Button variant="ghost" onClick={discard}>Discard changes</Button>}

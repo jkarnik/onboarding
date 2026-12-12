@@ -10,7 +10,7 @@ import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { connectAgentNow, regionLocked, setInstallRegion } from './install'
 import { addEveryMachine } from './joining'
 import { fillSampleMonitor, startDiscoveryProblem } from './monitor'
-import { startSetup } from './setup'
+import { setSetupMode, startSetup } from './setup'
 import { pickedSetup, setupView, startNewSetup } from './setups'
 import { alsoMonitoredBy, OUTSIDE_AGENT } from './sharedDevices'
 import { roleNeeds, totalNeeded } from './sizing'
@@ -95,6 +95,7 @@ test('in a second setup Fill in gives the Lab sample', () => {
     clusters: [],
     nextClusterSeq: 1,
     traps: false,
+    secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(LAB_TARGETS_TEXT).toBe('10.10.30.0/24\n10.10.24.9-10.10.24.12')
   // No IP exclusion and no rule: the Lab monitors everything it finds.
@@ -109,6 +110,17 @@ test('in a second setup Fill in gives the Lab sample', () => {
   expect(fillSampleMonitor(filled)).toBe(filled)
   // The state that went in is not changed.
   expect(lab.monitor).toEqual(initialState().monitor)
+})
+
+test('in an advanced second setup the Lab sample keeps cred-2 in the secret manager too', () => {
+  const filled = fillSampleMonitor(connectInRegion(setSetupMode(newLab(), 'advanced')))
+  expect(filled.monitor.targetsText).toBe(LAB_TARGETS_TEXT)
+  expect(filled.monitor.credentials).toEqual([
+    SAMPLE_CREDENTIALS[0], { id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' },
+  ])
+  expect(filled.monitor.secretManager).toEqual({ kind: 'aws', vaultName: '', projectId: '' })
+  expect(startDiscoveryProblem(filled)).toBeNull()
+  expect(fillSampleMonitor(filled)).toBe(filled)
 })
 
 test('only the first setup gets the Production sample; any other gets the Lab sample', () => {
@@ -159,6 +171,7 @@ test("the Lab fill drops step 2's IP exclusions, keeps step 4's rules, and the c
     targetsText: LAB_TARGETS_TEXT, neverScanText: '', credentials: SAMPLE_CREDENTIALS,
     nextCredentialSeq: 6, flow: false, syslog: false, flowRate: '', syslogRate: '',
     clusters: [], nextClusterSeq: 1, traps: false,
+    secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(filled.review.rules).toEqual([{ id: 'rule-6', kind: 'hostname', value: 'lab' }])
   expect(filled.review.nextRuleSeq).toBe(7)

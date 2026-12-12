@@ -1,8 +1,11 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, newCredential } from '../logic/credentials'
+import { addCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { connectInRegion, testCluster, withCluster } from '../logic/testStates'
 import {
@@ -11,6 +14,7 @@ import {
 
 beforeEach(() => {
   localStorage.clear()
+  setNotesOn(false)
   updateState(startSetup)
   updateState(connectInRegion)
 })
@@ -30,8 +34,10 @@ const addV3 = () => screen.getByRole('button', { name: '+ Add SNMPv3 user' })
 // The title of each row, top to bottom, like "1. SNMPv2c community".
 const titles = () => screen.queryAllByText(/^\d+\. SNMP/).map((title) => title.textContent)
 
-// What each saved credential is known by, in order: its community string, or its user name.
-const tried = () => getState().monitor.credentials.map((c) => (c.version === 'v2c' ? c.community : c.user))
+// What each saved credential is known by, in order: its community string, its user name, or for one
+// kept in a secret manager its secret's name.
+const tried = () => getState().monitor.credentials.map((c) =>
+  (c.version === 'v2c' ? c.community : 'secretName' in c ? c.secretName : c.user))
 
 // Text goes in by pasting, so a longer secret lands in the field in one go.
 async function fill(user: User, field: HTMLElement, text: string) {
@@ -283,4 +289,283 @@ test("a list hands each edit to its owner and writes nothing to the setup's answ
   expect(edits.replace).toHaveBeenLastCalledWith({ id: 'own-1', version: 'v2c', community: 'team-ro' })
   expect(screen.getByText(STORAGE_NOTE)).toBeInTheDocument()
   expect(getState().monitor).toBe(before)
+})
+
+// Step 2's choice of where each SNMPv3 credential is kept, advanced setups only.
+const SECRET_LINE = "Every machine's install command now includes this cloud's access settings, to fill in on the machine."
+const ONE_MANAGER = 'A setup uses one secret manager, so this applies to every credential kept in one.'
+const SECRET_NOTE =
+  'Community strings and credentials kept in New Relic are stored encrypted in your account. For one in your secret manager, New Relic keeps only where it is, and the machines read it from there.'
+
+const advancedV3 = (count = 1) => updateState((s) => {
+  let next: ReturnType<typeof addCredential> = { ...s, mode: 'advanced' }
+  for (let i = 0; i < count; i++) next = addCredential(next, 'v3')
+  return next
+})
+const group = (name: string) => screen.getByRole('radiogroup', { name: `Where ${name} is kept` })
+const inManager = (name: string) => within(group(name)).getByRole('radio', { name: 'In your secret manager' })
+
+test('an SNMPv3 user moved to the secret manager keeps only where it is', async () => {
+  advancedV3(); render(<CredentialsSection />)
+  const choice = group('SNMPv3 user 1')
+  expect(within(choice).getByRole('radio', { name: 'Kept in New Relic' })).toBeChecked()
+  await userEvent.click(within(choice).getByRole('radio', { name: 'In your secret manager' }))
+  expect(screen.queryByLabelText('Auth passphrase')).not.toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('Secret name'), 'snmp/acme-retail-v3')
+  expect(screen.getByText('AWS Secrets Manager · snmp/acme-retail-v3')).toBeInTheDocument()
+  expect(screen.getByText(SECRET_LINE)).toBeInTheDocument()
+  expect(getState().monitor.credentials).toEqual([{ id: 'cred-1', version: 'v3', secretName: 'snmp/acme-retail-v3' }])
+})
+
+test("a row in the secret manager shows the manager's fields and no user, protocols or passphrases", async () => {
+  advancedV3(); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  for (const label of ['User name', 'Auth protocol', 'Auth passphrase', 'Privacy protocol', 'Privacy passphrase']) {
+    expect(screen.queryByLabelText(label)).not.toBeInTheDocument()
+  }
+  expect(screen.getByLabelText('Secret manager')).toHaveValue('aws')
+  expect(screen.getByLabelText('Secret name')).toHaveAttribute('placeholder', 'snmp/acme-retail-v3')
+  // AWS needs neither a vault nor a project, and the row says what is missing while the name is blank.
+  expect(screen.queryByRole('textbox', { name: /^Key vault name/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: /^Project ID/ })).not.toBeInTheDocument()
+  expect(screen.getByText("Enter the secret's name.")).toBeInTheDocument()
+  // Nothing is added to the title until the secret has a name.
+  expect(titles()).toEqual(['1. SNMPv3 user'])
+  expect(screen.queryByText(/ · /)).not.toBeInTheDocument()
+})
+
+test('Azure Key Vault asks for the vault, GCP Secret Manager for the project, and each says so while it is blank', async () => {
+  advancedV3(); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  const manager = screen.getByLabelText('Secret manager')
+  expect(within(manager).getAllByRole('option').map((o) => o.textContent))
+    .toEqual(['AWS Secrets Manager', 'Azure Key Vault', 'GCP Secret Manager'])
+
+  // The manager is the setup's, so a pick is saved at once.
+  await userEvent.selectOptions(manager, 'Azure Key Vault')
+  expect(getState().monitor.secretManager.kind).toBe('azure')
+  const vault = screen.getByRole('textbox', { name: /^Key vault name/ })
+  expect(vault).toHaveAttribute('placeholder', 'acme-netops')
+  expect(screen.getByText("Enter the key vault's name.")).toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: /^Project ID/ })).not.toBeInTheDocument()
+  await fill(userEvent.setup(), vault, 'acme-netops')
+  expect(getState().monitor.secretManager.vaultName).toBe('acme-netops')
+  expect(screen.queryByText("Enter the key vault's name.")).not.toBeInTheDocument()
+
+  await userEvent.selectOptions(manager, 'GCP Secret Manager')
+  expect(getState().monitor.secretManager.kind).toBe('gcp')
+  const project = screen.getByRole('textbox', { name: /^Project ID/ })
+  expect(project).toHaveAttribute('placeholder', 'acme-net-prod')
+  expect(screen.getByText('Enter the project ID.')).toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: /^Key vault name/ })).not.toBeInTheDocument()
+  await fill(userEvent.setup(), project, 'acme-net-prod')
+  expect(getState().monitor.secretManager).toEqual({ kind: 'gcp', vaultName: 'acme-netops', projectId: 'acme-net-prod' })
+})
+
+test('the header says where a named secret is, in the manager as the customer reads it', async () => {
+  advancedV3(); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  await userEvent.selectOptions(screen.getByLabelText('Secret manager'), 'Azure Key Vault')
+  await fill(userEvent.setup(), screen.getByRole('textbox', { name: /^Key vault name/ }), 'acme-netops')
+  await fill(userEvent.setup(), screen.getByLabelText('Secret name'), '  snmp/acme-retail-v3 ')
+  expect(screen.getByText('Azure Key Vault acme-netops · snmp/acme-retail-v3')).toBeInTheDocument()
+  // The title is still its own words, and the secret is saved as typed.
+  expect(titles()).toEqual(['1. SNMPv3 user'])
+  expect(tried()).toEqual(['  snmp/acme-retail-v3 '])
+})
+
+test('a community string has no choice, and a simple setup offers none for an SNMPv3 user', async () => {
+  updateState((s) => addCredential(addCredential({ ...s, mode: 'advanced' }, 'v2c'), 'v3'))
+  const { unmount } = render(<CredentialsSection />)
+  expect(screen.queryByRole('radiogroup', { name: 'Where SNMPv2c community 1 is kept' })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('radiogroup')).toHaveLength(1)
+  expect(group('SNMPv3 user 2')).toBeInTheDocument()
+  unmount()
+
+  updateState((s) => ({ ...s, mode: 'simple' }))
+  render(<CredentialsSection />)
+  expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: 'In your secret manager' })).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Auth passphrase')).toBeInTheDocument()
+})
+
+test('moving a credential back to New Relic starts it empty, and the list shows the note that fits', async () => {
+  advancedV3(2); render(<CredentialsSection />)
+  expect(screen.getByText(STORAGE_NOTE)).toBeInTheDocument()
+  await userEvent.click(inManager('SNMPv3 user 2'))
+  await userEvent.type(screen.getByLabelText('Secret name'), 'snmp/acme-retail-v3')
+
+  // While one credential is kept in the secret manager the note says so, in place of the storage note.
+  expect(screen.getByText(SECRET_NOTE)).toBeInTheDocument()
+  expect(screen.queryByText(STORAGE_NOTE)).not.toBeInTheDocument()
+
+  await userEvent.click(within(group('SNMPv3 user 2')).getByRole('radio', { name: 'Kept in New Relic' }))
+  expect(screen.getByText(STORAGE_NOTE)).toBeInTheDocument()
+  expect(screen.queryByText(SECRET_NOTE)).not.toBeInTheDocument()
+  expect(screen.queryByText(SECRET_LINE)).not.toBeInTheDocument()
+  expect(getState().monitor.credentials[1]).toEqual(newCredential('cred-2', 'v3'))
+  expect(screen.getAllByLabelText('User name')).toHaveLength(2)
+})
+
+// Moving a row back to New Relic keeps the secret's name on the screen, so the next click on "In your secret
+// manager" gives it back. What was typed in New Relic still goes when the row moves into the manager.
+test("moving a row back to New Relic and into the manager again gives the secret's name back", async () => {
+  advancedV3(2); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 2'))
+  await userEvent.type(screen.getByLabelText('Secret name'), 'snmp/acme-retail-v3')
+  const inNewRelic = () =>
+    userEvent.click(within(group('SNMPv3 user 2')).getByRole('radio', { name: 'Kept in New Relic' }))
+  await inNewRelic()
+  expect(getState().monitor.credentials[1]).toEqual(newCredential('cred-2', 'v3'))
+
+  await userEvent.click(inManager('SNMPv3 user 2'))
+  expect(screen.getByLabelText('Secret name')).toHaveValue('snmp/acme-retail-v3')
+  expect(screen.getByText('AWS Secrets Manager · snmp/acme-retail-v3')).toBeInTheDocument()
+  expect(getState().monitor.credentials[1]).toEqual({ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' })
+
+  // A user typed in New Relic in between is dropped on the way in, as ever, and the name is still there.
+  await inNewRelic()
+  await userEvent.type(screen.getAllByLabelText('User name')[1], 'nr-poller')
+  await userEvent.click(inManager('SNMPv3 user 2'))
+  expect(getState().monitor.credentials[1]).toEqual({ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' })
+  await inNewRelic()
+  expect(getState().monitor.credentials[1]).toEqual(newCredential('cred-2', 'v3'))
+
+  // The other row never had a secret, so it starts blank, and the name is its row's alone.
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  expect(getState().monitor.credentials[0]).toEqual({ id: 'cred-1', version: 'v3', secretName: '' })
+})
+
+// Where the secret is sits under the row's header, on a line of its own that has the whole row to use
+// and not what is left beside the title and the three buttons, and it is one run of text that can't be
+// broken: the secret's name is never split across two lines, whichever manager it is in. Which layout the
+// browser draws is its own; jsdom has none, so the style and where the block stands are what is checked.
+test.each([
+  ['AWS Secrets Manager', null, 'AWS Secrets Manager · snmp/acme-retail-v3'],
+  ['Azure Key Vault', /^Key vault name/, 'Azure Key Vault acme-netops · snmp/acme-retail-v3'],
+  ['GCP Secret Manager', /^Project ID/, 'GCP Secret Manager, project acme-net-prod · snmp/acme-retail-v3'],
+])("the place of a secret in %s is one run that can't break, under the row's header", async (label, field, words) => {
+  advancedV3(); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  await userEvent.selectOptions(screen.getByLabelText('Secret manager'), label)
+  if (field !== null) {
+    await fill(userEvent.setup(), screen.getByRole('textbox', { name: field }), label === 'GCP Secret Manager' ? 'acme-net-prod' : 'acme-netops')
+  }
+  await fill(userEvent.setup(), screen.getByLabelText('Secret name'), 'snmp/acme-retail-v3')
+  const place = screen.getByText(words)
+  expect(place).toHaveStyle({ whiteSpace: 'nowrap' })
+  const header = screen.getByText('1. SNMPv3 user').closest('div')
+  expect(header).not.toContainElement(place)
+  expect(header).toContainElement(screen.getByRole('button', { name: 'Remove SNMPv3 user 1' }))
+})
+
+test('the one-manager line shows with two credentials kept there, and not with one', async () => {
+  advancedV3(2); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  expect(screen.getByText(SECRET_LINE)).toBeInTheDocument()
+  expect(screen.queryByText(ONE_MANAGER)).not.toBeInTheDocument()
+
+  await userEvent.click(inManager('SNMPv3 user 2'))
+  // Each secret row says it: the line applies to every credential kept in the manager.
+  expect(screen.getAllByText(ONE_MANAGER)).toHaveLength(2)
+  expect(screen.getAllByText(SECRET_LINE)).toHaveLength(2)
+  // Both rows show the one manager, so a change in either is the other's.
+  const [first, second] = screen.getAllByLabelText('Secret manager')
+  await userEvent.selectOptions(second, 'GCP Secret Manager')
+  expect(first).toHaveValue('gcp')
+  expect(getState().monitor.secretManager.kind).toBe('gcp')
+})
+
+test("a secret in a cluster's own list counts toward the line, though it is another list", async () => {
+  updateState((s) => withCluster(addCredential({ ...s, mode: 'advanced' }, 'v3'), testCluster(
+    'dc', 'Data center', '10.10.0.0/20',
+    { credentials: 'own', ownCredentials: [{ id: 'dc-cred-1', version: 'v3', secretName: 'snmp/dc-v3' }] },
+  )))
+  render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  expect(screen.getAllByText(ONE_MANAGER)).toHaveLength(1)
+})
+
+// The note on the choice of where an SNMPv3 credential is kept (phase 16, Task 13): on the first SNMPv3 row
+// of the setup's list, in an advanced setup, and never on a cluster's own list.
+const NOTE_TITLE = 'Kept in your secret manager'
+const cardTitles = () => screen.queryAllByLabelText(/^Note \d+: /)
+  .map((card) => card.getAttribute('aria-label')!.replace(/^Note \d+: /, ''))
+const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
+
+test("with notes on, the first SNMPv3 row's choice has the note, and no other row has one", () => {
+  setNotesOn(true)
+  updateState((s) => addCredential(addCredential(addCredential({ ...s, mode: 'advanced' }, 'v2c'), 'v3'), 'v3'))
+  render(<NotesLayout><CredentialsSection /></NotesLayout>)
+
+  expect(cardTitles()).toEqual([NOTE_TITLE])
+  // The pin is in the box round the first choice (the second row's is the one under the community's).
+  const box = pins()[0].parentElement!.parentElement!
+  expect(box).toContainElement(group('SNMPv3 user 2'))
+  expect(box).not.toContainElement(group('SNMPv3 user 3'))
+  expect(pins()).toHaveLength(1)
+  // The note is on the choice and not on the row: the row's title and fields stand outside the box.
+  expect(box).not.toContainElement(screen.getByText('2. SNMPv3 user'))
+})
+
+test('the note stays on the choice of the first SNMPv3 row while it moves to the secret manager', async () => {
+  setNotesOn(true)
+  advancedV3(); render(<NotesLayout><CredentialsSection /></NotesLayout>)
+  const box = pins()[0].parentElement!.parentElement!
+
+  await userEvent.click(inManager('SNMPv3 user 1'))
+
+  expect(cardTitles()).toEqual([NOTE_TITLE])
+  expect(pins()[0].parentElement!.parentElement).toBe(box)
+  expect(box).toContainElement(group('SNMPv3 user 1'))
+})
+
+test('a simple setup, a list of community strings and notes off have no pin on the choice', () => {
+  setNotesOn(true)
+  updateState((s) => addCredential(addCredential({ ...s, mode: 'simple' }, 'v2c'), 'v3'))
+  const simple = render(<NotesLayout><CredentialsSection /></NotesLayout>)
+  expect(cardTitles()).toEqual([])
+  simple.unmount()
+
+  updateState((s) => ({ ...s, mode: 'advanced', monitor: { ...s.monitor, credentials: [newCredential('cred-9', 'v2c')] } }))
+  const community = render(<NotesLayout><CredentialsSection /></NotesLayout>)
+  expect(cardTitles()).toEqual([])
+  community.unmount()
+
+  setNotesOn(false)
+  advancedV3(); render(<NotesLayout><CredentialsSection /></NotesLayout>)
+  expect(pins()).toHaveLength(0)
+  // The choice is there, as the second row, after the community string set above.
+  expect(group('SNMPv3 user 2')).toBeInTheDocument()
+})
+
+test("a cluster's own list, which is given no note, has no second pin", () => {
+  setNotesOn(true)
+  updateState((s) => ({ ...s, mode: 'advanced' }))
+  const edits: CredentialEdits = { add: vi.fn(), replace: vi.fn(), move: vi.fn(), remove: vi.fn() }
+  render(<NotesLayout><CredentialList credentials={[newCredential('own-1', 'v3')]} edits={edits} /></NotesLayout>)
+
+  // The list still offers the choice, as an advanced setup's cluster has it, but there is nothing to pin.
+  expect(group('SNMPv3 user 1')).toBeInTheDocument()
+  expect(pins()).toHaveLength(0)
+  expect(cardTitles()).toEqual([])
+})
+
+test("both lists at once give the note once: the setup's carries it and a cluster's does not", () => {
+  setNotesOn(true)
+  updateState((s) => withCluster(addCredential({ ...s, mode: 'advanced' }, 'v3'), testCluster(
+    'dc', 'Data center', '10.10.0.0/20',
+    { credentials: 'own', ownCredentials: [newCredential('dc-cred-1', 'v3')] },
+  )))
+  const edits: CredentialEdits = { add: vi.fn(), replace: vi.fn(), move: vi.fn(), remove: vi.fn() }
+  render(
+    <NotesLayout>
+      <CredentialsSection />
+      <CredentialList credentials={getState().monitor.clusters[0].ownCredentials} edits={edits} />
+    </NotesLayout>,
+  )
+
+  expect(screen.getAllByRole('radiogroup')).toHaveLength(2)
+  expect(cardTitles()).toEqual([NOTE_TITLE])
+  expect(pins()).toHaveLength(1)
 })

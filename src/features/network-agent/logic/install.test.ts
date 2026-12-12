@@ -37,7 +37,7 @@ import { advanceReplacement, joinToken, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { pickedSetup, startNewSetup } from './setups'
 import { advance } from './simulation'
-import { running, settle } from './testStates'
+import { live as liveState, running, secretLive, settle } from './testStates'
 import { AGENT_VERSION, UPGRADE_VERSION, offerUpgrade, upgradeAll } from './upgrade'
 
 // A setup with no region picked yet, which is how a new one is. No machine joins until one is, so most
@@ -400,6 +400,20 @@ test("the command's options are the setup's proxy, its registry and the version 
   // Clusters come from the machine the command is for, so only a caller that has them passes them.
   expect(commandOptions(set, ['stores-north']).clusters).toEqual(['stores-north'])
   expect('clusters' in commandOptions(set)).toBe(false)
+})
+
+// A credential in force that is kept in the setup's secret manager adds its access settings to every
+// command, step 1's and a cluster's alike, and one kept in New Relic adds nothing.
+test('every command of a setup that keeps a secret carries them, a cluster\'s too', () => {
+  const s = secretLive()
+  expect(commandOptions(s).secrets).toEqual({ kind: 'aws', vaultName: '', projectId: '' })
+  expect(installCommand('t', commandOptions(s))).toContain('  -e AWS_REGION=$YOUR_AWS_REGION \\')
+  const cluster = installCommand('t', commandOptions(s, ['data-center'])).split('\n')
+  expect(cluster).toContain('  -e NR_CLUSTERS=data-center \\')
+  expect(cluster).toContain('  -e AWS_REGION=$YOUR_AWS_REGION \\')
+  expect(cluster.indexOf('  -e NR_CLUSTERS=data-center \\')).toBeLessThan(cluster.indexOf('  -e AWS_REGION=$YOUR_AWS_REGION \\'))
+  expect(installCommand('t', commandOptions(liveState()))).not.toContain('AWS_')
+  expect('secrets' in commandOptions(liveState())).toBe(false)
 })
 
 test('the command names the new version only once the upgrade has finished', () => {

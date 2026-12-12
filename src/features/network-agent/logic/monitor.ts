@@ -1,5 +1,5 @@
 import {
-  LAB_POLLING_DEFAULTS, LAB_TARGETS_TEXT, SAMPLE_CREDENTIALS, SAMPLE_IP_EXCLUSION,
+  LAB_POLLING_DEFAULTS, LAB_TARGETS_TEXT, SAMPLE_CREDENTIALS, SAMPLE_IP_EXCLUSION, SAMPLE_SECRET,
   SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
 import type {
@@ -10,6 +10,7 @@ import { credentialProblem, newCredential, type SnmpCredential } from './credent
 import { seqPastIds } from './ids'
 import { ruleKey } from './ruleKey'
 import { runsOf, scannedRuns, sizeOfRuns } from './scanRuns'
+import { secretManagerProblem } from './secretManagers'
 import { setupIdNumber } from './setupNames'
 import {
   discoveryEstimate, ipToNumber, parseTargets, parseVolume, type TargetEntry, type TargetProblem,
@@ -201,13 +202,28 @@ function isFirstSetup(s: NetworkAgentState): boolean {
   return seq === null || seq === 1
 }
 
+// The sample's credentials and secret manager as the fill sets them, the credentials as copies so the
+// saved state never shares an object with the sample data. In an advanced setup the SNMPv3 user (cred-2)
+// is kept in the sample's secret manager, AWS Secrets Manager: only the secret's name is saved, and the
+// manager is AWS with no vault or project. A simple setup has no secret manager to choose, so its fill
+// types the user in and leaves the manager as the customer has it. Production's and the Lab's both fill
+// this, since both fill the sample's credentials.
+function sampleKeeping(s: NetworkAgentState): Pick<MonitorState, 'credentials' | 'secretManager'> {
+  if (s.mode !== 'advanced') {
+    return { credentials: SAMPLE_CREDENTIALS.map((c) => ({ ...c })), secretManager: s.monitor.secretManager }
+  }
+  const credentials = SAMPLE_CREDENTIALS.map((c): SnmpCredential =>
+    c.version === 'v3' ? { id: c.id, version: 'v3', secretName: SAMPLE_SECRET.name } : { ...c },
+  )
+  return { credentials, secretManager: { kind: SAMPLE_SECRET.kind, vaultName: '', projectId: '' } }
+}
+
 // Production's sample: the sample ranges and credentials, flow and syslog on with 12,000 flow
 // records and 3,000 syslog messages a second expected. Its IP exclusion (10.10.30.0/24, the lab's 64
 // devices) is set along with them, in place of the IP exclusions there were: it is a `range` rule,
 // which lives in the review slice with the rules of step 4 (see withSampleIpExclusion).
 function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
-  // Copies, so the saved state never shares an object with the sample data.
-  const credentials = SAMPLE_CREDENTIALS.map((c) => ({ ...c }))
+  const { credentials, secretManager } = sampleKeeping(s)
   const monitor: MonitorState = {
     targetsText: SAMPLE_TARGETS_TEXT,
     neverScanText: '',
@@ -223,6 +239,7 @@ function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
     nextClusterSeq: s.monitor.nextClusterSeq,
     // Off until phase 11's fill turns it on.
     traps: false,
+    secretManager,
   }
   const review = withSampleIpExclusion(s.review)
   return sameJson(monitor, s.monitor) && sameJson(review, s.review) ? s : { ...s, monitor, review }
@@ -253,7 +270,7 @@ function withSampleIpExclusion(review: ReviewState): ReviewState {
 // chose for single devices. Discovery finds 68 devices, and the plan is 1 SNMP machine and the
 // failover machine.
 function fillLabSample(s: NetworkAgentState): NetworkAgentState {
-  const credentials = SAMPLE_CREDENTIALS.map((c) => ({ ...c }))
+  const { credentials, secretManager } = sampleKeeping(s)
   const monitor: MonitorState = {
     targetsText: LAB_TARGETS_TEXT,
     neverScanText: '',
@@ -268,6 +285,7 @@ function fillLabSample(s: NetworkAgentState): NetworkAgentState {
     nextClusterSeq: s.monitor.nextClusterSeq,
     // Off until phase 11's fill turns it on.
     traps: false,
+    secretManager,
   }
   const rules = s.review.rules.filter(({ kind }) => kind !== 'range')
   const review = { ...s.review, rules }
@@ -366,9 +384,10 @@ export const clusterNoCredential = (name: string) =>
 // first problem is returned, in the order the customer meets them: something to scan, then lines
 // to correct in any box of the setup or of a cluster, then the clusters (a cluster with no ranges,
 // clusters that overlap, a cluster with its own list and no complete credential in it), then a
-// credential, then a Yes without its volume (flow first), and last the clusters keeping more than
-// the setup expects. One complete credential is enough, so an unfinished one beside it does not hold
-// this back. A No needs no volume, whatever its box still holds.
+// credential, then the vault or project a secret manager needs once a credential is kept in it
+// (secretManagerProblem), then a Yes without its volume (flow first), and last the clusters keeping
+// more than the setup expects. One complete credential is enough, so an unfinished one beside it does
+// not hold this back. A No needs no volume, whatever its box still holds.
 export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   const reads = readClusters(s)
   const { entries, problems, excluded, ipCount } = targetsFrom(s, reads)
@@ -401,8 +420,25 @@ export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   )
   if (uncredentialed !== undefined) return clusterNoCredential(uncredentialed.name)
   if (!s.monitor.credentials.some((c) => credentialProblem(c) === null)) return NEED_CREDENTIAL
+  const secretProblem = secretManagerProblem(s)
+  if (secretProblem !== null) return secretProblem
   const { flow, flowRate, syslog, syslogRate } = s.monitor
   if (flow && parseVolume(flowRate) === null) return NEED_FLOW_VOLUME
   if (syslog && parseVolume(syslogRate) === null) return NEED_SYSLOG_VOLUME
   return keptVolumeProblem(s)
+}
+
+// Why a live step 2 can't be applied while a credential in it is unfinished, or null when none is: "Finish or
+// remove the unfinished SNMP credential." (credentials when there are several), counted over the setup's list
+// and the own list of each cluster that uses one. Start discovery lets an unfinished credential stand beside a
+// complete one, because it takes only the complete ones, so its words (NEED_CREDENTIAL, "Add at least one
+// complete...") would be false here; but applying the change does the same dropping: it takes the unfinished
+// credential out of the tried list, and the devices that answered to it no longer answer to any. A cluster's
+// own list that the cluster isn't using is not in force, so it is not asked about.
+export function unfinishedCredentialProblem(s: NetworkAgentState): string | null {
+  const unfinished = (list: readonly SnmpCredential[]) => list.filter((c) => credentialProblem(c) !== null).length
+  const count = unfinished(s.monitor.credentials) +
+    s.monitor.clusters.reduce((n, c) => n + (c.credentials === 'own' ? unfinished(c.ownCredentials) : 0), 0)
+  if (count === 0) return null
+  return `Finish or remove the unfinished SNMP credential${count === 1 ? '' : 's'}.`
 }

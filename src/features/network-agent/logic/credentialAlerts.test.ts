@@ -13,10 +13,11 @@ import { buildInventory } from './inventory'
 import type { Device } from './inventory'
 import { monitoredLoads, snmpLoads } from './load'
 import { addCredential, moveCredential, removeCredential, replaceCredential, setSyslog } from './monitor'
+import { cutSecretAccess } from './secretAccess'
 import { startSetup } from './setup'
 import { formatCount } from './targets'
 import {
-  MONITORING_STARTED, changeCluster, filledSample, live, withClustersLive, withPingOnly,
+  MONITORING_STARTED, changeCluster, filledSample, live, secretLive, withClustersLive, withPingOnly,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -70,6 +71,19 @@ test('the device that switched is no device problem, and nothing is said before 
 test('the alerts of a state are worked out once and kept', () => {
   const s = changeDeviceCredentials(lived())
   expect(credentialAlerts(s)).toBe(credentialAlerts(s))
+})
+
+// One cause, one alert: the machine's own (secretAlerts, secretAccess.ts) says the devices moved on, so the
+// per-device alerts and problems, which read what each device answered to before, say nothing of them.
+test('a machine cut off from its secret raises no credential alert or device problem of its own', () => {
+  const s = secretLive()
+  const cut = cutSecretAccess(s)
+  expect(cut.fleet.secretUnreadable).toHaveLength(1)
+  expect(credentialAlerts(cut)).toEqual(credentialAlerts(s))
+  expect(credentialAlerts(cut)).toEqual([])
+  expect(problems(cut).filter(({ kind }) => kind === 'device')).toEqual(
+    problems(s).filter(({ kind }) => kind === 'device'),
+  )
 })
 
 test('the Demo records one device as switched and one as answering none, and keeps the others', () => {
@@ -274,6 +288,30 @@ test('removing community 1 and adding the same community back raises nothing onc
   expect(first.monitor.credentials.map((c) => c.id)).toEqual(['cred-3', 'cred-2'])
   expect(credentialAlerts(first)).toEqual([])
   expect(problems(first).some((p) => p.text.includes('stopped answering'))).toBe(false)
+})
+
+// A credential kept in a secret manager matches as the user the secret holds (the sample's nr-poller), and
+// answers are told apart by list and match, so moving a live credential into or out of the manager changes no
+// device's answer and raises no "stopped answering" or credential-switch alert, once saved (09's rule with 16's).
+test('moving cred-2 into a secret manager, and out of it again, raises no credential alert once saved', () => {
+  const secret: SnmpCredential = { id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' }
+  const noAlert = (s: NetworkAgentState) => {
+    expect(credentialAlerts(s)).toEqual([])
+    expect(problems(s).some((p) => p.text.includes('stopped answering') || p.text.includes('answer to any of')))
+      .toBe(false)
+  }
+
+  const into = saved(replaceCredential(lived(), secret))
+  expect(into.monitor.credentials[1]).toEqual(secret)
+  expect(into.discovery.snapshot).not.toBe(lived().discovery.snapshot) // the save did apply
+  noAlert(into)
+
+  const out = saved(replaceCredential(into, USER))
+  expect(out.monitor.credentials[1]).toEqual(USER)
+  expect(out.discovery.snapshot).not.toBe(into.discovery.snapshot)
+  noAlert(out)
+  // Nor does the sample that starts in the manager, moved to a typed user the secret holds.
+  noAlert(saved(replaceCredential(secretLive(), USER)))
 })
 
 test('a credential re-added and then edited in place to another community is a switch', () => {

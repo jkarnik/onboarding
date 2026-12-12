@@ -3,10 +3,10 @@ import type { DraftModelId } from '../data/profiles'
 import { eventDevices } from '../data/scheduled'
 import type {
   Cluster, DiscoverySnapshot, DraftProgress, ExtraScan, ListenerAnswers, MonitorState,
-  NetworkAgentState, SnapshotCluster,
+  NetworkAgentState, SecretManagerSettings, SnapshotCluster,
 } from '../types'
 import { clustersInForce, credentialsInForce } from './clusters'
-import { credentialProblem } from './credentials'
+import { credentialProblem, inSecretManager } from './credentials'
 import type { SnmpCredential } from './credentials'
 import { NO_MATCH, acceptsMatch, credentialMatch, matchKey } from './deviceCredentials'
 import { buildInventory, ipFromNumber } from './inventory'
@@ -286,9 +286,11 @@ function fingerprintOf(text: string): string {
 }
 
 // What tells one credential from another, field by field in a fixed order, so that the same credential
-// built again with its keys in another order is the same.
+// built again with its keys in another order is the same. A secret's name is trimmed, as the commands
+// read it, so a space typed at either end is no change.
 function credentialParts(c: SnmpCredential): string[] {
   if (c.version === 'v2c') return [c.version, c.id, c.community]
+  if (inSecretManager(c)) return [c.version, c.id, 'secret', c.secretName.trim()]
   return [c.version, c.id, c.user, c.authProtocol, c.authPassphrase, c.privProtocol, c.privPassphrase]
 }
 
@@ -307,15 +309,32 @@ function snapshotCluster(c: Cluster): SnapshotCluster {
   }
 }
 
+// What tells one secret manager from another, as far as the commands read it: its kind and the one name
+// that goes with the kind (the vault's for Azure, the project's for GCP), AWS needing neither. The name
+// of the other cloud is kept in the state but read by nothing, so it is no change when it is typed.
+// The name is trimmed, as the commands read it, so a space typed at either end is no change either.
+// The machines that must run their command again tell one command's settings from another's by it too
+// (secretSettingsKey, secretAccess.ts).
+export function managerParts(m: SecretManagerSettings): string[] {
+  if (m.kind === 'azure') return [m.kind, m.vaultName.trim()]
+  return m.kind === 'gcp' ? [m.kind, m.projectId.trim()] : [m.kind]
+}
+
 // The fingerprint of the credentials step 2 tries: the setup's complete ones, then, for each cluster
 // with a list of its own, its id and its own complete ones, so one edited in place anywhere changes it.
-// A setup whose clusters all try the setup's list has the fingerprint it had before clusters.
-function credentialsFingerprintOf(complete: readonly SnmpCredential[], clusters: readonly Cluster[]): string {
+// A setup whose clusters all try the setup's list has the fingerprint it had before clusters. While a
+// complete credential, the setup's or a cluster's own, is kept in the secret manager, the manager joins
+// the text last, so that a setup with none has the fingerprint it had before secret managers.
+function credentialsFingerprintOf(
+  complete: readonly SnmpCredential[], clusters: readonly Cluster[], manager: SecretManagerSettings,
+): string {
   const setup = complete.map(credentialParts)
   const own = clusters
     .filter((c) => c.credentials === 'own')
     .map((c) => [c.id, completeOwn(c).map(credentialParts)])
-  return fingerprintOf(JSON.stringify(own.length === 0 ? setup : [setup, own]))
+  const lists = own.length === 0 ? setup : [setup, own]
+  const inManager = [...complete, ...clusters.flatMap(completeOwn)].some(inSecretManager)
+  return fingerprintOf(JSON.stringify(inManager ? [lists, managerParts(manager)] : lists))
 }
 
 // What `of` makes of each complete credential, the setup's and each cluster's own, by the key matchKey
@@ -333,8 +352,11 @@ function byCredential(
   return kept
 }
 
-// A credential's fingerprint on its own.
-const credentialFingerprintOf = (c: SnmpCredential): string => fingerprintOf(JSON.stringify(credentialParts(c)))
+// A credential's fingerprint on its own. One kept in the secret manager has the manager's parts with it,
+// so that changing the manager is told like a credential edited in place (history.ts, credentialsDiffer),
+// and one that is not kept there has the fingerprint it had before secret managers.
+const credentialFingerprintOf = (manager: SecretManagerSettings) => (c: SnmpCredential): string =>
+  fingerprintOf(JSON.stringify(inSecretManager(c) ? [credentialParts(c), managerParts(manager)] : credentialParts(c)))
 
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
 // credentials in the order they are tried, and the flow, syslog and traps answers. It also keeps a fingerprint
@@ -349,7 +371,9 @@ const credentialFingerprintOf = (c: SnmpCredential): string => fingerprintOf(JSO
 // snapshot in force is what step 2's button would save (liveSaveLine in history.ts words it once
 // live).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
-  const { targetsText, neverScanText, credentials, flow, syslog, traps, flowRate, syslogRate, clusters } = s.monitor
+  const {
+    targetsText, neverScanText, credentials, flow, syslog, traps, flowRate, syslogRate, clusters, secretManager,
+  } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
   return {
     targetsText,
@@ -358,12 +382,12 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     flow,
     syslog,
     traps,
-    credentialsFingerprint: credentialsFingerprintOf(complete, clusters),
+    credentialsFingerprint: credentialsFingerprintOf(complete, clusters, secretManager),
     flowRate,
     syslogRate,
     clusters: clusters.map(snapshotCluster),
     credentialMatches: byCredential(complete, clusters, credentialMatch),
-    credentialFingerprints: byCredential(complete, clusters, credentialFingerprintOf),
+    credentialFingerprints: byCredential(complete, clusters, credentialFingerprintOf(secretManager)),
   }
 }
 

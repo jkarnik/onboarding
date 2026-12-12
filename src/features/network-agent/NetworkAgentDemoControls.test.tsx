@@ -33,6 +33,7 @@ import {
 } from './logic/roleCapacity'
 import { roleOf } from './logic/roles'
 import { addressOfMachine, clusterAddresses } from './logic/routing'
+import { rerunMachines, secretAlerts } from './logic/secretAccess'
 import { ipToNumber } from './logic/targets'
 import { addScheduled, runDiscoveryNow, triggerScheduledDiscovery } from './logic/scheduled'
 import { startSetup } from './logic/setup'
@@ -41,7 +42,7 @@ import { advance } from './logic/simulation'
 import {
   DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, dcFlow, dcJoined, dcLive,
   discovered, filledSample, lastMachine, live, liveCompany, liveOver, nameOf, running, sampleReady,
-  savedAs, settle, smallClusters, startedFleet, withClustersLive, withDataCenter, withMachines, withStatus,
+  savedAs, secretLive, settle, smallClusters, startedFleet, withClustersLive, withDataCenter, withMachines, withStatus,
 } from './logic/testStates'
 import { sendTraps, trapsInForce } from './logic/traps'
 import {
@@ -66,6 +67,9 @@ const addMachineButton = () => screen.getByRole('button', { name: 'Add a machine
 const triggerButton = () => screen.getByRole('button', { name: 'Trigger a scheduled discovery' })
 const credentialButton = () =>
   screen.getByRole('button', { name: 'Change a credential on the devices' })
+const cutButton = () => screen.getByRole('button', { name: "A machine can't read a secret" })
+const rerunButton = () =>
+  screen.getByRole('button', { name: 'Run the command again on the listed machines' })
 const offerButton = () => screen.getByRole('button', { name: 'Offer an upgrade' })
 const releaseButton = () =>
   screen.getByRole('button', { name: "Release a version that isn't in the company's registry yet" })
@@ -1446,6 +1450,81 @@ test('Change a credential on the devices is off until monitoring has started, an
     },
   ])
   expect(credentialButton()).toBeDisabled()
+})
+
+// "A machine can't read a secret" (16): the first SNMP polling machine whose devices answer to a credential
+// kept in the secret manager can't read it any more, so the Overview has one alert for it. It waits for
+// monitoring to start and for a credential kept in a secret manager, and once a machine is cut off there
+// is nothing left for it to do.
+test("A machine can't read a secret is on in a live setup that keeps one, and off once pressed", async () => {
+  const user = userEvent.setup()
+  updateState(() => secretLive())
+  render(<NetworkAgentDemoControls />)
+  expect(cutButton()).toBeEnabled()
+  expect(secretAlerts(getState())).toEqual([])
+
+  await user.click(cutButton())
+
+  expect(getState().fleet.secretUnreadable).toEqual(['nyc-netagent-01'])
+  expect(secretAlerts(getState())).toHaveLength(1)
+  expect(cutButton()).toBeDisabled()
+})
+
+test("A machine can't read a secret is off with nothing kept in a secret manager, and until monitoring has started", () => {
+  updateState(() => live())
+  const kept = render(<NetworkAgentDemoControls />)
+  expect(getState().golive.started).toBe(true)
+  expect(cutButton()).toBeDisabled()
+  kept.unmount()
+
+  // The sample's credentials are filled in and one is kept in the secret manager, but the setup is not live.
+  updateState(() => fillSampleMonitor(connectInRegion(startSetup({ ...initialState(), mode: 'advanced' }))))
+  render(<NetworkAgentDemoControls />)
+  expect(getState().golive.started).toBe(false)
+  expect(cutButton()).toBeDisabled()
+})
+
+// "Run the command again on the listed machines" (16): each machine that ran its install command before it
+// had the secret manager's access settings runs it again, so the list of them empties. The list shows on
+// step 1 as well, so the control needs no start: it is off only while its reducer changes nothing.
+const listedFirst = (s: NetworkAgentState): NetworkAgentState =>
+  ({ ...s, fleet: { ...s.fleet, commandRerun: { 'nyc-netagent-01': '' } } })
+
+test('Run the command again on the listed machines is on with a machine listed, and off once it is empty', async () => {
+  const user = userEvent.setup()
+  updateState(() => listedFirst(secretLive()))
+  render(<NetworkAgentDemoControls />)
+  expect(rerunMachines(getState())).toEqual(['nyc-netagent-01'])
+  expect(rerunButton()).toBeEnabled()
+
+  await user.click(rerunButton())
+
+  expect(rerunMachines(getState())).toEqual([])
+  expect(rerunButton()).toBeDisabled()
+})
+
+// Step 1 lists the machines before monitoring starts, so the control must work there too: it reads
+// the reducer alone, with no start check.
+test('Run the command again on the listed machines is on before monitoring starts', async () => {
+  const user = userEvent.setup()
+  const planned = fillSampleMonitor(connectInRegion(startSetup({ ...initialState(), mode: 'advanced' })))
+  updateState(() => listedFirst(planned))
+  render(<NetworkAgentDemoControls />)
+  expect(getState().golive.started).toBe(false)
+  expect(rerunMachines(getState())).toEqual(['nyc-netagent-01'])
+  expect(rerunButton()).toBeEnabled()
+
+  await user.click(rerunButton())
+
+  expect(rerunMachines(getState())).toEqual([])
+  expect(rerunButton()).toBeDisabled()
+})
+
+test('Run the command again on the listed machines is off with no machine listed', () => {
+  updateState(() => secretLive())
+  render(<NetworkAgentDemoControls />)
+  expect(rerunMachines(getState())).toEqual([])
+  expect(rerunButton()).toBeDisabled()
 })
 
 // "Send traps" (step 7): the setup takes 1,204 more traps today, and three senders no setup monitors join

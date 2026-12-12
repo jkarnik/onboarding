@@ -3,14 +3,17 @@ import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState, SetupStepKey } from '../types'
 import { clustersInForce } from './clusters'
 import { addCluster, removeCluster } from './clusterEdits'
+import { keepCredential } from './credentials'
 import { setRegistrySource } from './install'
 import { joinMachine } from './joining'
+import { addCredential, replaceCredential } from './monitor'
 import { setOverride } from './polling'
+import { secretCredentials } from './secretManagers'
 import {
   OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, advancedInUse, completeStep, isSetupStepKey,
   isStepReachable, previousStep, setSetupMode, setupPath, simpleRefusal, startSetup, stepIndex,
 } from './setup'
-import { customizedOf, discovered, withClustersLive } from './testStates'
+import { customizedOf, discovered, filledSample, secretLive, withClustersLive } from './testStates'
 
 // A demo partway through setup, built directly so these tests don't depend on startSetup.
 const inSetup = (currentStep: SetupStepKey): NetworkAgentState => ({
@@ -251,4 +254,64 @@ test('a removed cluster that had no machine lets the live setup go back to simpl
   expect(none.golive.started).toBe(true)
   expect(advancedInUse(none)).toEqual([])
   expect(setSetupMode(none, 'simple').mode).toBe('simple')
+})
+
+// A credential kept in a secret manager keeps a setup advanced (phase 16): a simple setup has no choice of
+// where an SNMPv3 credential is kept, so it could never move one back. The advanced fill of the sample
+// keeps cred-2 in AWS Secrets Manager, which is what these start from.
+const kept = (): NetworkAgentState =>
+  filledSample(setSetupMode(startSetup(initialState()), 'advanced'))
+const cred2BackInNewRelic = (s: NetworkAgentState): NetworkAgentState => {
+  const cred2 = s.monitor.credentials.find((c) => c.id === 'cred-2')
+  if (cred2 === undefined) throw new Error('the sample has no cred-2')
+  return replaceCredential(s, keepCredential(cred2, 'new-relic'))
+}
+
+test('a credential kept in the secret manager refuses the switch to simple, and says so', () => {
+  const s = kept()
+  expect(advancedInUse(s)).toEqual(['the secret manager'])
+  expect(simpleRefusal(s)).toBe('Keep every SNMPv3 credential in New Relic first.')
+  expect(setSetupMode(s, 'simple')).toBe(s)
+})
+
+// The secret manager is not a part to remove, so the refusal tells what to do with the credentials in its own
+// sentence, after the parts to remove: the registry and the polling overrides keep their sentence.
+test('with the company registry and the polling overrides, the credentials come last, in a sentence of their own', () => {
+  const withRegistry = setRegistrySource(kept(), 'company')
+  expect(simpleRefusal(withRegistry)).toBe(
+    'Remove the company registry first. Keep every SNMPv3 credential in New Relic first.',
+  )
+  expect(setSetupMode(withRegistry, 'simple')).toBe(withRegistry)
+  const all = setOverride(addCluster(withRegistry, 'West'), 'ruckus-icx', 'snmp', 30)
+  expect(advancedInUse(all)).toEqual(
+    ['the cluster', 'the company registry', 'the secret manager', 'the polling overrides'],
+  )
+  expect(simpleRefusal(all)).toBe(
+    'Remove the cluster, the company registry and the polling overrides first. ' +
+    'Keep every SNMPv3 credential in New Relic first.',
+  )
+})
+
+test('the switch to simple goes through once cred-2 is back in New Relic', () => {
+  const back = cred2BackInNewRelic(kept())
+  expect(advancedInUse(back)).toEqual([])
+  expect(simpleRefusal(back)).toBeNull()
+  expect(setSetupMode(back, 'simple').mode).toBe('simple')
+})
+
+// Once discovery is done a credential step 2 added since is not in force until it is saved, but the next Save
+// would put it in force in a setup that offers no choice of where it is kept, so a secret that step 2 holds
+// counts as well, as a cluster added and not saved does. A credential moved back to New Relic acts at once.
+test('a secret that step 2 holds and has not saved refuses the switch, and one moved back does not', () => {
+  const live = secretLive()
+  expect(advancedInUse(live)).toEqual(['the secret manager'])
+  expect(advancedInUse(cred2BackInNewRelic(live))).toEqual([])
+  // The sample as discovered, with a third credential added to step 2 and kept in the secret manager.
+  const base = { ...discovered(), mode: 'advanced' as const }
+  const added = replaceCredential(addCredential(base, 'v3'), {
+    id: `cred-${base.monitor.nextCredentialSeq}`, version: 'v3', secretName: 'snmp/acme-retail-v3',
+  })
+  expect(secretCredentials(added)).toEqual([])
+  expect(advancedInUse(added)).toEqual(['the secret manager'])
+  expect(setSetupMode(added, 'simple')).toBe(added)
 })

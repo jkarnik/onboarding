@@ -1,6 +1,7 @@
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, type SnmpCredential } from '../logic/credentials'
+import { isSecretManagerKind } from '../logic/secretManagers'
 import { hasText, nameKey } from '../logic/setupNames'
-import type { Cluster, MonitorState } from '../types'
+import type { Cluster, MonitorState, SecretManagerSettings } from '../types'
 import { booleanOr, isOneOf, isRecord, nextSeqOr, stringOr } from './normalizeHelpers'
 
 // The monitor part of the saved state: what the customer told us on step 2. The rules every
@@ -9,13 +10,15 @@ import { booleanOr, isOneOf, isRecord, nextSeqOr, stringOr } from './normalizeHe
 // The credential a saved value stands for, built again from its known fields, or null when it is
 // not whole. credentialProblem and credentialLabel trust the shape they are given, so a value with
 // a field missing or of the wrong kind, or with a version or protocol that is not on the lists,
-// would crash or mislead the screen. Fields that are not part of a credential are not kept.
+// would crash or mislead the screen. Fields that are not part of a credential are not kept: a v3
+// credential with a secret name is one kept in a secret manager, and loads as the secret alone.
 function normalizeCredential(v: unknown): SnmpCredential | null {
   if (!isRecord(v)) return null
-  const { id, version, community, user, authPassphrase, privPassphrase } = v
+  const { id, version, community, secretName, user, authPassphrase, privPassphrase } = v
   if (typeof id !== 'string') return null
   if (version === 'v2c') return typeof community === 'string' ? { id, version, community } : null
   if (version !== 'v3') return null
+  if (secretName !== undefined) return typeof secretName === 'string' ? { id, version, secretName } : null
   const { authProtocol, privProtocol } = v
   if (
     typeof user !== 'string' ||
@@ -136,6 +139,19 @@ function normalizeClusters(
   return numberClusters(wholeClusters(list), isClusterSeq(savedNext) ? savedNext : initial.nextClusterSeq)
 }
 
+// The setup's secret manager. Each of its three fields is repaired on its own: a kind that is not one
+// of the managers (isSecretManagerKind) takes `initial`'s, and a vault name or project ID that is not
+// text comes back empty. Both are kept as typed, whichever kind is picked, as the volumes are. A save
+// from before the secret manager, or one that is not a record, takes `initial`'s.
+function normalizeSecretManager(saved: unknown, initial: SecretManagerSettings): SecretManagerSettings {
+  if (!isRecord(saved)) return initial
+  return {
+    kind: isSecretManagerKind(saved.kind) ? saved.kind : initial.kind,
+    vaultName: stringOr(saved.vaultName, ''),
+    projectId: stringOr(saved.projectId, ''),
+  }
+}
+
 export function normalizeMonitor(saved: unknown, initial: MonitorState): MonitorState {
   if (!isRecord(saved)) return initial
   const credentials = normalizeCredentials(saved.credentials, initial.credentials)
@@ -154,5 +170,6 @@ export function normalizeMonitor(saved: unknown, initial: MonitorState): Monitor
     clusters,
     nextClusterSeq,
     traps: booleanOr(saved.traps, initial.traps),
+    secretManager: normalizeSecretManager(saved.secretManager, initial.secretManager),
   }
 }
