@@ -932,15 +932,16 @@ test('before discovery is done the line has no count, and with no IP exclusion t
 })
 
 // filledSample (logic/testStates.ts) is the sample as a save from before 2026-11-30 holds it: the fill,
-// which sets only step 2's IP exclusion, then the sample's three rules and a rule counter past them. It
-// holds whatever the fill sets of the three, so the tests that build the sample need no change when the
-// fill sets less of them.
+// which then set only step 2's IP exclusion, with the setup's own clusters and traps off, then the
+// sample's three rules and a rule counter past them. It holds whatever the fill sets of the three, so
+// the tests that build the sample need no change when the fill sets more or less of them.
 test("filledSample is the fill with the sample's three exclusions, and a reducer", () => {
   const fresh = connectInRegion(startSetup(initialState()))
   const filled = filledSample(fresh)
 
-  // A new setup gets the fill's step 2, and the three rules, copies, at a counter past them.
-  expect(filled.monitor).toEqual(fillSampleMonitor(fresh).monitor)
+  // A new setup gets the fill's step 2, with traps off as they were, and the three rules, copies, at a
+  // counter past them.
+  expect(filled.monitor).toEqual({ ...fillSampleMonitor(fresh).monitor, traps: false })
   expect(filled.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
   expect(filled.review.rules[0]).not.toBe(SAMPLE_EXCLUSION_RULES[0])
   expect(filled.review.rules[2]).not.toBe(SAMPLE_EXCLUSION_RULES[2])

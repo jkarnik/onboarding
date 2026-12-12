@@ -97,14 +97,17 @@ export const MONITORING_STARTED = {
   golive: { started: true, baseline: null },
 }
 
-// The presenter's whole sample: the fill of step 2 (fillSampleMonitor), then the review slice set to
-// the three rules of the sample (SAMPLE_EXCLUSION_RULES), rule-1 to rule-3, with the rule counter past
-// them. The fill alone sets only step 2's IP exclusion and the Demo's button adds step 4's two rules,
-// but a save from before 2026-11-30 holds all three (Decision 7), and this builds that save. Tests that
-// need the whole sample build it with this and not with the fill, so what they expect (344 devices
-// excluded, 9,870 monitored, rule-4 as the next id) holds whatever the fill sets. Outside setup, and
-// for a second setup, whose Lab sample has none of the three rules, it is exactly what the fill gives.
-// The tests of the fill itself call fillSampleMonitor.
+// The presenter's whole sample as a save from before 2026-11-30 holds it: the fill of step 2
+// (fillSampleMonitor) with the setup's own clusters and cluster counter put back and traps off, which
+// is all the fill of that day set, then the review slice set to the three rules of the sample
+// (SAMPLE_EXCLUSION_RULES), rule-1 to rule-3, with the rule counter past them. The fill now also gives
+// an advanced setup Acme's four clusters and turns traps on, and the Demo's button adds step 4's two
+// rules, but those saves hold neither the clusters nor traps on. Tests that need the whole sample build
+// it with this and not with the fill, so what they expect (344 devices excluded, 9,870 monitored, no
+// clusters, rule-4 as the next id) holds whatever the fill sets, and a test that wants a cluster or
+// traps adds them itself. Outside setup, and for a second setup, whose Lab sample has neither the
+// clusters nor the three rules, it is exactly what the fill gives. The tests of the fill itself call
+// fillSampleMonitor.
 export function filledSample(s: NetworkAgentState): NetworkAgentState {
   const filled = fillSampleMonitor(s)
   if (filled.status !== 'setup') return filled
@@ -112,12 +115,17 @@ export function filledSample(s: NetworkAgentState): NetworkAgentState {
   // the Lab's to any other, as monitor.ts has it.
   const seq = setupIdNumber(filled.id)
   if (seq !== null && seq !== 1) return filled
+  // The setup's own clusters and counter, and traps off, as that fill left them.
+  const { clusters, nextClusterSeq } = s.monitor
+  const monitor = { ...filled.monitor, clusters, nextClusterSeq, traps: false }
   // Copies, so no state shares an object with the sample data. The counter never moves back.
   const rules = SAMPLE_EXCLUSION_RULES.map((rule) => ({ ...rule }))
   const past = seqPastIds(rules.map(({ id }) => id), 'rule')
   const nextRuleSeq = Math.max(filled.review.nextRuleSeq, past)
   const review = { ...filled.review, rules, nextRuleSeq }
-  return JSON.stringify(review) === JSON.stringify(filled.review) ? filled : { ...filled, review }
+  const whole = { ...filled, monitor, review }
+  if (JSON.stringify(whole) === JSON.stringify(s)) return s
+  return JSON.stringify(whole) === JSON.stringify(filled) ? filled : whole
 }
 
 // A demo whose monitoring has started and whose first discovery has run to its end over the given
