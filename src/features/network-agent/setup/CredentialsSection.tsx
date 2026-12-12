@@ -41,8 +41,10 @@ const SETUP_EDITS: CredentialEdits = {
   remove: (id) => updateState((s) => removeCredential(s, id)),
 }
 
+// No margin under the card: step 2 puts the 20px on a box outside this card's note (StepMonitor), so the
+// note's card, which follows this one inside the note's box, sits 8px under it and not 28.
 const PANEL: CSSProperties = {
-  margin: '0 0 20px', padding: '12px 16px',
+  padding: '12px 16px',
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 

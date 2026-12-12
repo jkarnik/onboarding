@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
@@ -20,6 +20,12 @@ import { FlowSyslogSection } from './FlowSyslogSection'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
 import { TargetsSection } from './TargetsSection'
+
+// The 20px under the cards of ranges and exclusions and of credentials is on a box outside their notes, as
+// the volumes' is (FlowSyslogSection), and not on the last card inside. A note's card follows what it notes
+// inside the note's box, so a margin on that card would keep the note's card 20px off, where a card sits 8px
+// under what it notes. The ranges card keeps its own 20px above the exclusions card: they share one box.
+const SPACE: CSSProperties = { margin: '0 0 20px' }
 
 // What the footer's main button says once the first discovery is done, by what pressing it would do: once
 // live, and in setup, where a change that scans nothing new is applied on the way on to step 3.
@@ -160,13 +166,17 @@ export function StepMonitor({ onBack, onContinue }: StepProps) {
         Discovery needs the ranges to scan and the credentials to try, and the volume of any flow or syslog you
         collect.
       </p>
-      <Noted note={SETUP_NOTES.monitorExclusions}>
-        <TargetsSection />
-        <IpExclusions />
-      </Noted>
-      <Noted note={SETUP_NOTES.monitorCredentials}>
-        <CredentialsSection />
-      </Noted>
+      <div style={SPACE}>
+        <Noted note={SETUP_NOTES.monitorExclusions}>
+          <TargetsSection />
+          <IpExclusions />
+        </Noted>
+      </div>
+      <div style={SPACE}>
+        <Noted note={SETUP_NOTES.monitorCredentials}>
+          <CredentialsSection />
+        </Noted>
+      </div>
       <FlowSyslogSection />
       {state.mode === 'advanced' && <ClustersSection onOpen={openCluster} />}
       {saves ? (

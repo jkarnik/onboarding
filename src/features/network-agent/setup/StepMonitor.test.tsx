@@ -1260,3 +1260,37 @@ test('notes off takes the four notes away and leaves step 2 as it was', async ()
   expect(rulesCard()).toBeInTheDocument()
   expect(screen.getByRole('group', { name: TRAPS_QUESTION })).toBeInTheDocument()
 })
+
+// The margin under an element, in px. None set reads as 0.
+const spaceBelow = (el: HTMLElement) => parseFloat(getComputedStyle(el).marginBottom) || 0
+
+// A note's card follows what it notes inside the note's box, so a margin on the last section in the box would
+// sit between the section and its card (20px off, where a card sits 8px under what it notes, as the volumes'
+// does). The 20px under the box is on a box outside the note instead, which puts it after the card. The two
+// ranges cards share a box, so the 20px between them stays inside it, on the first.
+test('the space under the ranges and the credentials is outside their notes, and notes off keeps it', () => {
+  renderStep()
+  const panel = (name: string) =>
+    screen.getByRole('heading', { level: 3, name }).closest('section') as HTMLElement
+  const targets = panel('IP ranges and individual IPs')
+  const exclusions = panel('Exclude IP ranges (optional)')
+  const credentials = panel('SNMP credentials to try, in order')
+  const rangesNote = exclusions.parentElement as HTMLElement
+  const credentialsNote = credentials.parentElement as HTMLElement
+
+  expect(targets.parentElement).toBe(rangesNote)
+  expect(within(rangesNote).getByRole('note', { name: /^Note \d+: Never scan and IP exclusions$/ })).toBeInTheDocument()
+  expect(within(credentialsNote).getByRole('note', { name: /^Note \d+: SNMP credentials$/ })).toBeInTheDocument()
+  for (const [last, note] of [[exclusions, rangesNote], [credentials, credentialsNote]]) {
+    expect(spaceBelow(last)).toBe(0)
+    expect(spaceBelow(note)).toBe(0)
+    expect(spaceBelow(note.parentElement as HTMLElement)).toBe(20)
+  }
+  expect(spaceBelow(targets)).toBe(20)
+
+  // Notes off take the pins and the cards away, and the space stays where it was.
+  act(() => setNotesOn(false))
+  expect(spaceBelow(targets)).toBe(20)
+  expect(spaceBelow(rangesNote.parentElement as HTMLElement)).toBe(20)
+  expect(spaceBelow(credentialsNote.parentElement as HTMLElement)).toBe(20)
+})
