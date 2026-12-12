@@ -139,13 +139,11 @@ const KEEPING: ReadonlyArray<{ where: CredentialKeeping; label: string }> = [
   { where: 'secret-manager', label: 'In your secret manager' },
 ]
 
-// Where a secret is kept, beside the row's title. It is one block that moves to its own line under the
-// title when it won't fit beside it, so the secret's name is never split across two lines; it breaks
-// inside only when it is wider than the row. The gap to the title is the title's margin, so the block
-// starts at the row's edge on its own line.
-const WHERE: CSSProperties = {
-  display: 'inline-block', maxWidth: '100%', color: 'var(--muted)', fontSize: 13, overflowWrap: 'anywhere',
-}
+// Where a secret is kept, on a line of its own under the row's header. It is one run of text that can't
+// break, so the secret's name is never split across two lines; beside the title it would have only the width
+// left by the row's three buttons, and a manager and name wider than that broke inside. A place wider than the
+// whole row runs past it, which a vault, project or secret name of any real length never does.
+const WHERE: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', fontSize: 13, whiteSpace: 'nowrap' }
 
 const CHOICE: CSSProperties = { display: 'flex', flexWrap: 'wrap', columnGap: 16, rowGap: 4, margin: '0 0 12px' }
 
@@ -214,11 +212,8 @@ function CredentialRow({ credential, position, count, edits, advanced, manager, 
 
   return (
     <li style={ROW}>
-      <div style={ROW_HEADER}>
-        <span style={{ minWidth: 0 }}>
-          <span style={{ fontWeight: 600, marginRight: 8 }}>{`${position}. ${kind}`}</span>
-          {where !== null && <span style={WHERE}>{where}</span>}
-        </span>
+      <div style={where === null ? ROW_HEADER : { ...ROW_HEADER, marginBottom: 4 }}>
+        <span style={{ fontWeight: 600, minWidth: 0 }}>{`${position}. ${kind}`}</span>
         <div style={{ display: 'flex', gap: 6 }}>
           <Button
             variant="ghost"
@@ -245,6 +240,7 @@ function CredentialRow({ credential, position, count, edits, advanced, manager, 
           </Button>
         </div>
       </div>
+      {where !== null && <div style={WHERE}>{where}</div>}
       {choice !== null && (choiceNote === undefined ? choice : <Noted note={choiceNote}>{choice}</Noted>)}
       {credential.version === 'v2c' ? (
         <CommunityFields credential={credential} edit={edits.replace} />
