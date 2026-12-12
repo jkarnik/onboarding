@@ -113,6 +113,56 @@ test('extra buttons come after Continue and the words beside it', () => {
   expect(screen.getByRole('button', { name: 'Do this later' })).not.toHaveAccessibleDescription(REASON)
 })
 
+// Step 2 once live has three things to say beside its buttons: Back, the main button with Discard changes,
+// and a line that can run to two or three lines of words. With the line beside the buttons the footer took
+// three rows, Back, the button and its line, and Discard under them, so the line goes under the buttons.
+test('with the line below, the buttons sit on one row and the line goes under them, on the right', () => {
+  render(
+    <StepFooter
+      onBack={() => {}}
+      onContinue={() => {}}
+      reason={REASON}
+      extra={<button>Do this later</button>}
+      lineBelow
+    />,
+  )
+
+  const row = back().parentElement as HTMLElement
+  const later = screen.getByRole('button', { name: 'Do this later' })
+  const line = screen.getByText(REASON)
+  // Continue's side holds the two buttons and not the line, which is the row's own, after that side.
+  expect(next().parentElement).toBe(later.parentElement)
+  expect(next().parentElement).toHaveStyle({ marginLeft: 'auto' })
+  expect(next().parentElement).not.toContainElement(line)
+  expect(line.parentElement).toBe(row)
+  expect([...row.children]).toEqual([back(), next().parentElement, line])
+  // The line is a row of its own the width of the footer, in the same quiet words, its text on the right.
+  expect(line).toHaveStyle({ flexBasis: '100%', textAlign: 'right', color: 'var(--muted)', fontSize: '13px' })
+  // Back and the buttons share one row where they fit, with as little as 4 px between them (the rows keep 12).
+  expect(row).toHaveStyle({ flexWrap: 'wrap' })
+  expect(row.style.gap).toBe('12px')
+  expect(row.style.columnGap).toBe('4px')
+  // The button still points to it, and the extra button does not take it on.
+  expect(next()).toHaveAccessibleDescription(REASON)
+  expect(later).not.toHaveAccessibleDescription(REASON)
+  expect(next()).toBeDisabled()
+})
+
+test('with the line below, a note is the line while Continue is on, and with none there is no row for it', () => {
+  const note = 'Applies at once.'
+  const { rerender } = render(<StepFooter onBack={() => {}} onContinue={() => {}} note={note} lineBelow />)
+
+  expect(next()).toBeEnabled()
+  expect(screen.getByText(note)).toHaveStyle({ textAlign: 'right' })
+  expect(next()).toHaveAccessibleDescription(note)
+
+  rerender(<StepFooter onBack={() => {}} onContinue={() => {}} lineBelow />)
+
+  // Back and Continue's side are all that is in the row, so there is no empty line to take up room.
+  expect((back().parentElement as HTMLElement).children).toHaveLength(2)
+  expect(next()).not.toHaveAttribute('aria-describedby')
+})
+
 // A step with nothing after it and no main action: the last step, once monitoring has started.
 test('without onContinue there is no Continue', () => {
   render(<StepFooter onBack={() => {}} />)
