@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, initialState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, SAMPLE_SECRET, installCommand } from '../data/sampleData'
@@ -45,10 +45,10 @@ const withClusterMachine = (): NetworkAgentState =>
 
 // Step 1, in the router its links need.
 const renderStep = () =>
-  render(<MemoryRouter><StepInstall onBack={() => {}} onContinue={() => {}} /></MemoryRouter>)
+  render(<TestRouter><StepInstall onBack={() => {}} onContinue={() => {}} /></TestRouter>)
 
 // The Overview, in the router its links need.
-const renderOverview = () => render(<MemoryRouter><FleetOverview /></MemoryRouter>)
+const renderOverview = () => render(<TestRouter><FleetOverview /></TestRouter>)
 
 // What a press of the button puts on the clipboard. The buttons are taken before the first press, since
 // a pressed one says "Copied" and no longer has the name.

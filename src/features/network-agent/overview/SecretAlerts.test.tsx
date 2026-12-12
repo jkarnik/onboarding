@@ -1,7 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateState } from '../data/networkAgentStore'
@@ -45,17 +46,17 @@ const CREDENTIALS_PATH = '/network-agent/setup/monitor'
 // only shows that the link opened it.
 function renderAlerts() {
   return render(
-    <MemoryRouter initialEntries={['/network-agent']}>
+    <TestRouter initialEntries={['/network-agent']}>
       <Routes>
         <Route path="/network-agent" element={<SecretAlerts />} />
         <Route path={CREDENTIALS_PATH} element={<p>Step 2, What to monitor</p>} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
 // The whole Overview, in the router its links need.
-const renderOverview = () => render(<MemoryRouter><FleetOverview /></MemoryRouter>)
+const renderOverview = () => render(<TestRouter><FleetOverview /></TestRouter>)
 
 // The paragraphs of the page that say a line of the alert, as they read: a machine's name stands in a
 // span of its own, so a line is the paragraph's whole text.
@@ -199,7 +200,7 @@ test('with two rows the note is on the first only, and the rows keep their order
   vi.mocked(secretAlerts).mockImplementation(() => [alert, second])
   try {
     setNotesOn(true)
-    render(<MemoryRouter><NotesLayout><SecretAlerts /></NotesLayout></MemoryRouter>)
+    render(<TestRouter><NotesLayout><SecretAlerts /></NotesLayout></TestRouter>)
 
     expect(cardTitles()).toEqual([NOTE_TITLE])
     const first = screen.getByText(CHECK)

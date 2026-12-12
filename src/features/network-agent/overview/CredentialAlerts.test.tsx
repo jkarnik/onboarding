@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateState } from '../data/networkAgentStore'
 import { changeDeviceCredentials, credentialAlerts } from '../logic/credentialAlerts'
@@ -34,12 +35,12 @@ const CREDENTIALS_PATH = '/network-agent/setup/monitor'
 // only shows that the link opened it.
 function renderAlerts() {
   return render(
-    <MemoryRouter initialEntries={['/network-agent']}>
+    <TestRouter initialEntries={['/network-agent']}>
       <Routes>
         <Route path="/network-agent" element={<CredentialAlerts />} />
         <Route path={CREDENTIALS_PATH} element={<p>Step 2, What to monitor</p>} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -83,11 +84,11 @@ test('with no credential changed there is no row, and the rows come when the Dem
 test('on the Overview the alerts follow the recovery panel and come before the problems', () => {
   updateState(() => advance(failMachine(changeDeviceCredentials(lived()), 'nyc-netagent-02')))
   render(
-    <MemoryRouter initialEntries={['/network-agent']}>
+    <TestRouter initialEntries={['/network-agent']}>
       <Routes>
         <Route path="/network-agent" element={<FleetOverview />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 
   const banner = screen.getByText((_, element) =>

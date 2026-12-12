@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../test/router'
 import type { DemoSection } from '../../app/types'
 import { DemoControls } from '../../components/DemoControls/DemoControls'
 import { ACME_SITES } from '../../sample/acmeRetail'
@@ -349,9 +349,9 @@ const merged = () => [RUCKUS, LTE, PDU].map((id) => getState().drafts[id].merged
 test('the merge control is disabled until a draft is monitoring, then merges them in turn', async () => {
   const user = userEvent.setup()
   render(
-    <MemoryRouter>
+    <TestRouter>
       <NetworkAgentDemoControls />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   // An empty demo has no draft to merge.
   expect(mergeButton()).toBeDisabled()
@@ -659,10 +659,10 @@ test('trigger a scheduled discovery waits for monitoring, then brings the alert 
   const user = userEvent.setup()
   updateState(() => discoveredState)
   render(
-    <MemoryRouter>
+    <TestRouter>
       <NetworkAgentDemoControls />
       <ScheduledAlert />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   // Discovery is done, but monitoring has not started, so there is no schedule to run.
   expect(triggerButton()).toBeDisabled()

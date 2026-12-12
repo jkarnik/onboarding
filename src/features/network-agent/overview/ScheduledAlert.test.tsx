@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { getState, updateState } from '../data/networkAgentStore'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import { addScheduled, ignoreScheduled, scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
@@ -19,12 +20,12 @@ const reviewLink = () => screen.getByRole('link', { name: 'Review new devices' }
 // own: here it only shows that the link opened it.
 function renderAlert() {
   return render(
-    <MemoryRouter initialEntries={['/network-agent']}>
+    <TestRouter initialEntries={['/network-agent']}>
       <Routes>
         <Route path="/network-agent" element={<ScheduledAlert />} />
         <Route path="/network-agent/new-devices" element={<p>The review page</p>} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

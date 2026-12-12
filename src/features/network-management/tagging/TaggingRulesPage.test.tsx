@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { nmStore } from '../data/networkManagementStore'
 import { SAMPLE_REGEX_PATTERN, SAMPLE_RULES, TYPE_CODES } from '../data/sampleData'
 import type { CustomTagRule, NmRule, RegexRule } from '../types'
@@ -13,7 +13,7 @@ beforeEach(() => localStorage.clear())
 const REGEX_NAME = 'Location and type from hostnames'
 const CUSTOM_NAME = 'Optics team owns optic metrics'
 
-const renderPage = () => render(<MemoryRouter><TaggingRulesPage /></MemoryRouter>)
+const renderPage = () => render(<TestRouter><TaggingRulesPage /></TestRouter>)
 
 test('lists the sample rules with their summaries', () => {
   renderPage()

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
@@ -38,14 +39,14 @@ function Where() {
 function renderList(state: NetworkAgentState, openDraft: DraftModelId | null = null) {
   updateState(() => state)
   return render(
-    <MemoryRouter initialEntries={['/network-agent/setup/discover']}>
+    <TestRouter initialEntries={['/network-agent/setup/discover']}>
       <Routes>
         <Route
           path="*"
           element={<><ModelsFound openDraft={openDraft} /><Where /></>}
         />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

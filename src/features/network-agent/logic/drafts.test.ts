@@ -1,9 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
-import {
-  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
-} from '../data/networkAgentStore'
+import { NETWORK_AGENT_KEY, getState, initialState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
+import { reload } from '../testing'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
@@ -311,16 +310,6 @@ test('the ticker runs the drafts after discovery, in the same tick that finds a 
   expect(advance(s).drafts[RUCKUS]).toEqual(progress('walk'))
   expect(s.drafts[RUCKUS]).toEqual(progress('waiting')) // the state it was given is left as it was
 })
-
-// A reload: what the store saved is read again, as the store does when the page opens. Resetting
-// first drops the copy the store keeps in memory, so the next read is a real load of the string.
-function reload(): NetworkAgentState {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
-  resetNetworkAgent()
-  getState()
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  return getState()
-}
 
 test('a reload keeps the stage each model is at, and the pipeline carries on from there', () => {
   updateState(startSetup)

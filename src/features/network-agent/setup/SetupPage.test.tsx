@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
@@ -30,14 +31,14 @@ const where = () => screen.getByTestId('where').textContent
 
 function renderAt(step: string) {
   return render(
-    <MemoryRouter initialEntries={[`/network-agent/setup/${step}`]}>
+    <TestRouter initialEntries={[`/network-agent/setup/${step}`]}>
       <Routes>
         <Route path="/network-agent" element={<div>overview</div>} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
         <Route path={SETUP_SUMMARY_PATH} element={<div>setup summary</div>} />
       </Routes>
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

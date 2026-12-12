@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from './test/router'
 import App from './App'
 import { NETWORK_AGENT_KEY, updateState } from './features/network-agent/data/networkAgentStore'
 import type { Machine } from './features/network-agent/types'
@@ -8,19 +8,19 @@ import type { Machine } from './features/network-agent/types'
 beforeEach(() => localStorage.clear())
 
 test('shows the Integrations nav link', () => {
-  render(<MemoryRouter><App /></MemoryRouter>)
+  render(<TestRouter><App /></TestRouter>)
   expect(screen.getByRole('link', { name: 'Integrations' })).toBeInTheDocument()
 })
 
 // The shell mounts every registered feature's background and the shared Demo controls panel.
 // The panel renders nothing until a feature in the real registry adds a demo section.
 test('mounts the Demo controls from the real registry', () => {
-  render(<MemoryRouter><App /></MemoryRouter>)
+  render(<TestRouter><App /></TestRouter>)
   expect(screen.getByRole('button', { name: /demo controls/i })).toBeInTheDocument()
 })
 
 test('navigates to the integrations route', () => {
-  render(<MemoryRouter initialEntries={['/integrations']}><App /></MemoryRouter>)
+  render(<TestRouter initialEntries={['/integrations']}><App /></TestRouter>)
   expect(screen.getByText(/connect your first integration/i)).toBeInTheDocument()
 })
 
@@ -30,7 +30,7 @@ test('navigates to the integrations route', () => {
 function renderCrashedInstallStep() {
   updateState((s) => ({ ...s, status: 'setup', machines: null as unknown as Machine[] }))
   return render(
-    <MemoryRouter initialEntries={['/network-agent/setup/install']}><App /></MemoryRouter>,
+    <TestRouter initialEntries={['/network-agent/setup/install']}><App /></TestRouter>,
   )
 }
 

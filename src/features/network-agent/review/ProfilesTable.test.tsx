@@ -1,8 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import type { Location } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
@@ -86,11 +87,11 @@ const backOf = () => new URLSearchParams(where()?.split('?')[1]).get('back')
 function renderTable(backTo = REVIEW, entry: string | Partial<Location> = REVIEW) {
   setNotesOn(false)
   return render(
-    <MemoryRouter initialEntries={[entry]}>
+    <TestRouter initialEntries={[entry]}>
       <ProfilesTable backTo={backTo} />
       <Where />
       <Carried />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -341,10 +342,10 @@ test("the rows' lists are named for their profiles, apart from the defaults' own
   discovered()
   setNotesOn(false)
   render(
-    <MemoryRouter>
+    <TestRouter>
       <PollingDefaults />
       <ProfilesTable backTo={REVIEW} />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 
   // Ping has no box: only SNMP does, and the lists on the rows are not named Ping or SNMP alone.
@@ -493,9 +494,9 @@ test('a row keeps the Ping interval it has, though SNMP has since gone off by de
 function renderNoted() {
   setNotesOn(true)
   return render(
-    <MemoryRouter>
+    <TestRouter>
       <NotesLayout><ProfilesTable backTo={REVIEW} /></NotesLayout>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

@@ -5,6 +5,7 @@ import { Noted } from './Noted'
 import { NotesLayout } from './NotesLayout'
 import { NotesSwitch } from './NotesSwitch'
 import { setNotesOn } from './notesStore'
+import { widthOf } from './testing'
 import type { Note } from './types'
 
 beforeEach(() => localStorage.clear())
@@ -66,14 +67,6 @@ function cardNames(rail: HTMLElement): Array<string | null> {
 // inside it.
 function slotOf(card: string): HTMLElement {
   return screen.getByRole('note', { name: card }).parentElement!
-}
-
-// What `getBoundingClientRect` says of an element that is `width` px wide. jsdom does no layout, so
-// without this every element is 0 wide, and a layout that can't measure itself counts as wide.
-function widthOf(width: number): DOMRect {
-  return {
-    width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON: () => ({}),
-  }
 }
 
 // The ResizeObserver that jsdom lacks. It keeps its callback so that a test can say "this was just

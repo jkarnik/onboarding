@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, SAMPLE_CREDENTIALS, installCommand } from '../data/sampleData'
@@ -23,11 +24,11 @@ beforeEach(() => {
 
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={[SETUP_SUMMARY_PATH]}>
+    <TestRouter initialEntries={[SETUP_SUMMARY_PATH]}>
       <Routes>
         <Route path={SETUP_SUMMARY_PATH} element={<SetupSummaryPage />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

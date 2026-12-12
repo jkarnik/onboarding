@@ -1,4 +1,5 @@
 import { vi } from 'vitest'
+import { TestRouter } from '../test/router'
 import type { NavItem } from './types'
 
 // A switch for the links that have a `useShown`, read the way a hook reads a store. It is made with
@@ -43,7 +44,6 @@ vi.mock('./registry', async (importOriginal) => {
   return { ...registry, allNav: [...registry.allNav, ...extraNav] }
 })
 import { act, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
 import { updateState } from '../features/network-agent/data/networkAgentStore'
 import { applyLiveMonitor } from '../features/network-agent/logic/discovery'
 import { setFlow } from '../features/network-agent/logic/monitor'
@@ -56,7 +56,7 @@ beforeEach(() => {
 })
 
 test('renders section labels and links from the registry', () => {
-  render(<MemoryRouter><AppNav /></MemoryRouter>)
+  render(<TestRouter><AppNav /></TestRouter>)
   expect(screen.getByText('Network')).toBeInTheDocument()
   expect(screen.getByText('Integrate')).toBeInTheDocument()
   expect(screen.getByText('Juniper Mist')).toBeInTheDocument()
@@ -66,7 +66,7 @@ test('renders section labels and links from the registry', () => {
 const ACTIVE = { background: 'var(--panel-2)' }
 
 function renderNavAt(path: string) {
-  render(<MemoryRouter initialEntries={[path]}><AppNav /></MemoryRouter>)
+  render(<TestRouter initialEntries={[path]}><AppNav /></TestRouter>)
 }
 
 test.each(['/x/setup/2', '/x/setup'])('highlights a link on its extra paths (%s)', (path) => {

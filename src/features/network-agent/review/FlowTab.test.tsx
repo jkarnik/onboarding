@@ -1,9 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import {
-  NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState,
-} from '../data/networkAgentStore'
+import { getState, updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, excludeDevices, rulePreviews } from '../logic/exclusions'
 import { setFlow, setSyslog, setTargetsText } from '../logic/monitor'
@@ -12,6 +10,7 @@ import { startSetup } from '../logic/setup'
 import {
   changeCluster, connectInRegion, dcLive, filledSample, fleetOf, liveOver, startedFleet,
 } from '../logic/testStates'
+import { reload } from '../testing'
 import { FlowTab } from './FlowTab'
 
 beforeEach(() => localStorage.clear())
@@ -31,17 +30,6 @@ function discovered() {
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
-}
-
-// A reload: what the store saved is read again, as it is when the page opens. Resetting first drops
-// the copy the store keeps in memory, so the next read is a real load of the saved string. This is
-// setup/StepDiscover.test.tsx's helper of the same name.
-function reload() {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
-  resetNetworkAgent()
-  getState()
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  return getState()
 }
 
 // A device's card is a group named for it. Its box keeps or drops the whole device, and each of its

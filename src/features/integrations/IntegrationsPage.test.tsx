@@ -1,7 +1,8 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test } from 'vitest'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { TestRouter } from '../../test/router'
 import { IntegrationsPage } from './IntegrationsPage'
 import { createIntegration } from './data/integrationsStore'
 import {
@@ -51,14 +52,14 @@ function Where() {
 // The page sits outside the routes, so it stays on screen when the location changes and a test can
 // see what it did before leaving. The route for /network-agent shows a marker.
 const renderPage = () => render(
-  <MemoryRouter>
+  <TestRouter>
     <IntegrationsPage />
     <Where />
     <Routes>
       <Route path="/network-agent" element={<div>Network Agent page</div>} />
       <Route path="*" element={null} />
     </Routes>
-  </MemoryRouter>,
+  </TestRouter>,
 )
 
 test('shows empty state when there are no integrations', () => {

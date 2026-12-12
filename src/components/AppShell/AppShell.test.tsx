@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test } from 'vitest'
-import { Link, MemoryRouter } from 'react-router-dom'
+import { Link } from 'react-router-dom'
+import { TestRouter } from '../../test/router'
 import { AppShell } from './AppShell'
 
 beforeEach(() => localStorage.clear())
@@ -9,12 +10,12 @@ beforeEach(() => localStorage.clear())
 // The shell scrolls inside its main element, which stays on the page from one route to the next.
 function renderShell() {
   render(
-    <MemoryRouter initialEntries={['/one']}>
+    <TestRouter initialEntries={['/one']}>
       <AppShell>
         <Link to="/two">Go to page two</Link>
         <Link to="/one?tab=b">Same page, other tab</Link>
       </AppShell>
-    </MemoryRouter>,
+    </TestRouter>,
   )
   return screen.getByRole('main')
 }

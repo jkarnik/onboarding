@@ -1,8 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Location } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
@@ -94,14 +95,14 @@ function EditorStandIn() {
 function renderAt(entry: string | Partial<Location> = PROFILES, { notes = false } = {}) {
   setNotesOn(notes)
   return render(
-    <MemoryRouter initialEntries={[entry]}>
+    <TestRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/network-agent/profiles" element={<ProfilesPage />} />
         <Route path="/network-agent/profiles/:profileId/edit" element={<EditorStandIn />} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
       </Routes>
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

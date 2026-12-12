@@ -9,6 +9,7 @@ import { setInstallRegion, setRegistryAddress, setRegistrySource } from '../logi
 import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { running } from '../logic/testStates'
 import { SETUP_NOTES } from '../notes/setupNotes'
+import { boxOfPin, pin } from '../testing'
 import { InstallCommand, REGION_NEEDED, REGISTRY_NEEDED } from './InstallCommand'
 
 // The command needs a data region, so most of these tests have one picked. The tests of the command
@@ -73,11 +74,8 @@ test('with no note given nothing is pinned', () => {
 
 // Step 1 also pins a note on the command's box (`commandNote`), a block pin whose box holds the command
 // and not the Copy button. The pin is found by its number, and its box is the one round the pin's corner
-// span, as in StepInstall.test.tsx.
+// span (`pin` and `boxOfPin`, from testing.tsx).
 describe("the note on the command's box", () => {
-  const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-  const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
-
   test('with no commandNote there is no pin at all', () => {
     render(<NotesLayout><InstallCommand /></NotesLayout>)
 

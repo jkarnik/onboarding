@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { getState, updateState } from '../data/networkAgentStore'
 import { clustersInForce } from '../logic/clusters'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
@@ -17,9 +17,8 @@ beforeEach(() => {
 const advanced = () => updateState((s) => ({ ...filledSample(startSetup(s)), mode: 'advanced' as const }))
 const step2 = () => render(<StepMonitor onBack={() => {}} onContinue={() => {}} />)
 // Once the first discovery is done, step 2's footer saves and needs a router.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
 const step2Done = () => render(
-  <MemoryRouter future={ROUTER_FUTURE}><StepMonitor onBack={() => {}} onContinue={() => {}} /></MemoryRouter>,
+  <TestRouter><StepMonitor onBack={() => {}} onContinue={() => {}} /></TestRouter>,
 )
 
 test('a simple setup has no clusters section', () => {

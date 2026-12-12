@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateState } from '../data/networkAgentStore'
 import { failMachine } from '../logic/failover'
@@ -123,16 +123,13 @@ test('a setup with no cluster has the one list, of all devices', () => {
   expect(addressesIn(entryOf('All devices'))).toEqual(['10.21.0.1', '10.21.0.2'])
 })
 
-// The router's two coming behaviors are switched on to keep its warnings out of the test output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
-
 // The block sits between the command and the machines on step 6, whether or not the setup has clusters.
 function renderStep6(state: NetworkAgentState) {
   updateState(() => state)
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <TestRouter>
       <StepGoLive onBack={() => {}} onContinue={() => {}} />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
