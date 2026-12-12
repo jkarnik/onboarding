@@ -341,9 +341,9 @@ function afterTicks(ticks: number): NetworkAgentState {
 }
 
 // Which of the three drafts have merged, in the order of the catalog, as the saved demo has it. (The
-// screen that showed each model's pull request went with the Unrecognized devices step, which Exclude
-// devices took the place of; what a merge does to a draft's row in the table of profiles is the
-// table's tests' to show.)
+// screen that showed each model's pull request went with the Unrecognized devices step, which an older
+// version had between Review and customize and Go live; what a merge does to a draft's row in the
+// table of profiles is the table's tests' to show.)
 const merged = () => [RUCKUS, LTE, PDU].map((id) => getState().drafts[id].merged)
 
 test('the merge control is disabled until a draft is monitoring, then merges them in turn', async () => {

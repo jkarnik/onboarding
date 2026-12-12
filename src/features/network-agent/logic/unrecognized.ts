@@ -8,11 +8,13 @@ import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { formatCount } from './targets'
 
-// The unrecognized devices of the Overview's New devices page: what the screen says about each device
-// model that had no profile, and the notice above the list. A model has a card once discovery has
-// found a device of it, so the list grows as the scan does. A card groups what was found by model: how
-// many devices there are and the ranges they sit in, then the model's three automatic stages.
-// Everything is worked out from the state, so the screen holds no logic.
+// The cards of the unrecognized devices: what is said about each device model that had no profile,
+// and the notice above the list. A model has a card once discovery has found a device of it, so the
+// list grows as the scan does. Only the Overview's New devices page reads them, and it shows the cards
+// of the models a scheduled discovery finds (newTypeCards there): the models of the first discovery
+// have cards here that no screen shows. A card groups what was found by model: how many devices there
+// are and the ranges they sit in, then the model's three automatic stages. Everything is worked out
+// from the state, so the screen holds no logic.
 
 // How many ranges a card names before it says how many more there are.
 const RANGES_NAMED = 3

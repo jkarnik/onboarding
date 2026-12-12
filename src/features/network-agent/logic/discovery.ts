@@ -557,7 +557,7 @@ const STANDARD_NAMES = new Map(
 
 // What a model is called: its vendor and model, "RUCKUS ICX 8200-48PF". This is the one place the name
 // is made, and it is the name of the model's profile once its pull request has merged and the profile
-// is a standard one, and the heading of the model's card on the New devices page. The name of the draft
+// is a standard one, and the heading of the model's card (unrecognizedCards). The name of the draft
 // is this and " (draft)" (a test keeps the models' data to that). A model that is not in DRAFT_MODELS
 // has none, "". It is kept here, beside profileNameOf which needs it, because drafts.ts imports this
 // file and so this file cannot import drafts.ts.

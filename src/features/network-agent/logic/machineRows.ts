@@ -162,9 +162,11 @@ export interface FleetMachineRow {
 export const PAUSED_FOR_UPGRADE = 'paused for its upgrade'
 
 // What the row of a machine that holds no role says: a cluster's machine left over, beyond what its
-// cluster needs, which waits with no role until the cluster needs it (settleRoles, roles.ts), or a
-// machine that the roles of a saved fleet do not list. A cluster's failed machine whose place the
-// failover machine stands in at is not one of these: it reads its role through roleHeldBy.
+// cluster needs, which waits with no role until the cluster needs it (settleRoles, roles.ts); a
+// cluster's failed machine whose place another machine of the cluster has taken, which ends the
+// takeover and leaves it in no role (handBack, roles.ts); or a machine that the roles of a saved fleet
+// do not list. A cluster's failed machine whose place the failover machine still stands in at is not
+// one of these: it reads its role through roleHeldBy.
 const NO_ROLE = 'No role yet'
 const NO_SHARE = 'none'
 

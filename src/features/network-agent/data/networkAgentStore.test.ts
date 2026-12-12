@@ -1866,8 +1866,8 @@ test('a merge survives a reload', () => {
   expect(reloaded.drafts['northlink-lte-200'].merged).toBe(false) // the other models are not merged
   expect(reloaded).toEqual(merged)
 
-  // The merge reads as one on each screen: the lines of the New devices page, the profile a device is
-  // listed with, and the Profiles row.
+  // The merge reads as one wherever it shows: the lines of draftStages, the profile a device is listed
+  // with, and the Profiles row.
   expect(draftStages(RUCKUS_DRAFT, reloaded.drafts[RUCKUS_DRAFT])[2].label).toBe(
     'PR #482 merged · now a standard profile',
   )

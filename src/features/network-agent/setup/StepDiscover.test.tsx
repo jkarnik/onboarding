@@ -121,8 +121,9 @@ test('runs in the background and says so', () => {
 
 // Nothing arrives before go live, so step 3 has no panel of flow and syslog senders. The panel of new device
 // types, which listed each model with its three stages, is gone too: the list by model takes its place (below),
-// and the stages are on the Overview's New devices page. The mark and the line under that list say the
-// profiles are drafted from an SNMP walk, so the walk is not among what the step leaves out.
+// and the stages show only on the Overview's New devices page, for a model that only a scheduled
+// discovery finds. The mark and the line under that list say the profiles are drafted from an SNMP
+// walk, so the walk is not among what the step leaves out.
 test('no senders panel and no per-stage panel', () => {
   discovering(30)
   renderStep()
