@@ -9,6 +9,7 @@ import { initialState, updateState } from '../data/networkAgentStore'
 import type { SetupNoteKey } from './setupNotes'
 import { SETUP_NOTES, setupNote } from './setupNotes'
 import { networkAgentFeature } from '../networkAgent.feature'
+import { pin } from '../testing'
 import { draftedProfilePath } from '../logic/draftedProfile'
 import { markCopied, setInstallRegion } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
@@ -17,14 +18,15 @@ import { connectInRegion, dcJoined, discovered, sampleReady, withPingOnly } from
 import type { Change } from '../logic/testStates'
 import type { NetworkAgentState, SetupMode, SetupStepKey } from '../types'
 
-// The notes audit. Revision 2's design (§4, "Notes to write", and the additions' §11) lists the notes
-// that sit beside the UI, and each has a key in one of three lists: SETUP_NOTES, LIVE_NOTES and
-// NM_NOTES. A note is only any use if a screen pins it, so each key has a case that opens the screen
-// state where its element shows, with the notes on, and finds the note's card in the page's rail and
-// its pin on the page. A key whose element moves, goes or loses its `Noted` fails its case, and a key
-// with no case fails its list's check that every key is audited. The cases build their states from
-// the Demo's reducers and testStates.ts, and press only what a state can't be built without. Where a
-// note's wording depends on the setup's kind, the case looks for the wording of that kind.
+// The notes audit of SETUP_NOTES. Revision 2's design (§4, "Notes to write", and the additions' §11) lists
+// the notes that sit beside the UI. A note is only any use if a screen pins it, so each key of
+// SETUP_NOTES has a case that opens the screen state where its element shows, with the notes on, and
+// finds the note's card in the page's rail and its pin on the page. A key whose element moves, goes or
+// loses its `Noted` fails its case, and a key with no case fails the check that every key is audited.
+// The cases build their states from the Demo's reducers and testStates.ts, and press only what a state
+// can't be built without. Where a note's wording depends on the setup's kind, the case looks for the
+// wording of that kind. The other two lists have audits of their own: LIVE_NOTES in
+// notes/notesAudit.live.test.tsx and NM_NOTES in src/features/network-management/notesAudit.test.tsx.
 
 beforeEach(() => {
   localStorage.clear()
@@ -60,12 +62,12 @@ function numbersOf(note: Note): number[] {
 }
 
 // The note is pinned on the page: a card for it in the rail, and the pin of each such card on an
-// element, which is an image named "Note N". A note that is on the page twice has two cards.
+// element (`pin`, an image named "Note N"). A note that is on the page twice has two cards.
 function expectPinned(note: Note) {
   const numbers = numbersOf(note)
   expect(numbers, `a card for "${note.title}"`).not.toHaveLength(0)
   for (const n of numbers) {
-    expect(screen.getByRole('img', { name: `Note ${n}` }), `the pin of "${note.title}"`).toBeInTheDocument()
+    expect(pin(n), `the pin of "${note.title}"`).toBeInTheDocument()
   }
 }
 
@@ -202,12 +204,16 @@ const SETUP_CASES: SetupCase[] = [
 // The notes of step 5's defaults that a simple setup words without a profile's own polling.
 const WORDED_BY_KIND: SetupNoteKey[] = ['reviewDefaults', 'reviewPingAlways', 'reviewOfflineAfter']
 
+// The first case to open a scenario builds its state, which is shared after that: step 6's (goLiveSizing)
+// is the heaviest, and took longer than vitest's 5 s under load on a busy machine, so every case has more.
+const SLOW_CASE_MS = 30_000
+
 describe('SETUP_NOTES', () => {
   test.each(SETUP_CASES)('$key is pinned on $at.name', async ({ key, at }) => {
     await show(at)
 
     expectPinned(setupNote(key, at.mode))
-  })
+  }, SLOW_CASE_MS)
 
   test('every key of SETUP_NOTES has a case, and no case is for a key the list lacks', () => {
     expect(SETUP_CASES.length).toBeGreaterThan(0) // else the comparison below proves nothing
