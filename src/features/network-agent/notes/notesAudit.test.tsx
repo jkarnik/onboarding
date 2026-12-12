@@ -1,15 +1,12 @@
 import { beforeEach, describe, expect, test } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Route, Routes } from 'react-router-dom'
-import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
-import type { Note } from '../../../components/notes/types'
 import { initialState, updateState } from '../data/networkAgentStore'
 import type { SetupNoteKey } from './setupNotes'
 import { SETUP_NOTES, setupNote } from './setupNotes'
 import { networkAgentFeature } from '../networkAgent.feature'
-import { pin } from '../testing'
+import { expectPinned, numbersOf, once, renderRoutesAt } from '../testing'
 import { draftedProfilePath } from '../logic/draftedProfile'
 import { markCopied, setInstallRegion } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
@@ -33,52 +30,8 @@ beforeEach(() => {
   setNotesOn(true)
 })
 
-// The feature's own routes, as the app mounts them: each page is inside the notes layout it brings.
-function renderAt(path: string) {
-  return render(
-    <TestRouter initialEntries={[path]}>
-      <Routes>
-        {networkAgentFeature.routes.map((r) => (
-          <Route key={r.path} path={r.path} element={r.element} />
-        ))}
-      </Routes>
-    </TestRouter>,
-  )
-}
-
-// What a card of the notes layer says: "N · Title", then each part as "Label: text", with nothing
-// between them, which is what its text content comes to.
-const cardText = (note: Note, n: number) =>
-  `${n} · ${note.title}${note.parts.map((part) => `${part.label}: ${part.text}`).join('')}`
-
-// The numbers of the pins that carry this very note, wording and all: the cards are notes named "Note
-// N: Title", and only a card that says what the note says counts, so a note of the same title (the
-// simple setup's wording of a default, or another element's "Ping only") is never taken for it.
-function numbersOf(note: Note): number[] {
-  return screen.queryAllByRole('note', { name: /^Note \d+: / }).flatMap((card) => {
-    const n = Number(/^Note (\d+): /.exec(card.getAttribute('aria-label') ?? '')?.[1])
-    return card.textContent === cardText(note, n) ? [n] : []
-  })
-}
-
-// The note is pinned on the page: a card for it in the rail, and the pin of each such card on an
-// element (`pin`, an image named "Note N"). A note that is on the page twice has two cards.
-function expectPinned(note: Note) {
-  const numbers = numbersOf(note)
-  expect(numbers, `a card for "${note.title}"`).not.toHaveLength(0)
-  for (const n of numbers) {
-    expect(pin(n), `the pin of "${note.title}"`).toBeInTheDocument()
-  }
-}
-
-// A state is built once and shared: the cases only read it, and the store takes it by value.
-function once<T>(make: () => T): () => T {
-  let made: { value: T } | undefined
-  return () => {
-    if (made === undefined) made = { value: make() }
-    return made.value
-  }
-}
+// The feature's own routes, as the app mounts them.
+const renderAt = (path: string) => renderRoutesAt(networkAgentFeature.routes, path)
 
 type User = ReturnType<typeof userEvent.setup>
 
