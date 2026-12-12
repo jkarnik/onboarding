@@ -1,15 +1,18 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import {
-  SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES, SAMPLE_IP_EXCLUSION, SAMPLE_TARGETS_TEXT,
+  DATA_CENTER_EXCLUDE, DATA_CENTER_NEVER_SCAN, SAMPLE_CLUSTERS, SAMPLE_CREDENTIALS,
+  SAMPLE_EXCLUSION_RULES, SAMPLE_IP_EXCLUSION, SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
 import type { ExclusionRule, NetworkAgentState } from '../types'
 import { addCluster, setClusterCredentials, setClusterTargets } from './clusterEdits'
+import { clusterOverlaps, keptVolume, keptVolumeProblem } from './clusters'
 import { newCredential, type SnmpCredential } from './credentials'
 import { answeredTo } from './deviceCredentials'
 import { skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
 import { excludeCounts } from './exclusions'
 import { connectAgentNow } from './install'
+import { buildInventory } from './inventory'
 import { monitoredLoads } from './load'
 import {
   addCredential,
@@ -34,6 +37,8 @@ import {
 import { scopeRuns, sizeOfRuns } from './scanRuns'
 import { setSecretManagerKind, setSecretProjectId, setSecretVaultName } from './secretManagers'
 import { setSetupMode, startSetup } from './setup'
+import { volumeLeft } from './sizing'
+import { inTargets, ipToNumber, parseTargets } from './targets'
 import { filledSample, live, secretLive, testCluster, withCluster } from './testStates'
 
 const empty = initialState()
@@ -163,7 +168,7 @@ test('fills the sample values during setup, and only then', () => {
     syslogRate: '3,000',
     clusters: [],
     nextClusterSeq: 1,
-    traps: false,
+    traps: true,
     secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(filled.status).toBe('setup')
@@ -246,7 +251,7 @@ test('filling replaces what was typed, and the next credential still gets a new 
     syslogRate: '3,000',
     clusters: [],
     nextClusterSeq: 1,
-    traps: false,
+    traps: true,
     secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(idsOf(addCredential(filled, 'v3'))).toEqual(['cred-1', 'cred-2', 'cred-4'])
@@ -260,6 +265,80 @@ test('filling leaves the setup\'s clusters and their counter as they are', () =>
   const { monitor } = fillSampleMonitor(clustered)
   expect(monitor.clusters).toEqual(clustered.monitor.clusters)
   expect(monitor.nextClusterSeq).toBe(3)
+})
+
+test('the fill turns traps on, and gives an advanced setup the four clusters', () => {
+  const simple = fillSampleMonitor(startSetup(initialState()))
+  expect([simple.monitor.traps, simple.monitor.clusters]).toEqual([true, []])
+  const advanced = fillSampleMonitor(startSetup({ ...initialState(), mode: 'advanced' }))
+  expect(advanced.monitor.traps).toBe(true)
+  expect(advanced.monitor.clusters.map((c) => c.name)).toEqual(['Data center', 'Stores', 'Stores north', 'Stores south'])
+  expect(clusterOverlaps(advanced.monitor.clusters)).toEqual([])
+  expect(startDiscoveryProblem(advanced)).toBeNull()
+})
+
+const filledAdvanced = () => fillSampleMonitor(startSetup({ ...initialState(), mode: 'advanced' }))
+
+test('each cluster gets its seq, and the counter goes past them', () => {
+  const s = filledAdvanced()
+  expect([s.monitor.clusters.map((c) => c.seq), s.monitor.nextClusterSeq]).toEqual([[1, 2, 3, 4], 5])
+})
+
+test('Data center keeps its own flow, syslog, Never scan and IP exclusion; the others none', () => {
+  const s = filledAdvanced()
+  const [dc, ...rest] = s.monitor.clusters
+  expect(dc).toMatchObject({ neverScanText: '10.10.8.61-10.10.8.110', excludeText: '10.10.19.0/27' })
+  expect([keptVolume(dc, 'flow'), keptVolume(dc, 'syslog')]).toEqual([4000, 800])
+  expect([volumeLeft(s, 'flow'), volumeLeft(s, 'syslog'), keptVolumeProblem(s)]).toEqual([8000, 2200, null])
+  for (const c of rest) expect(c).toMatchObject({ neverScanText: '', excludeText: '', flow: false, syslog: false })
+})
+
+test("Data center's lists hold real devices, inside its ranges", () => {
+  const within = (text: string) => buildInventory().filter((d) => inTargets(parseTargets(text).entries, ipToNumber(d.ip)!))
+  expect(within(DATA_CENTER_NEVER_SCAN).map((d) => d.hostname))
+    .toEqual(Array.from({ length: 50 }, (_, i) => `TX-DAL-DC01-UPS${i + 1}`))
+  const pdus = within(DATA_CENTER_EXCLUDE)
+  expect([pdus.length, pdus[0].hostname, pdus[31].hostname]).toEqual([32, 'NJ-SEC-DC02-PDU278', 'NJ-SEC-DC02-PDU309'])
+  expect(pdus.every((d) => d.category === 'pdu' && d.profileId === 'raritan-px3')).toBe(true)
+})
+
+test('the Lab keeps traps off and its clusters as they are, in an advanced setup too', () => {
+  const lab = { ...startSetup({ ...initialState(), mode: 'advanced' }), id: 'setup-2' }
+  const { monitor } = fillSampleMonitor(lab)
+  expect([monitor.traps, monitor.clusters, monitor.nextClusterSeq]).toEqual([false, [], 1])
+})
+
+test('the simple fill takes no cluster seq', () => {
+  const s = fillSampleMonitor(startSetup(initialState()))
+  expect(s.monitor.nextClusterSeq).toBe(1)
+})
+
+test('the advanced fill holds its own copies of the clusters, and a second fill changes nothing', () => {
+  const s = filledAdvanced()
+  const before = JSON.stringify(SAMPLE_CLUSTERS)
+  s.monitor.clusters[0].ownCredentials[0].id = 'changed'
+  s.monitor.clusters[1].targetsText = '10.99.0.0/24'
+  expect(JSON.stringify(SAMPLE_CLUSTERS)).toBe(before)
+  const again = filledAdvanced()
+  expect(fillSampleMonitor(again)).toBe(again)
+})
+
+test("the fill's counter never moves back: it goes past a counter that is already past the four", () => {
+  const far = startSetup({ ...initialState(), mode: 'advanced' })
+  const s = fillSampleMonitor({ ...far, monitor: { ...far.monitor, nextClusterSeq: 9 } })
+  expect([s.monitor.clusters.map((c) => c.seq), s.monitor.nextClusterSeq]).toEqual([[1, 2, 3, 4], 9])
+})
+
+test('filledSample is the save from before 2026-11-30: no sample clusters, traps off, the three rules', () => {
+  for (const mode of ['simple', 'advanced'] as const) {
+    const s = filledSample(startSetup({ ...initialState(), mode }))
+    expect([s.monitor.clusters, s.monitor.nextClusterSeq, s.monitor.traps]).toEqual([[], 1, false])
+    expect(s.review.rules.map((r) => r.id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
+  }
+  // A setup's own clusters and counter stay as they are.
+  const clustered = withCluster(withCluster(started, testCluster('a', 'A', '10.1.0.0/24')), testCluster('b', 'B', '10.2.0.0/24'))
+  const kept = filledSample(clustered)
+  expect([kept.monitor.clusters, kept.monitor.nextClusterSeq]).toEqual([clustered.monitor.clusters, 3])
 })
 
 test('the fill sets 12,000 and 3,000', () => {
