@@ -778,15 +778,21 @@ test('a community edit with a flow change shows both, and Discard puts the flow 
   noDiscard()
 })
 
-// Save changes is off while a credential in step 2 is unfinished, with the reason Start discovery gives for
-// the credentials: saving would drop it, and the devices that answered to it would answer to nothing.
-test('Save changes is off, with its reason, while a credential is unfinished, and on once it is finished', async () => {
+// Once live, the button that applies step 2's change is off while a credential in step 2 is unfinished, with
+// the reason beside it: applying would drop the credential, and the devices that answered to it would answer
+// to nothing. Start discovery's rule (one complete credential is enough) is not this one, so its words are not.
+const UNFINISHED = 'Finish or remove the unfinished SNMP credential.'
+const UNFINISHED_MANY = 'Finish or remove the unfinished SNMP credentials.'
+const addEmptyCommunity = (user: User) => user.click(screen.getByRole('button', { name: '+ Add SNMPv2c community' }))
+
+test('Save changes is off, with its reason, while one credential is unfinished beside a complete one, and on once it is finished', async () => {
   const user = userEvent.setup()
   renderLive()
 
   await user.clear(communityBox())
   expect(isOff(saveButton())).toBe(true)
-  expect(saveButton().nextElementSibling).toBe(screen.getByText(NEED_CREDENTIAL))
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  expect(screen.queryByText(NEED_CREDENTIAL)).not.toBeInTheDocument()
   const before = getState()
   await user.click(saveButton())
   expect(getState()).toBe(before)
@@ -794,9 +800,54 @@ test('Save changes is off, with its reason, while a credential is unfinished, an
 
   await enter(user, communityBox(), 'acme-rw-4Tn8')
   expect(isOff(saveButton())).toBe(false)
-  expect(screen.queryByText(NEED_CREDENTIAL)).not.toBeInTheDocument()
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
   await user.click(saveButton())
   expect(where()).toBe(SUMMARY)
+})
+
+test('with two credentials unfinished the reason says credentials, and goes once they are finished or removed', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await user.clear(communityBox())
+  await addEmptyCommunity(user)
+
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED_MANY))
+
+  await user.click(screen.getByRole('button', { name: 'Remove SNMPv2c community 3' }))
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+  expect(isOff(saveButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+})
+
+test('Discover the new ranges has the same gate and reason as Save changes', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await ADD_RANGE(user)
+  expect(isOff(discoverButton())).toBe(false)
+  await addEmptyCommunity(user)
+
+  expect(isOff(discoverButton())).toBe(true)
+  expect(discoverButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  const before = getState()
+  await user.click(discoverButton())
+  expect(getState()).toBe(before)
+
+  await user.click(screen.getByRole('button', { name: 'Remove SNMPv2c community 3' }))
+  expect(isOff(discoverButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
+})
+
+// Before go live the footer keeps Start discovery's rule: one complete credential is enough, so the button
+// that applies the change stays on beside an unfinished one.
+test('before go live, Continue stays on beside an unfinished credential', async () => {
+  const user = userEvent.setup()
+  renderDiscovered()
+  await user.clear(communityBox())
+
+  expect(isOff(continueButton())).toBe(false)
+  expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
 })
 
 test('Discard changes puts the saved ranges and listeners back, goes, and the focus lands on the main button', async () => {
