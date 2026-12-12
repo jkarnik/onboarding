@@ -4,7 +4,9 @@ import {
   SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES, SAMPLE_IP_EXCLUSION, SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
 import type { ExclusionRule, NetworkAgentState } from '../types'
-import { addCluster, setClusterCredentials, setClusterTargets } from './clusterEdits'
+import {
+  addCluster, addClusterCredential, setClusterCredentials, setClusterTargets,
+} from './clusterEdits'
 import { newCredential, type SnmpCredential } from './credentials'
 import { answeredTo } from './deviceCredentials'
 import { skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
@@ -29,6 +31,7 @@ import {
   setTargetsText,
   setTraps,
   startDiscoveryProblem,
+  unfinishedCredentialProblem,
   volumeProblem,
 } from './monitor'
 import { scopeRuns, sizeOfRuns } from './scanRuns'
@@ -700,6 +703,30 @@ test('the manager is asked about after the credentials and before the volumes', 
   expect(startDiscoveryProblem(noneComplete)).toBe(NEED_CREDENTIAL)
   // And the lines and the clusters come before the credentials, as they did.
   expect(startDiscoveryProblem(setTargetsText(azure, ''))).toBe(NEED_TARGET)
+})
+
+// Any credential in step 2 that is unfinished, the setup's or a cluster's own, in the words Start discovery
+// uses for a step 2 with no complete credential. It is not Start discovery's own check, which one complete
+// credential satisfies: a save that dropped an unfinished one would leave devices with nothing to answer to.
+test('an unfinished credential in the setup\'s list is said in the words of Start discovery, beside a complete one too', () => {
+  const ready = fillSampleMonitor(started)
+  expect(unfinishedCredentialProblem(ready)).toBeNull()
+  expect(unfinishedCredentialProblem(initialState())).toBeNull() // no credentials is not an unfinished one
+  const withEmpty = addCredential(ready, 'v2c')
+  expect(startDiscoveryProblem(withEmpty)).toBeNull() // one complete credential is enough there
+  expect(unfinishedCredentialProblem(withEmpty)).toBe(NEED_CREDENTIAL)
+  const unnamed = replaceCredential(ready, { id: 'cred-2', version: 'v3', secretName: ' ' })
+  expect(unfinishedCredentialProblem(unnamed)).toBe(NEED_CREDENTIAL)
+  expect(unfinishedCredentialProblem(replaceCredential(unnamed, { id: 'cred-2', version: 'v3', secretName: 'snmp/x' })))
+    .toBeNull()
+})
+
+test('a cluster\'s own unfinished credential names the cluster, and a list it is not using is not asked about', () => {
+  const base = withCluster(fillSampleMonitor(started), testCluster('west', 'West', '10.30.0.0/24'))
+  const own = setClusterCredentials(addClusterCredential(base, 'west', 'v2c'), 'west', 'own')
+  expect(unfinishedCredentialProblem(own)).toBe("Give West a complete credential, or use the setup's.")
+  // The same list, while the cluster uses the setup's, is not in use.
+  expect(unfinishedCredentialProblem(setClusterCredentials(own, 'west', 'setup'))).toBeNull()
 })
 
 test('addTargetAddress puts an address on its own line at the end of the main list', () => {

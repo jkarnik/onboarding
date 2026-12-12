@@ -427,3 +427,17 @@ export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   if (syslog && parseVolume(syslogRate) === null) return NEED_SYSLOG_VOLUME
   return keptVolumeProblem(s)
 }
+
+// Why a save of step 2 can't go ahead while a credential in it is unfinished, or null when none is, in the
+// words startDiscoveryProblem uses for the credentials: the setup's own list gives NEED_CREDENTIAL, and a
+// cluster that uses its own list is named (clusterNoCredential). Start discovery lets an unfinished credential
+// stand beside a complete one, because it takes only the complete ones, but a save does that too: it drops the
+// unfinished one from the tried list, and the devices that answered to it no longer answer to any. A cluster's
+// own list that the cluster isn't using is not in force, so it is not asked about. The setup's list comes first.
+export function unfinishedCredentialProblem(s: NetworkAgentState): string | null {
+  if (s.monitor.credentials.some((c) => credentialProblem(c) !== null)) return NEED_CREDENTIAL
+  const own = s.monitor.clusters.find(
+    (c) => c.credentials === 'own' && c.ownCredentials.some((o) => credentialProblem(o) !== null),
+  )
+  return own === undefined ? null : clusterNoCredential(own.name)
+}

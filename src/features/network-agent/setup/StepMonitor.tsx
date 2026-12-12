@@ -9,7 +9,7 @@ import {
 } from '../logic/discovery'
 import type { LiveMonitorAction } from '../logic/discovery'
 import { liveSaveLine } from '../logic/history'
-import { startDiscoveryProblem } from '../logic/monitor'
+import { startDiscoveryProblem, unfinishedCredentialProblem } from '../logic/monitor'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import { IpExclusions } from '../review/ExclusionRules'
@@ -37,7 +37,9 @@ const SETUP_LABEL: Record<LiveMonitorAction, string> = { ...LIVE_LABEL, save: 'C
 // quiet, is what pressing does or why it is off, and the button points to it. On, once live, that is a line
 // saying the change applies at once and what changes (liveSaveLine); before go live nothing runs yet for it
 // to apply to, so there is none. Off, it is the problem Start discovery would show, because a step 2 that
-// can't be saved can't be gone on from either. Once live, pressing a button that saves applies the change to
+// can't be saved can't be gone on from either; and once live, "Save changes" is off too, with the words Start
+// discovery uses for the credentials, while any credential is unfinished (unfinishedCredentialProblem), though
+// Start discovery would let one stand beside a complete one. Once live, pressing a button that saves applies the change to
 // the running agents and opens the setup summary, not step 3, telling it the save came from What to monitor
 // so it can move the focus there. Before go live any change that scans nothing new reads "Continue", and
 // either label applies the change and opens step 3, which shows the scan of what was added. It never starts
@@ -56,6 +58,9 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
   const live = state.golive.started
   const action = liveMonitorAction(state)
   const canDiscard = discardLiveMonitor(state) !== state
+  // Once live, Save changes is off while any credential is unfinished, the setup's or a cluster's own: a save
+  // drops it from the tried list, and the devices that answered to it would answer to nothing.
+  const reason = problem ?? (live && action === 'save' ? unfinishedCredentialProblem(state) : null)
 
   const press = () => {
     if (action === 'none') {
@@ -81,7 +86,7 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
       onBack={onBack}
       onContinue={press}
       continueLabel={(live ? LIVE_LABEL : SETUP_LABEL)[action]}
-      reason={problem}
+      reason={reason}
       note={liveSaveLine(state)}
       holdFocus
       extra={canDiscard && <Button variant="ghost" onClick={discard}>Discard changes</Button>}

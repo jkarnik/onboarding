@@ -778,6 +778,27 @@ test('a community edit with a flow change shows both, and Discard puts the flow 
   noDiscard()
 })
 
+// Save changes is off while a credential in step 2 is unfinished, with the reason Start discovery gives for
+// the credentials: saving would drop it, and the devices that answered to it would answer to nothing.
+test('Save changes is off, with its reason, while a credential is unfinished, and on once it is finished', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await user.clear(communityBox())
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(NEED_CREDENTIAL))
+  const before = getState()
+  await user.click(saveButton())
+  expect(getState()).toBe(before)
+  expect(where()).toBe(STEP_2)
+
+  await enter(user, communityBox(), 'acme-rw-4Tn8')
+  expect(isOff(saveButton())).toBe(false)
+  expect(screen.queryByText(NEED_CREDENTIAL)).not.toBeInTheDocument()
+  await user.click(saveButton())
+  expect(where()).toBe(SUMMARY)
+})
+
 test('Discard changes puts the saved ranges and listeners back, goes, and the focus lands on the main button', async () => {
   const user = userEvent.setup()
   renderLive()
