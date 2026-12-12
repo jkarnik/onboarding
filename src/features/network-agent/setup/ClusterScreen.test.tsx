@@ -7,6 +7,7 @@ import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { setFlow, setSyslog } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { filledSample, testCluster, withCluster } from '../logic/testStates'
+import { boxOfPin, pin } from '../testing'
 import { CLUSTER_LIST_LINE, CLUSTER_VOLUME_LINE, ClusterScreen } from './ClusterScreen'
 
 beforeEach(() => {
@@ -168,9 +169,6 @@ test("a cluster's secret shares the setup's one manager: the line counts the set
 const openNoted = () => render(
   <NotesLayout><ClusterScreen clusterId={null} onClose={() => {}} /></NotesLayout>,
 )
-const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
-const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 

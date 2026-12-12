@@ -3,7 +3,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
-import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { getState, updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, skipDiscovery, startDiscovery,
@@ -12,6 +12,7 @@ import { setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { connectInRegion, filledSample } from '../logic/testStates'
 import { DraftedProfilePage } from '../review/DraftedProfilePage'
+import { boxOfPin, pin, reload } from '../testing'
 import { SetupPage } from './SetupPage'
 import { StepDiscover } from './StepDiscover'
 
@@ -74,17 +75,6 @@ function renderStep(address = '/network-agent/setup/discover') {
       </Routes>
     </MemoryRouter>,
   )
-}
-
-// A reload: what the store saved is read again, as it is when the page opens. Resetting first drops
-// the copy the store keeps in memory, so the next read is a real load of the saved string. This is
-// logic/discovery.test.ts's helper of the same name.
-function reload() {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
-  resetNetworkAgent()
-  getState()
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  return getState()
 }
 
 const bar = () => screen.queryByRole('progressbar', { name: 'Discovery progress' })
@@ -542,9 +532,6 @@ test('an added range is neither counted nor called out until its scan has ended'
 // counts a width it cannot measure as wide, so the cards are listed in its rail. The pins are found by their
 // names ("Note 1") and the cards by their labels ("Note 1: Discovery progress"), and not by a role: the
 // separate-network callout is a note too.
-const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
-const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 // The callout for a range: the box with the role "note" round its message.

@@ -12,6 +12,7 @@ import { addCredential, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { trapsInForce } from '../logic/traps'
 import { connectInRegion, filledSample, liveOver, testCluster, withCluster } from '../logic/testStates'
+import { boxOfPin, pin } from '../testing'
 import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
 
@@ -1068,9 +1069,6 @@ function renderNoted() {
   )
 }
 
-const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
-const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 

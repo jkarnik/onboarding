@@ -5,9 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialAccount } from '../data/initialState'
-import {
-  NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateState,
-} from '../data/networkAgentStore'
+import { getState, updateAccount, updateState } from '../data/networkAgentStore'
 import {
   ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, PROXY_EXAMPLE, installCommand,
 } from '../data/sampleData'
@@ -23,22 +21,14 @@ import { advance } from '../logic/simulation'
 import { SETUP_SUMMARY_PATH, setSetupMode, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
 import { connectInRegion, running } from '../logic/testStates'
+import { boxOfPin, pin, reload, restoreClipboard, setClipboard } from '../testing'
 import { REGION_LOCKED, REGION_NEEDED, REGISTRY_NEEDED, StepInstall } from './StepInstall'
 
 beforeEach(() => localStorage.clear())
 
-// userEvent.setup() puts a clipboard stub on navigator, and the tests that refuse the copy swap in their
-// own. Each test ends by putting navigator back the way it started: jsdom has no clipboard.
-const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-
-function setClipboard(clipboard: unknown) {
-  Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true })
-}
-
-afterEach(() => {
-  if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
-  else Reflect.deleteProperty(navigator, 'clipboard')
-})
+// The tests that refuse the copy swap in their own clipboard (`setClipboard`). Each test ends by putting
+// navigator back the way it started.
+afterEach(restoreClipboard)
 
 const WAITING = 'Waiting for the agent to connect…'
 // What the footer says beside Continue while it is off. The first is not the panel's line above: it
@@ -84,9 +74,6 @@ function renderNoted() {
   )
 }
 
-const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
-const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 // The cards, found by their labels ("Note 1: Copy") and not by a role, which is not what these tests are about.
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
@@ -103,17 +90,6 @@ function tick(n: number) {
   act(() => {
     for (let i = 0; i < n; i++) updateState(advance)
   })
-}
-
-// A reload: what the store saved is read again, as it is when the page opens. Resetting first drops
-// the copy the store keeps in memory, so the next read is a real load of the saved string. This is
-// StepDiscover.test.tsx's helper of the same name.
-function reload() {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
-  resetNetworkAgent()
-  getState()
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  return getState()
 }
 
 const continueButton = () => screen.getByRole('button', { name: 'Continue' })

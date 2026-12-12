@@ -1,6 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { widthOf } from '../../../components/notes/testing'
 import { nmStore, resetNetworkManagement } from '../data/networkManagementStore'
 import { SD_WAN } from '../logic/siteNaming'
 import { TOPOLOGY_RUN_TICKS, advanceTopology, renameSite, runTopologyNow } from '../logic/topology'
@@ -259,14 +260,6 @@ test('the summary follows a rename, and clearing it brings the suggestion back',
 
 // The notes on the page: a pin is an image named "Note N" and a card is a note named "Note N: Title".
 const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
-
-// What `getBoundingClientRect` says of an element that is `width` px wide. jsdom does no layout, so
-// it says 0 for every element, and a layout that can't measure itself counts as wide.
-function widthOf(width: number): DOMRect {
-  return {
-    width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON: () => ({}),
-  }
-}
 
 test('Sites pins the naming note on the summary line', () => {
   finishRun()

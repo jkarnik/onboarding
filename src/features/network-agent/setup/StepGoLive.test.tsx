@@ -21,6 +21,7 @@ import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
 import {
   connectInRegion, dcJoined, filledSample, pollEvery, running, withClusters, withDataCenter,
 } from '../logic/testStates'
+import { boxOfPin, pin } from '../testing'
 import type { NetworkAgentState } from '../types'
 import { SetupPage } from './SetupPage'
 
@@ -290,8 +291,6 @@ test('Continue is off when nothing fits, and says to connect a machine', async (
 // follows the button.
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
-const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 
 const GO_LIVE_NOTES = [
   'Note 1: What to provision', 'Note 2: An address per flow and syslog machine',
