@@ -261,11 +261,13 @@ const IP_PREVIEWS: PreviewsOf = (s) => rulePreviewsIn(s, 'monitor')
 // held below. The list holds which rule is being edited, by its id, the form that edits it holds the
 // draft, and the add row holds the value it is typing. The add row is reached by the list as well as by
 // itself, as the focus goes to its box for the range when the last exclusion is removed, so the card keeps
-// the way to it. Its last line says that the other rules are made in step 4.
+// the way to it. Its last line says that the other rules are made in step 4. It has no margin under it,
+// unlike step 4's card: step 2 puts the 20px on a box outside the note round it (StepMonitor), so the
+// note's card sits 8px under it and not 28.
 export function IpExclusions() {
   const addRow = useRef<HTMLFormElement>(null)
   return (
-    <section style={PANEL}>
+    <section style={{ ...PANEL, margin: 0 }}>
       <h3 style={SUBHEADING}>Exclude IP ranges (optional)</h3>
       <p style={NOTE}>Devices in these ranges are discovered but not monitored, such as a lab.</p>
       <RuleList kinds={IP_KINDS} previewsOf={IP_PREVIEWS} addRow={addRow} />
