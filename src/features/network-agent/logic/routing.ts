@@ -115,9 +115,9 @@ function slotInfo(
 // slots is the one rule the start of monitoring goes by too (addressHolders, containers.ts), which
 // counts the setup's slots over its own places in the role's list and a cluster's over its own. A
 // slot no machine holds yet has no address to show, and a kind that is off, or that the cluster
-// doesn't keep, has none, as the plan sees it: the answer in force, which once live is the saved
-// one, so an edit of step 2 that is not saved yet moves nothing. An id that is no cluster in force
-// has none either.
+// doesn't keep, has none, as the plan sees it: the answer in force, which is the saved one once the
+// first discovery is done, live or not, so an edit of step 2 that is not saved yet moves nothing. An
+// id that is no cluster in force has none either.
 function kindAddresses(
   s: NetworkAgentState, kind: DataKind, clusterId: string | null = null,
 ): AddressInfo[] {

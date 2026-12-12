@@ -7,13 +7,15 @@ import { addScheduled, ignoreScheduled } from './scheduled'
 import { LINKWAVE_IDS, eventFound, settle } from './testStates'
 import { noticeText, unrecognizedCards } from './unrecognized'
 
-// Where the Linkwave AX3000, the one model only a scheduled discovery finds, reaches step 5's cards and
-// the Profiles table. These run unrecognized.ts and profiles.ts on the decisions about the event's
-// devices. The event, its review list and the decisions themselves are tested in scheduled.test.ts.
+// Where the Linkwave AX3000, the one model only a scheduled discovery finds, reaches the cards of
+// unrecognizedCards, which the New devices page reads, and the Profiles table. These run
+// unrecognized.ts and profiles.ts on the decisions about the event's devices. The event, its review
+// list and the decisions themselves are tested in scheduled.test.ts.
 
-// The Linkwave AX3000 is a model with no profile. It gets one automatically, the way the models of step 5
-// do, from the moment the event finds a router. Its card on step 5 and its row on the Profiles page
-// wait for the customer to add a router.
+// The Linkwave AX3000 is a model with no profile. It gets one automatically, the way the models of the
+// first discovery do, from the moment the event finds a router. Its card in unrecognizedCards and its
+// row on the Profiles page wait for the customer to add a router. The New devices page shows a card
+// for a router that is still waiting in the review list, worked out as if it were added (newTypeCards).
 const LINKWAVE = 'linkwave-ax3000'
 const linkwaveCard = (s: NetworkAgentState) => unrecognizedCards(s).find(({ id }) => id === LINKWAVE)
 const linkwaveRow = (s: NetworkAgentState) => profileRows(s).find(({ id }) => id === LINKWAVE)
@@ -31,10 +33,10 @@ test('until a Linkwave router is added it has no card on step 5 and no row on th
   }
 })
 
-// Ignoring a router excludes it, so it is found, but it makes its type no card on step 5 for as long as
-// the ignore stands. Included again in step 4 it is monitored, and it counts like a router that was added.
-// Only an ignore that stands hides the card: routers that were added keep it when step 4 excludes them,
-// by hand or by a rule.
+// Ignoring a router excludes it, so it is found, but it makes its type no card in unrecognizedCards for
+// as long as the ignore stands. Included again in step 4 it is monitored, and it counts like a router
+// that was added. Only an ignore that stands hides the card: routers that were added keep it when step
+// 4 excludes them, by hand or by a rule.
 test('ignoring both Linkwave routers leaves step 5 no card, and including one again in step 4 brings it back', () => {
   const ignored = settle(ignoreScheduled(eventFound(), LINKWAVE_IDS))
   expect(linkwaveCard(ignored)).toBeUndefined()

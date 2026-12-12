@@ -285,7 +285,8 @@ test.each([
   ['mac-vendor', 'Zebra Technologies', 'Excluded printers by MAC vendor Zebra Technologies'],
   // Cisco makes switches, routers, firewalls and phones, so one word for them is "devices".
   ['mac-vendor', 'Cisco Systems', 'Excluded devices by MAC vendor Cisco Systems'],
-  // After "by" the kind of rule is in lower case, and "MAC" above keeps its capitals as an acronym.
+  // After "by" the kind of rule is in lower case, and "MAC" above and "IP" below keep their capitals
+  // as acronyms.
   ['range', '10.64.21.14', 'Excluded switches by IP range 10.64.21.14'],
   // A rule that removes nothing has no kind of device to name.
   ['hostname', 'no-such-host', 'Excluded devices with hostnames containing no-such-host'],

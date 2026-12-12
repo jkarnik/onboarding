@@ -93,8 +93,8 @@ const MUTED: CSSProperties = { margin: 0, color: 'var(--muted)' }
 // has been decided about since the page opened. It has the room under it that the bar with the alert has.
 const ALL_DECIDED: CSSProperties = { ...MUTED, margin: '0 0 16px' }
 
-// The notice: an info panel with a blue edge on the left, as on step 5. The left border comes after
-// the shorthand so that it wins on that side. Its two paragraphs are the only things in it.
+// The notice: an info panel with a blue edge on the left. The left border comes after the shorthand
+// so that it wins on that side. Its two paragraphs are the only things in it.
 const NOTICE: CSSProperties = {
   margin: '0 0 16px', padding: '12px 20px', display: 'grid', gap: 8,
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
@@ -103,7 +103,7 @@ const NOTICE: CSSProperties = {
 
 const NOTICE_PART: CSSProperties = { margin: 0 }
 
-// The new models one under the other, each in a card like step 5's.
+// The new models one under the other, each in a card.
 const MODELS: CSSProperties = { display: 'grid', gap: 16 }
 
 const MODEL: CSSProperties = {
@@ -135,11 +135,11 @@ function tagsText(rules: ReadonlyArray<NmRule>, hostname: string): string {
   return Array.from(tags, ([key, value]) => `${key}: ${value}`).join(' · ')
 }
 
-// The cards step 5 shows for the device models that are new to the customer (see `unexpected` in
-// PendingDevice) and have a device waiting in the list. Step 5 has no card for a model until one of its
-// devices is added, so they are worked out for the state as it would be with those waiting devices
-// added: a state that is only looked at and never saved. That gives the lines and the notice the very
-// words step 5 uses. There is none while no waiting device is of a new model.
+// The cards for the device models that are new to the customer (see `unexpected` in PendingDevice)
+// and have a device waiting in the list. A model has no card until one of its devices is added, so
+// they are worked out for the state as it would be with those waiting devices added: a state that is
+// only looked at and never saved. That gives the lines and the notice the very words a card has once
+// the devices are added. There is none while no waiting device is of a new model.
 function newTypeCards(
   state: NetworkAgentState,
   pending: ReadonlyArray<PendingDevice>,
@@ -385,9 +385,9 @@ function Senders({
   )
 }
 
-// Under the table, for the models new to the customer that have a device waiting: the notice of step 5,
-// which says a profile was built from an SNMP walk and where the draft is kept, and a card for each
-// model with the three lines of its profile being built. As on step 5, the notice comes once the
+// Under the table, for the models new to the customer that have a device waiting: the notice of the
+// unrecognized devices, which says a profile was built from an SNMP walk and where the draft is kept,
+// and a card for each model with the three lines of its profile being built. The notice comes once the
 // model's pull request is open, and until then the lines say what is happening. Nothing is shown while
 // no waiting device is of a new model.
 function NewTypes({ cards }: { cards: ReadonlyArray<Readonly<UnrecognizedCard>> }) {
@@ -427,8 +427,8 @@ function NewTypes({ cards }: { cards: ReadonlyArray<Readonly<UnrecognizedCard>> 
 // waiting. An added device is monitored with the defaults, so it joins the Devices page and the
 // collector that polls its range, and an ignored one is excluded: step 4 lists it as "Excluded by you",
 // where the customer can include it again, and it is not monitored until then. A device of a type new
-// to the customer carries a chip, and under the table the page shows what step 5 shows for such a model
-// while one of them waits (see NewTypes). Which devices there are, the alert and every sentence come
+// to the customer carries a chip, and under the table the page shows the notice and the card of such a
+// model while one of them waits (see NewTypes). Which devices there are, the alert and every sentence come
 // from the logic, and the saved demo holds the decisions: the page only shows them. With nothing to
 // list, which is until the scheduled discovery has run and when every device was decided about before
 // the page opened, the page says so, and the way back is there all the same. Under the devices it lists

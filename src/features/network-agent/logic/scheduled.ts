@@ -115,7 +115,7 @@ export function discoveryLine(s: NetworkAgentState): string {
 
 // The note beside a device in the review list whose type is new to the customer: its model is one that
 // only a scheduled discovery finds, so the first discovery never saw it. It gets a profile automatically
-// all the same, the way the models of step 5 do.
+// all the same, the way the models of the first discovery do.
 export const UNEXPECTED_TEXT = 'New device type: possibly unexpected'
 
 // The models of the draft catalog that only a scheduled discovery finds.

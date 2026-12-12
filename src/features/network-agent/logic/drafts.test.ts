@@ -451,7 +451,7 @@ test('the Demo merges only models the current scan found', () => {
   expect(stagesOf(full)).toEqual(FIRST_DONE)
 
   // A narrower re-scan of 10.10.0.0/16 has run to its end. It leaves the drafts as they were, but the
-  // devices it found are of one new model only, so step 5 shows one card.
+  // devices it found are of one new model only, so there is one new device type (newDeviceTypes).
   const rescan = skipDiscovery(startDiscovery(setTargetsText(full, '10.10.0.0/16')))
   expect(rescan.discovery.status).toBe('done')
   expect(rescan.drafts).toBe(full.drafts)
@@ -582,8 +582,8 @@ test('the other three models are left as they were by the event', () => {
   expect(stagesOf(after)).toEqual(['monitoring', 'monitoring', 'monitoring', 'monitoring'])
 })
 
-// The draft is built while the customer decides, but step 5 shows a model's card only for a device that
-// is found, and a device the customer has not added, or has ignored, is not found.
+// The draft is built while the customer decides, but newDeviceTypes counts a model only for a device
+// that is found, and a device the customer has not added, or has ignored, is not found.
 test('a Linkwave router is a new device type to step 5 only once the customer has added it', () => {
   const finished = ticks(eventStarted(), 12)
   expect(finished.drafts[LINKWAVE].stage).toBe('monitoring')

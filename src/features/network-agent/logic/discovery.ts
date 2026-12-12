@@ -39,8 +39,9 @@ const SAMPLE_MINUTES = 90
 const MIN_TICKS = 4
 const MAX_TICKS = 120
 
-// Step 4's rows show this where a device has no profile yet and one is being drafted for its model.
-// Once the model is monitoring with its draft, they show the draft's name instead.
+// What profileNameOf gives a device that has no profile yet while one is being drafted for its model.
+// Once the model is monitoring with its draft, it gives the draft's name instead. The rows of
+// deviceRows.ts read it for their "Building profile" status, and no screen lists those rows now.
 export const BUILDING_PROFILE = 'Building a profile automatically'
 
 // How many ticks a scan of this many addresses takes.
@@ -534,10 +535,10 @@ const STANDARD_NAMES = new Map(
 
 // What a model is called: its vendor and model, "RUCKUS ICX 8200-48PF". This is the one place the name
 // is made, and it is the name of the model's profile once its pull request has merged and the profile
-// is a standard one, and the heading of the model's card on step 5. The name of the draft is this and
-// " (draft)" (a test keeps the models' data to that). A model that is not in DRAFT_MODELS has none, "".
-// It is kept here, beside profileNameOf which needs it, because drafts.ts imports this file and so
-// this file cannot import drafts.ts.
+// is a standard one, and the heading of the model's card (unrecognizedCards). The name of the draft
+// is this and " (draft)" (a test keeps the models' data to that). A model that is not in DRAFT_MODELS
+// has none, "". It is kept here, beside profileNameOf which needs it, because drafts.ts imports this
+// file and so this file cannot import drafts.ts.
 export function standardNameOf(modelId: DraftModelId): string {
   return STANDARD_NAMES.get(modelId) ?? ''
 }

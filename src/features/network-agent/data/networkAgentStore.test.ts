@@ -1099,8 +1099,8 @@ test('a discovery that is not done has no scan of added ranges', () => {
   expect(discoveryOf(running)).toEqual({ ...running, extraScan: null })
 })
 
-// Step 5's pipeline: where each model with no profile is. Each model is repaired on its own, field
-// by field, so one that is damaged costs the others nothing.
+// The pipeline of unrecognized devices: where each model with no profile is. Each model is repaired
+// on its own, field by field, so one that is damaged costs the others nothing.
 const draftsOf = (drafts: unknown) => loadSaved(JSON.stringify({ drafts })).drafts
 const LTE_ID = 'northlink-lte-200'
 
@@ -1866,8 +1866,8 @@ test('a merge survives a reload', () => {
   expect(reloaded.drafts['northlink-lte-200'].merged).toBe(false) // the other models are not merged
   expect(reloaded).toEqual(merged)
 
-  // The merge reads as one on each screen: the lines of step 3 and step 5, the profile a device is
-  // listed with, and the Profiles row.
+  // The merge reads as one wherever it shows: the lines of draftStages, the profile a device is listed
+  // with, and the Profiles row.
   expect(draftStages(RUCKUS_DRAFT, reloaded.drafts[RUCKUS_DRAFT])[2].label).toBe(
     'PR #482 merged · now a standard profile',
   )

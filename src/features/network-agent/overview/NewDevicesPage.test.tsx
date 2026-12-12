@@ -517,8 +517,8 @@ test.each(['Add all', 'Ignore all'])('after %s, the focus moves to Back to overv
   expect(backLink()).toHaveFocus()
 })
 
-// The notice of step 5 as it reads for one model whose pull request is open (see noticeText), and the
-// model the page shows lines for.
+// The notice of the unrecognized devices as it reads for one model whose pull request is open (see
+// noticeText), and the model the page shows lines for.
 const NOTICE_FIRST =
   '1 device model had no profile, so we built a profile from an SNMP walk and opened a pull request ' +
   'to the New Relic profile repo. Until it merges, its draft profile is stored in your New Relic account.'

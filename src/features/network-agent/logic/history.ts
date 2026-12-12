@@ -226,11 +226,11 @@ function discovered(s: NetworkAgentState): Item[] {
 }
 
 // The kinds of device each rule removes, by the rule's id, among the devices of the latest discovery
-// that are in force (devicesInForce: those in the scope of its snapshot, which a credential removed from
-// step 2 takes none of out): the ones the rule is the first to match, as the rules are checked in the
-// order they were added. Those devices are all there from the moment a discovery starts, so the answer
-// does not change while it runs again, and the devices of a scheduled discovery that the customer adds
-// later do not change it. A rule that removes none has no entry.
+// that are in force (devicesInForce: those in the scope of its snapshot, and a credential removed from
+// step 2 does not take any of them out): the ones the rule is the first to match, as the rules are
+// checked in the order they were added. Those devices are all there from the moment a discovery
+// starts, so the answer does not change while it runs again, and the devices of a scheduled discovery
+// that the customer adds later do not change it. A rule that removes none has no entry.
 function kindsRemoved(s: NetworkAgentState): Map<string, Set<DeviceCategory>> {
   const kinds = new Map<string, Set<DeviceCategory>>()
   for (const device of devicesInForce(s)) {
