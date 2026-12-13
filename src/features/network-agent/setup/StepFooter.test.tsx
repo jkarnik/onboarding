@@ -140,8 +140,9 @@ test('with the line below, the buttons sit on one row and the line goes under th
   expect(line).toHaveStyle({ flexBasis: '100%', textAlign: 'right', color: 'var(--muted)', fontSize: '13px' })
   // Back and the buttons share one row where they fit, with as little as 4 px between them (the rows keep 12).
   expect(row).toHaveStyle({ flexWrap: 'wrap' })
-  expect(row.style.gap).toBe('12px')
+  expect(row.style.rowGap).toBe('12px')
   expect(row.style.columnGap).toBe('4px')
+  expect(row.style.gap).toBe('')
   // The button still points to it, and the extra button does not take it on.
   expect(next()).toHaveAccessibleDescription(REASON)
   expect(later).not.toHaveAccessibleDescription(REASON)

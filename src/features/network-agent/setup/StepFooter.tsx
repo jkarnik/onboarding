@@ -36,11 +36,15 @@ const MESSAGE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 // under Continue's side.
 const MESSAGE_BELOW: CSSProperties = { ...MESSAGE, flexBasis: '100%', textAlign: 'right' }
 
-// The row for that: Back and the buttons are to share one row, which in step 2 with the notes on is 583 px
-// wide at a 1280 px screen, only a pixel or two over what Back and the two buttons need with the usual gap
-// between them, so the room between Back and the buttons is cut to 4 px. It is only the least they may be
-// apart: with room the buttons are pushed to the right as ever, and without it they go under Back.
-const FOOTER_LINE_BELOW: CSSProperties = { ...FOOTER, columnGap: 4 }
+// The row for that: Back and the buttons share one row where they fit, with at least 4 px between them, and
+// where they don't the footer wraps into three clean rows: Back, the buttons pushed to the right, and the
+// line. In step 2 with the notes on, Back to setup summary (201 px), the gap and the two buttons (372 px) need
+// 577 px. The section is 583 px at a 1280 px screen and 635 px at 1366; a classic 17 px scrollbar takes 10 px
+// of that (573 px and 625 px). So the two rows hold from about 1270 px of screen with overlay scrollbars and
+// from about 1286 px with classic ones, and at 1280 px with a classic scrollbar the buttons go under Back.
+// Fitting there too would take narrower buttons or other words, and the shared Button has no narrower size.
+const { gap: FOOTER_GAP, ...FOOTER_FRAME } = FOOTER
+const FOOTER_LINE_BELOW: CSSProperties = { ...FOOTER_FRAME, rowGap: FOOTER_GAP, columnGap: 4 }
 
 // What the Back button says. The page chooses it and the steps don't know of it: once monitoring has
 // started, Back returns to the setup summary and not to the step before, and a button that goes somewhere
