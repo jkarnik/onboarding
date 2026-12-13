@@ -62,7 +62,7 @@ sit next to the repo in `~/Code` (the user's ask; the global CLAUDE.md now says 
 | 08c summary and Integrations | 669094b | plan written (7 tasks) | — | after 05, 06a, 08a, 08b |
 | 09 several setups | 88ee4b4 | T1, T2 done | `onboarding-r2-notes` (`-setups`) | T3 after 07a; T4–T12 later |
 | 10 Network management | 41aa156 | **done** | main | |
-| 11 Demo and polish | 20c23d0 | plan written (7 tasks) | — | last |
+| 11 Demo and polish | 20c23d0 | **in progress**: T3, T4, T5, T6, T1 pieces i–ii (controls 1–17), T2 (all 63 note keys) and T7's C2, C4, C6, C9, C11, L7a–c and U1 done; not started, per the user (2026-12-13): T1 piece iii, 2b, Task 8, C12, the phase end, landing and the end steps | `~/.superpowers/scratch/onboarding/network-agent-r2/worktrees/r11` (branch `network-agent-r2-polish`, 6615097, with 16 landed and the additions' 11 T1 merged in); ledger `.superpowers/sdd/2026-11-04-network-agent-r2-11-demo-polish/` | lands after the additions' 11 |
 
 Main branch `network-agent-deployment` at 0f4e528: last full run 170 files / 4,098 tests, tsc and
 build clean. Every lane's ledger: `<worktree>/.superpowers/sdd/<plan>/progress.md`; lanes whose brief
