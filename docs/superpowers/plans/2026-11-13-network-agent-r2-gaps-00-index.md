@@ -393,8 +393,8 @@ the route as written: another pick, such as moving other devices to ping only, g
 
 #### Step 3, Discover
 
-1. While it runs: "Discovering 3 ranges · split across 4 containers to finish faster", "About 1 h 23 min
-   left", and the devices found so far by model, 851 of them.
+1. While it runs: "Discovering 3 ranges · split across 4 containers to finish faster", a time left (about
+   1 h 23 min early on), and the devices found so far by model, a count that rises as the scan runs.
 2. Demo: "Skip discovery to the end". The banner reads "Discovery finished: 10,756 devices found ·
    10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted
    automatically", with "Continue to Exclude devices". Under it 10.200.0.0/16 "didn't answer from
@@ -566,8 +566,8 @@ a simple setup gives none of the four clusters.
    can't overlap." On the list the line carries the message, step 2 says "Clusters can't overlap. Fix
    the cluster marked in Clusters." and "Start discovery" is off. Put the range back to `10.64.60.0/25`.
 5. Click "Back" to step 1. Pick "Simple (recommended)": it is refused, and the line under the choices
-   names what is in use: the 4 clusters, the company registry and the credential kept in the secret
-   manager ("Keep every SNMPv3 credential in New Relic first."). Nothing changes.
+   reads "Remove the 4 clusters and the company registry first. Keep every SNMPv3 credential in New
+   Relic first." Nothing changes.
 6. Step 1 now shows the command with `-e AWS_ACCESS_KEY_ID=$YOUR_AWS_ACCESS_KEY_ID`,
    `-e AWS_SECRET_ACCESS_KEY=$YOUR_AWS_SECRET_ACCESS_KEY` and `-e AWS_REGION=$YOUR_AWS_REGION`, the rule
    "Outbound TCP 443 to secretsmanager.<your AWS region>.amazonaws.com (AWS Secrets Manager)" and the
@@ -596,7 +596,7 @@ a simple setup gives none of the four clusters.
    with one command for each cluster (`-e NR_CLUSTERS=data-center`, `stores`, `stores-north`,
    `stores-south`, each with the AWS placeholders) and, under the two small clusters, "Small enough to
    share a machine with another small cluster: name them together in one command, like -e
-   NR_CLUSTERS=stores-north,stores-south."
+   NR_CLUSTERS=stores-north,stores-south." (under Stores south it names stores-south first)
 3. The machine list has a row for each: "SNMP polling · Data center · 0 of 3", "Flow · Data center · 0 of
    3" and "Syslog · Data center · 0 of 1" each with "Point Data center's devices here" over its cards,
    next to the setup's own rows.
@@ -650,15 +650,15 @@ a simple setup gives none of the four clusters.
    name `Warehouse`, range `10.10.100.0/24`, "Save cluster". The list has its line and the buttons
    "Save changes" ("Applies at once, with no restarts. Adds the cluster Warehouse.") and "Discard
    changes". "Discard changes" shows only while there is something it would undo, and "Save changes" is
-   off, with its reason, while any credential is unfinished (try "+ Add SNMPv3 user" with no user name).
-   Press "Save changes": the summary lists "To add a machine for Warehouse, run this command on it." and
+   off, with its reason, while any credential is unfinished (try "+ Add SNMPv3 user" with no user name,
+   then remove that unfinished credential). Press "Save changes": the summary lists "To add a machine for Warehouse, run this command on it." and
    the plan stays at 26 machines.
 2. Open step 2 again and "Remove" Warehouse before any machine joins for it: it goes at once, and
    Discard doesn't bring it back. (A cluster whose machines have joined can be removed too, but its
    machines stay set up for it, which is in the hand-over's known limits.)
 3. On the summary, "Setup type: Advanced" has "Switch to simple", off, with the reason under it (the
-   4 clusters, the company registry and the secret manager credential are in use; "Keep every SNMPv3
-   credential in New Relic first." is the secret manager's line). The pass doesn't try to clear it:
+   reads "Remove the 4 clusters and the company registry first. Keep every SNMPv3 credential in New
+   Relic first."). The pass doesn't try to clear it:
    machines joined for the four clusters stay set up for them, which is in the hand-over's known
    limits. The switch back was walked in the pass's steps 1 (allowed) and 2 (refused).
 
