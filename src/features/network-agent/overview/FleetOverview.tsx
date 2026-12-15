@@ -10,6 +10,7 @@ import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { ClusterDiagrams } from '../golive/ClusterDiagrams'
 import { RoutingDiagram } from '../golive/RoutingDiagram'
 import { clustersInForce } from '../logic/clusters'
+import { clustersNotePin } from '../logic/clustersNote'
 import { fleetMachineRows } from '../logic/machineRows'
 import { clusterCapacityAlerts, roleCapacityAlerts } from '../logic/roleCapacity'
 import { routing } from '../logic/routing'
@@ -186,8 +187,7 @@ function Machines() {
   const table = <FleetMachinesTable />
   const rows = fleetMachineRows(state)
   if (rows.length === 0) return table
-  const clusterLines =
-    rows.some(({ clusters }) => clusters.length > 0) && clusterCapacityAlerts(state).length === 0
+  const clusterLines = clustersNotePin(state)?.at === 'machines'
   return (
     <Noted note={LIVE_NOTES.overviewFailover}>
       {clusterLines ? <Noted note={LIVE_NOTES.liveClusters} stacked>{table}</Noted> : table}

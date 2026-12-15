@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { clustersInForce } from '../logic/clusters'
+import { clustersNotePin } from '../logic/clustersNote'
 import { listOf } from '../logic/planText'
 import {
   clusterCapacityAlerts, fillOrderLine, roleCapacityAlerts, takesNextMachine,
@@ -196,14 +197,17 @@ export function CapacityAlerts() {
     />
   )
   const ofSetup = roleCapacityAlerts(state), ofClusters = clusterCapacityAlerts(state)
+  // The clusters' note is pinned here while the logic says so (clustersNotePin), which is while a cluster
+  // has an alert: the Machines table and the problems keep it off the page otherwise.
+  const noted = clustersNotePin(state)?.at === 'capacity'
   return (
     <>
       {ofSetup.map(row)}
-      {ofClusters.length > 0 && (
+      {ofClusters.length > 0 && (noted ? (
         <Noted note={LIVE_NOTES.liveClusters} stacked={ofSetup.length === 0}>
           {ofClusters.map(row)}
         </Noted>
-      )}
+      ) : ofClusters.map(row))}
       {order !== null && (
         <AlertRow>
           <p style={ORDER}>{order}</p>

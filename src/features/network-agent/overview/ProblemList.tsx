@@ -1,8 +1,9 @@
-import { useId, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
+import { clustersNotePin } from '../logic/clustersNote'
 import { AGAIN_LEAD, NEW_MACHINE_LEAD, problems } from '../logic/fleetAlerts'
 import type { Problem } from '../logic/fleetAlerts'
 import { formatCount } from '../logic/targets'
@@ -35,7 +36,9 @@ import { AlertRow } from './AlertRow'
 //
 // The access lists' note is pinned to the first problem of devices that don't accept SNMP from the
 // failover machine (a problem for each cluster that has some can follow it), so it is there while one
-// shows and once.
+// shows and once. The clusters' note is pinned to the first problem of a cluster that waits for its
+// machine, when no cluster has a capacity alert and no row of the Machines table names its cluster
+// (clustersNotePin decides, with the capacity alerts and the table), so it is there once.
 
 // The colour of the chip of each kind of problem, from the theme. The chip is 12px text, which needs
 // 4.5:1 against the panel it stands on: the amber has 5.7:1, and the red is the theme's red for words
@@ -155,21 +158,23 @@ export function ProblemRow({ problem, showCommand = true }: {
 // The rows of the problems the fleet has, one after the other, to stand among the other alerts. A
 // fragment, not a box of its own, so that its rows keep the same gap between them as the others do.
 export function ProblemList() {
-  const list = problems(useNetworkAgent())
+  const state = useNetworkAgent()
+  const list = problems(state)
   const firstAccessList = list.find(({ accessList }) => accessList)
   const withCommand = commandRows(list)
+  // The clusters' note is on the first problem of a cluster that waits for its machine when nothing else
+  // carries it (clustersNotePin): the problem is the very object of the list.
+  const pin = clustersNotePin(state)
+  const clustersProblem = pin?.at === 'problem' ? pin.problem : undefined
   return (
     <>
       {list.map((problem) => {
         const key = `${problem.label} ${problem.text}`
         const showCommand = withCommand.has(problem)
-        return problem === firstAccessList ? (
-          <Noted key={key} note={LIVE_NOTES.liveAccessLists}>
-            <ProblemRow problem={problem} showCommand={showCommand} />
-          </Noted>
-        ) : (
-          <ProblemRow key={key} problem={problem} showCommand={showCommand} />
-        )
+        let row = <ProblemRow problem={problem} showCommand={showCommand} />
+        if (problem === clustersProblem) row = <Noted note={LIVE_NOTES.liveClusters}>{row}</Noted>
+        if (problem === firstAccessList) row = <Noted note={LIVE_NOTES.liveAccessLists}>{row}</Noted>
+        return <Fragment key={key}>{row}</Fragment>
       })}
     </>
   )

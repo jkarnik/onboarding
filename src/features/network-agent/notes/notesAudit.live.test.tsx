@@ -12,6 +12,7 @@ import { cutSecretAccess } from '../logic/secretAccess'
 import { FLOW_PATH, OVERVIEW_PATH, SETUP_SUMMARY_PATH } from '../logic/setup'
 import {
   accountOf, dcLive, dcPartlyLive, labLive, liveCompany, running, secretLive, startedFleet,
+  withClustersLive,
 } from '../logic/testStates'
 import { offerUpgrade, releaseMissingVersion } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
@@ -88,6 +89,9 @@ const DATA_CENTER_OVERVIEW = at("the Overview of Data center's setup", OVERVIEW_
 const CLUSTER_ALERT = at(
   "the Overview with a capacity alert for Data center's flow", OVERVIEW_PATH, dcPartlyLive,
 )
+const CLUSTERS_WAITING = at(
+  'the Overview of clusters that wait for their first machines', OVERVIEW_PATH, withClustersLive,
+)
 const CREDENTIAL_ALERT = at(
   'the Overview after devices change their credential', OVERVIEW_PATH,
   () => changeDeviceCredentials(DATA_CENTER()),
@@ -112,8 +116,10 @@ const PICKER_BEFORE_SETUP = at(
 )
 const SUMMARY = at('the setup summary of a live setup', SETUP_SUMMARY_PATH, running)
 
-// A key and the state where its element shows. The Clusters note has two elements, the machines' table
-// and a cluster's capacity alert, which carries it when there is one; the picker's has one per page.
+// A key and the state where its element shows. The Clusters note has three elements, a cluster's
+// capacity alert, which carries it when there is one, else the machines' table, when a row names its
+// cluster, else the first problem of a cluster that waits for its machine (clustersNotePin); the
+// picker's has one per page.
 interface LiveCase {
   key: LiveNoteKey
   at: Scenario
@@ -132,6 +138,7 @@ const LIVE_CASES: LiveCase[] = [
   ...on(CAPACITY_ALERT, 'overviewCapacity'),
   ...on(DATA_CENTER_OVERVIEW, 'liveClusters', 'liveTraps'),
   ...on(CLUSTER_ALERT, 'liveClusters'),
+  ...on(CLUSTERS_WAITING, 'liveClusters'),
   ...on(CREDENTIAL_ALERT, 'liveCredentialAlerts'),
   ...on(ACCESS_LIST_PROBLEM, 'liveAccessLists'),
   ...on(SECRET_ALERT, 'liveSecretAccess'),
