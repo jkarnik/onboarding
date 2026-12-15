@@ -56,9 +56,10 @@ const NOTHING = 'No devices match.'
 // and with the box's they add up to 100%. The box has a column before the others, just wide enough
 // for a checkbox. The cut depends on the room the step has. With the notes on the step's column is only
 // 583px wide at a 1280px window (633px at 1366px), so each column has what its longest word needs, with
-// the 20px a cell keeps for padding: IP its longest address (80px), Answered to "community" (67px),
-// Status "Communications" in "Excluded by rule: MAC vendor Axis Communications" (101px), Vendor and
-// model "Cradlepoint" (70px) and Hostname the longest part of a hostname before a hyphen. A word wider
+// the 20px a cell keeps for padding: IP its longest address (80px), Answered to "snmp/acme-" in the
+// credential "snmp/acme-retail-v3" (76px), Status "Communications" in "Excluded by rule: MAC vendor Axis
+// Communications" (101px), Vendor and model "Cradlepoint" (70px) and Hostname the longest part of a
+// hostname before a hyphen. A word wider
 // than its column is broken, and in the sample only the Lab's hostnames, like "lab_camera_02" (93px),
 // and the model "SMT1500RM2U" (95px) are wider. Status has the Include or the button beside the words,
 // which goes under them when the cell is too narrow for both, so its words never give up room to it.
@@ -79,7 +80,7 @@ const COLUMN_NAMES = ['Hostname', 'IP', 'Vendor and model', 'Answered to', 'Stat
 const CUTS = {
   // With the notes on, then with clusters.
   narrow: {
-    plain: ['19.7%', '17.5%', '20.2%', '15.2%', '22.5%'],
+    plain: ['19.7%', '17.5%', '20.2%', '16.8%', '20.9%'],
     clusters: ['17.7%', '15.6%', '18%', '15.1%', '19.6%'],
     cluster: '9.1%',
   },

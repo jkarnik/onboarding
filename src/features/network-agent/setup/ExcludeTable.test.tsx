@@ -1345,6 +1345,25 @@ test('with the notes on and clusters, every column holds its longest word whole 
   expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(COLUMN_AT_1280)
 })
 
+// The same for a setup with no clusters, whose table has six columns at 13px: "snmp/acme-" in the
+// credential "SNMPv3 secret snmp/acme-retail-v3" broke in the middle at 1280px when Answered to had 88px.
+test('with the notes on and no clusters, every column holds its longest word whole at 1280px', () => {
+  discovered()
+  render(<Found />)
+  act(() => setNotesOn(true))
+
+  const scale = parseFloat(table().style.fontSize) / 13
+  const sidePadding = parseFloat(cellsOf(bodyRows()[0])[1].style.paddingLeft) * 2
+  const headers = within(table()).getAllByRole('columnheader')
+  expect(headers).toHaveLength(6)
+  for (const header of headers.slice(1)) {
+    const name = header.textContent ?? ''
+    const room = (parseFloat(header.style.width) / 100) * COLUMN_AT_1280
+    expect(room, `${name}'s room`).toBeGreaterThanOrEqual(LONGEST_WORD_AT_13PX[name] * scale + sidePadding)
+  }
+  expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(COLUMN_AT_1280)
+})
+
 test('a table with no Cluster column keeps the font and padding it had', () => {
   discovered()
   render(<Found />)
