@@ -7,9 +7,10 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialState } from '../data/initialState'
 import { getState, updateAccount, updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { setFlow } from '../logic/monitor'
+import { fillSampleMonitor, setFlow } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { accountOf, connectInRegion, filledSample, labLive, liveOver } from '../logic/testStates'
+import { startRoles } from '../logic/containers'
+import { accountOf, connectInRegion, filledSample, labLive, liveOver, settle } from '../logic/testStates'
 import { FlowPage } from './FlowPage'
 
 // The switch says what it is now, so the notes are on for every test, as they are in a new demo.
@@ -19,6 +20,10 @@ beforeEach(() => {
 })
 
 const EMPTY_MESSAGE = 'Flow appears here once flow is arriving.'
+// What a setup that is live with flow off says: flow isn't set up for it, and how to add it.
+const NOT_SET_UP =
+  "Flow isn't set up for this setup. To add it, go to the Overview, choose Edit setup, then Edit " +
+  'under What to monitor, and set "Collect flow from your devices?" to Yes.'
 const ROUTER = 'NY-NYC-HQ01-RTR1'
 const GUEST_WIFI = 'GigabitEthernet0/0/5'
 const SAVES = 'Dropping these at the edge saves about'
@@ -146,10 +151,11 @@ test('the Flow page follows the flow that is saved', () => {
   expect(cards()).toHaveLength(37)
 
   act(() => updateState(applyLiveMonitor))
-  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(screen.getByText(NOT_SET_UP)).toBeInTheDocument()
   expect(screen.queryByRole('group')).not.toBeInTheDocument()
 
   act(() => updateState((s) => applyLiveMonitor(setFlow(s, true))))
+  expect(screen.queryByText(NOT_SET_UP)).not.toBeInTheDocument()
   expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
   expect(cards()).toHaveLength(37)
 })
@@ -161,13 +167,34 @@ test('with flow saved off on a live demo, the empty state leads back to the over
   updateState(() => applyLiveMonitor(setFlow(liveOver(), false)))
   renderPage()
 
-  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(screen.getByText(NOT_SET_UP)).toBeInTheDocument()
+  expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Deploy the Network Agent' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Resume setup' })).not.toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: 'Back to overview' }))
 
   expect(screen.getByText('The overview')).toBeInTheDocument()
+})
+
+// The Lab set up by hand (Add a setup, Fill in, go live): the Lab's fill answers No to flow and syslog on
+// purpose, as the small sample (one SNMP machine and the failover machine), so flow never goes live for it,
+// as the nav's Flow link, which waits for flow too, says. The page says that flow isn't set up for it and
+// how to add it, and not that flow will appear. Production's Flow page, beside it, is the list.
+test('the Lab set up by hand has flow off, so its Flow page says flow is not set up and how to add it', () => {
+  const lab = { ...initialState(), id: 'setup-2', name: LAB }
+  const filled = fillSampleMonitor(connectInRegion(startSetup(lab)))
+  expect(filled.monitor.flow).toBe(false)
+  const live = settle(startRoles(settle(skipDiscovery(startDiscovery(filled)))))
+  expect(live.golive.started).toBe(true)
+  updateAccount(() => ({ ...accountOf(liveOver(), live), pickedId: 'setup-2' }))
+  renderPage()
+
+  expect(setupList()).toHaveDisplayValue(LAB)
+  expect(screen.getByText(NOT_SET_UP)).toBeInTheDocument()
+  expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument()
 })
 
 test('the Notes switch in the title row turns the notes off and on', async () => {
