@@ -21,7 +21,7 @@ const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
 
 // The words of the alert for a machine, as the spec gives them.
 const alertText = (name: string) =>
-  `${name} can't get kTranslate 2.4.1 from your registry. Check that the image is there and that ` +
+  `${name} can't get Network Agent 2.4.1 from your registry. Check that the image is there and that ` +
   'this machine can sign in to the registry.'
 
 // The alert's sentence: the machine's name is in a span of its own (namesKept), so the words are matched

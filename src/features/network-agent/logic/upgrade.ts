@@ -30,11 +30,11 @@ import { roleOf, waitingWork } from './roles'
 // holds the work or the machine is replaced. A failover machine that stood in for the turn that has
 // just ended is free at once and takes the work (failover.ts), so the roll holds for a tick.
 //
-// With the company's registry, the roll also waits for the new version's images to be in it
+// With the company's registry, the roll also waits for the new version's image to be in it
 // (waitingForImages): the Demo's release (releaseMissingVersion) offers a version with none there, and
-// an image arrives every IMAGE_ARRIVES_TICKS ticks until both are. Those ticks have a count of their
+// the image arrives after IMAGE_ARRIVES_TICKS ticks. Those ticks have a count of their
 // own (UpgradeState.imageTicks): nobody is queued or being upgraded during the wait, and `ticks` is 0
-// then. "Upgrade all" does nothing while an image is missing.
+// then. "Upgrade all" does nothing while the image is missing.
 //
 // A machine can also fail to get an image from the company's registry (failImagePull): it is named in
 // UpgradeState.pullFailed and stays on its version, and the roll waits at it, without starting any
@@ -55,9 +55,9 @@ export const UPGRADE_VERSION = '2.4.1'
 // container moves or starts over while its machine upgrades.
 export const UPGRADE_TICKS = 10
 
-// How many images a version has: Network Agent's and kTranslate's, which a company copies into its
-// registry (imageList, install.ts).
-export const UPGRADE_IMAGES = 2
+// How many images a version has: the Network Agent's, which a company copies into its registry
+// (imageList, install.ts).
+export const UPGRADE_IMAGES = 1
 
 // How many ticks the wait for each image takes with the company's registry: 10 ticks of 500 ms, which
 // is 5 seconds. It is the demo's call, as no setup knows when a company's copy will finish.
@@ -110,15 +110,15 @@ export function offerUpgrade(s: NetworkAgentState): NetworkAgentState {
   return { ...s, upgrade: { ...s.upgrade, offered: true } }
 }
 
-// Whether the upgrade waits for images: a version is on offer, the setup pulls from the company's
-// registry, and not both of its images are in it yet. With New Relic's registry they always are.
+// Whether the upgrade waits for its image: a version is on offer, the setup pulls from the company's
+// registry, and its image is not in it yet. With New Relic's registry it always is.
 export function waitingForImages(s: NetworkAgentState): boolean {
   const { offered, imagesFound } = s.upgrade
   return offered && s.install.registry.source === 'company' && imagesFound < UPGRADE_IMAGES
 }
 
 // The Demo's "Release a version that isn't in the company's registry yet": the new version is on offer
-// with none of its images in the registry, and they arrive one after the other (advanceUpgrade). Like
+// with its image not in the registry yet, and it arrives after a wait (advanceUpgrade). Like
 // the offer it works once monitoring has started and only once, and it needs the company's registry,
 // as New Relic's always has the images: otherwise the state comes back as it is. No machine is
 // queued by it.
@@ -317,9 +317,9 @@ function advanceRoll(s: NetworkAgentState): NetworkAgentState {
   return next === s.upgrade ? s : { ...s, upgrade: next }
 }
 
-// One tick of the wait for images: while the upgrade waits for them (waitingForImages), the wait has
-// one more tick, and at IMAGE_ARRIVES_TICKS the next image is in the registry and the count starts
-// over for the one after. Otherwise the same state comes back.
+// One tick of the wait for the image: while the upgrade waits for it (waitingForImages), the wait has
+// one more tick, and at IMAGE_ARRIVES_TICKS the image is in the registry. Otherwise the same state
+// comes back.
 function advanceImages(s: NetworkAgentState): NetworkAgentState {
   if (!waitingForImages(s)) return s
   const imageTicks = s.upgrade.imageTicks + 1
@@ -354,12 +354,11 @@ export function advanceUpgrade(s: NetworkAgentState): NetworkAgentState {
 // it upgrades.", or "Each machine's work pauses while it upgrades." when no failover machine can
 // stand in. It names the failover machine whoever is being upgraded, so it reads the same through
 // the whole roll. With the company's registry, and nothing rolling, `text` tells the company to copy the
-// version's images into its registry, "Version 2.4.1 is available. Copy its 2 images into
+// version's image into its registry, "Version 2.4.1 is available. Copy its image into
 // artifactory.acme.com/netops-mirror, then start the upgrade.", for as long as the offer stands, and
-// `imagesToCopy` is true: the banner has "Copy the list" for them. While not both are there yet
-// (waitingForImages), `waiting` says how many are found, "Waiting for the images in your registry (1 of
-// 2 found)", and the banner's button stays off; it is null otherwise. With New Relic's registry the
-// banner has no images to name.
+// `imagesToCopy` is true: the banner has "Copy the list" for it. While the image is not there yet
+// (waitingForImages), `waiting` says so, "Waiting for the image in your registry", and the banner's
+// button stays off; it is null otherwise. With New Relic's registry the banner has no image to name.
 export interface UpgradeBannerContent {
   rolling: boolean
   text: string
@@ -386,7 +385,7 @@ export function upgradeBanner(s: NetworkAgentState): UpgradeBannerContent | null
   const text = rolling
     ? `Upgrading to ${UPGRADE_VERSION}…`
     : imagesToCopy
-      ? `Version ${UPGRADE_VERSION} is available. Copy its ${UPGRADE_IMAGES} images into ${address}, ` +
+      ? `Version ${UPGRADE_VERSION} is available. Copy its image into ${address}, ` +
         'then start the upgrade.'
       : `Network Agent ${UPGRADE_VERSION} is available`
   return {
@@ -394,7 +393,7 @@ export function upgradeBanner(s: NetworkAgentState): UpgradeBannerContent | null
     text,
     imagesToCopy,
     waiting: awaiting
-      ? `Waiting for the images in your registry (${s.upgrade.imagesFound} of ${UPGRADE_IMAGES} found)`
+      ? 'Waiting for the image in your registry'
       : null,
     standIn:
       by === null
@@ -405,7 +404,7 @@ export function upgradeBanner(s: NetworkAgentState): UpgradeBannerContent | null
 
 // The Overview's alert for a machine that can't get an image (step 7), or null when none can: the
 // machine, which the alert's "Try again" is about, and the words. It names the image as step 1's image
-// list does ("kTranslate"), and what to check.
+// list does ("Network Agent"), and what to check.
 export interface ImagePullAlertContent {
   machine: string
   text: string
@@ -417,7 +416,7 @@ export function imagePullAlert(s: NetworkAgentState): ImagePullAlertContent | nu
   return {
     machine,
     text:
-      `${machine} can't get kTranslate ${UPGRADE_VERSION} from your registry. Check that the image ` +
+      `${machine} can't get Network Agent ${UPGRADE_VERSION} from your registry. Check that the image ` +
       'is there and that this machine can sign in to the registry.',
   }
 }

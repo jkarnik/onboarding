@@ -25,8 +25,8 @@ test('the company registry lists the images to copy first, and the command uses 
   await userEvent.click(screen.getByLabelText("Your company's registry"))
   expect(screen.getByText(REGISTRY_NEEDED)).toBeInTheDocument()
   await userEvent.type(screen.getByLabelText('Registry address'), ADDRESS)
-  expect(screen.getByText('Copy these 2 images, version 2.4.0, into your registry first')).toBeInTheDocument()
-  expect(screen.getByText('Network Agent 2.4.0 · kTranslate 2.4.0')).toBeInTheDocument()
+  expect(screen.getByText('Copy this image, version 2.4.0, into your registry first')).toBeInTheDocument()
+  expect(screen.getByText('Network Agent 2.4.0')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Copy the list' })).toBeInTheDocument()
   expect(screen.getByText(/artifactory\.acme\.com\/netops-mirror\/network-agent:2\.4\.0/)).toBeInTheDocument()
   expect(screen.getByText('The version is fixed, so every machine runs exactly what your security team approved.')).toBeInTheDocument()
@@ -67,19 +67,19 @@ test('with no address typed there are no images to list and no command to copy',
   await userEvent.click(screen.getByLabelText("Your company's registry"))
   expect(screen.queryByRole('button', { name: 'Copy the list' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
-  expect(screen.queryByText(/Copy these 2 images/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Copy this image/)).not.toBeInTheDocument()
   // Spaces alone are no address.
   await userEvent.type(screen.getByLabelText('Registry address'), '   ')
   expect(screen.getByText(REGISTRY_NEEDED)).toBeInTheDocument()
 })
 
-test('Copy the list puts the two images on the clipboard', async () => {
+test('Copy the list puts the image on the clipboard', async () => {
   const user = userEvent.setup()
   renderAdvanced()
   await user.click(screen.getByLabelText("Your company's registry"))
   await user.type(screen.getByLabelText('Registry address'), ADDRESS)
   await user.click(screen.getByRole('button', { name: 'Copy the list' }))
-  expect(await navigator.clipboard.readText()).toBe('newrelic/network-agent:2.4.0\nnewrelic/ktranslate:2.4.0')
+  expect(await navigator.clipboard.readText()).toBe('newrelic/network-agent:2.4.0')
 })
 
 // Step 1 stays open once the setup is live, and each save of the address is a version of the history, so

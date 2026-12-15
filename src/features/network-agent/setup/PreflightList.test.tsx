@@ -177,7 +177,7 @@ test("the company's registry adds a last row for its images, which passes with t
 
   tick((CHECKS.length + 1) * 2)
 
-  expect(within(rows()[CHECKS.length]).getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
+  expect(within(rows()[CHECKS.length]).getByText('Network Agent 2.4.0 found')).toBeInTheDocument()
 })
 
 test('with a proxy, the outbound check says it went through it', () => {

@@ -31,7 +31,7 @@ export const CONTROL_PLANE: Readonly<Record<DataRegion, string>> = {
 }
 
 // Where the machines pull the agent's images from when the customer has no registry of their own.
-const NEW_RELIC_REGISTRIES = 'Docker Hub and Quay.io'
+const NEW_RELIC_REGISTRIES = 'Docker Hub'
 
 // What the images rule says for the company's registry while its address is still to be typed: no machine
 // may get an image from anywhere else, so it does not name New Relic's registries.

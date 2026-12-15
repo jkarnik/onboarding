@@ -10,7 +10,7 @@ import { namesKept } from './namesKept'
 const TEXT: CSSProperties = { margin: 0 }
 
 // The Overview's alert for a machine that can't get an image from the company's registry (step 7), such
-// as "nyc-netagent-02 can't get kTranslate 2.4.1 from your registry. Check that the image is there and
+// as "nyc-netagent-02 can't get Network Agent 2.4.1 from your registry. Check that the image is there and
 // that this machine can sign in to the registry.", with "Try again" beside it. The words are the logic's
 // (imagePullAlert, upgrade.ts), and the machine's name is kept on one line. "Try again" clears the
 // failure (retryImagePull), so the roll that waited at the machine goes on and the alert goes with it.

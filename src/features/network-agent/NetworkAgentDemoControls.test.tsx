@@ -398,9 +398,9 @@ const lteOnly: NetworkAgentState = {
 }
 
 // The release of a version that the company's registry doesn't hold yet: the banner waits, and the
-// images arrive one at a time while the demo ticks. It is off with New Relic's registry, which always
+// image arrives while the demo ticks. It is off with New Relic's registry, which always
 // has them, and once a version is on offer.
-test('release is on with the company registry and off with the plain offer, and the images arrive', async () => {
+test('release is on with the company registry and off with the plain offer, and the image arrives', async () => {
   const user = userEvent.setup()
   updateState(() => liveCompany())
   render(<><NetworkAgentDemoControls /><UpgradeBanner /></>)
@@ -408,13 +408,14 @@ test('release is on with the company registry and off with the plain offer, and 
 
   await user.click(releaseButton())
 
-  expect(screen.getByText('Waiting for the images in your registry (0 of 2 found)')).toBeInTheDocument()
+  expect(screen.getByText('Waiting for the image in your registry')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Upgrade all' })).toBeDisabled()
   expect(releaseButton()).toBeDisabled()
   expect(offerButton()).toBeDisabled()
 
   for (let i = 0; i < IMAGE_ARRIVES_TICKS; i++) act(() => updateState(advance))
-  expect(screen.getByText('Waiting for the images in your registry (1 of 2 found)')).toBeInTheDocument()
+  expect(screen.queryByText('Waiting for the image in your registry')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Upgrade all' })).toBeEnabled()
 })
 
 test.each<[string, NetworkAgentState, boolean]>([
@@ -441,7 +442,7 @@ test('make a machine fail to get an image shows the alert, and Try again clears 
   await user.click(pullButton())
 
   expect(screen.getByText((_, el) => el?.tagName === 'P' && Boolean(el.textContent?.startsWith(
-    "nyc-netagent-02 can't get kTranslate 2.4.1 from your registry.",
+    "nyc-netagent-02 can't get Network Agent 2.4.1 from your registry.",
   )))).toBeInTheDocument()
   expect(pullButton()).toBeDisabled()
 

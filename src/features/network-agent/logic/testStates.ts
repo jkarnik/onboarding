@@ -239,7 +239,7 @@ export const COMPANY_REGISTRY = {
 
 // The live sample (running) on the company's registry, whose registry check has passed, as it has for
 // a setup that ran its install step with that registry. Only an advanced setup has a company registry,
-// so it is one. Tests of an upgrade that waits for the new version's images (releaseMissingVersion)
+// so it is one. Tests of an upgrade that waits for the new version's image (releaseMissingVersion)
 // start from it.
 export function liveCompany(machines = 3): NetworkAgentState {
   const live = running(machines)

@@ -45,7 +45,7 @@ import {
 } from './normalize'
 
 // A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
-const IMAGES_OK = { imagesFound: 2, imageTicks: 0, pullFailed: null }
+const IMAGES_OK = { imagesFound: 1, imageTicks: 0, pullFailed: null }
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -3372,7 +3372,7 @@ test('a save from before the additions loads every new field at its default', ()
   expect(loadSaved('{"status":"setup"}').install.region).toBeNull()
   expect(state.install.proxy).toBe('')
   expect(state.install.registry).toEqual({ source: 'new-relic', address: '' })
-  expect(state.upgrade.imagesFound).toBe(2)
+  expect(state.upgrade.imagesFound).toBe(1)
   expect(state.upgrade.pullFailed).toBeNull()
   expect(state.monitor.clusters).toEqual([])
   expect(state.monitor.nextClusterSeq).toBe(1)

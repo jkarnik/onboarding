@@ -18,9 +18,9 @@ function machineSize(m: Machine): string {
   return `${m.vcpu} vCPU / ${m.memoryGb} GB`
 }
 
-// The line the registry check shows once it has passed: the two images found, at `version`, named the way
-// step 1's list names them, kTranslate included, since the spec's list does.
-const imagesFound = (version: string) => `Network Agent ${version} and kTranslate ${version} found`
+// The line the registry check shows once it has passed: the image found, at `version`, named the way
+// step 1's list names it.
+const imagesFound = (version: string) => `Network Agent ${version} found`
 
 // The preflight checklist, in the order it runs. `passDetail` is the line shown once a check
 // passes. The Docker and resources lines describe the first machine, so they follow it. The registry
@@ -133,10 +133,9 @@ export function installVersion(s: NetworkAgentState): string {
   return upgradeFinished(s) ? UPGRADE_VERSION : AGENT_VERSION
 }
 
-// The two images a company copies into its registry first, one a line, at `version`: what "Copy the
-// list" copies. The image line names kTranslate because the spec's list does.
+// The image a company copies into its registry first, at `version`: what "Copy the list" copies.
 export function imageList(version: string): string {
-  return `newrelic/network-agent:${version}\nnewrelic/ktranslate:${version}`
+  return `newrelic/network-agent:${version}`
 }
 
 // What the install command takes from the setup: its proxy and registry, and the version its machines

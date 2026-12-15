@@ -115,23 +115,23 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
   // Pinned to the banner's waiting line, while an upgrade waits for the company registry's images.
   liveUpgradeImages: {
     id: 'liveUpgradeImages',
-    title: 'Waiting for the images',
+    title: 'Waiting for the image',
     kind: 'behaviour',
     parts: [
       {
         label: 'What happens',
-        text: "The upgrade starts once the new version's images are in the company's registry.",
+        text: "The upgrade starts once the new version's image is in the company's registry.",
       },
       {
         label: 'Backend',
         text:
-          "Machines pull the new version's images from the company's registry with their own " +
-          'login. The control plane holds the upgrade until both images are there.',
+          "Machines pull the new version's image from the company's registry with their own " +
+          'login. The control plane holds the upgrade until the image is there.',
       },
       {
         label: 'Open question',
         text:
-          "How does the setup know a version's images are in the registry before an upgrade " +
+          "How does the setup know a version's image is in the registry before an upgrade " +
           'starts?',
       },
     ],

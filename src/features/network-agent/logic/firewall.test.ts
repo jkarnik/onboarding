@@ -17,7 +17,7 @@ test('the outbound rules name the region\'s endpoints, the control plane and the
   expect(firewallRules(withRegion('EU')).map((r) => r.text)).toEqual([
     'Outbound TCP 443 to metric-api.eu.newrelic.com, insights-collector.eu01.nr-data.net, log-api.eu.newrelic.com',
     'Outbound TCP 443 to network-agent.service.eu.newrelic.com',
-    'Outbound TCP 443 to Docker Hub and Quay.io',
+    'Outbound TCP 443 to Docker Hub',
     'Outbound UDP 161 and ICMP echo (ping) to the devices',
   ])
 })
@@ -57,7 +57,7 @@ test('with a proxy every 443 rule goes through it', () => {
   const rules = firewallRules(withRegion('US', {}, ' http://proxy.acme.com:3128 '))
   expect(rules[0].text).toBe('Outbound TCP 443 through the proxy (http://proxy.acme.com:3128) to metric-api.newrelic.com, insights-collector.newrelic.com, log-api.newrelic.com')
   expect(rules[1].text).toBe('Outbound TCP 443 through the proxy (http://proxy.acme.com:3128) to network-agent.service.newrelic.com')
-  expect(rules[2].text).toBe('Outbound TCP 443 through the proxy (http://proxy.acme.com:3128) to Docker Hub and Quay.io')
+  expect(rules[2].text).toBe('Outbound TCP 443 through the proxy (http://proxy.acme.com:3128) to Docker Hub')
   // The devices are reached directly, never through the proxy.
   expect(rules[3].text).toBe('Outbound UDP 161 and ICMP echo (ping) to the devices')
 })
@@ -85,7 +85,7 @@ test("the company registry's rule goes through the proxy like the others", () =>
 })
 
 // No machine may get an image from anywhere else once the company's registry is chosen, so the rule does
-// not name Docker Hub and Quay.io while its address is still to be typed.
+// not name Docker Hub while its address is still to be typed.
 test("a company registry with no address typed yet names it as the company's registry", () => {
   expect(firewallRules(withCompanyRegistry('  '))[2].text).toBe("Outbound TCP 443 to your company's registry")
   expect(firewallRules(withCompanyRegistry(''))[2].text).toBe("Outbound TCP 443 to your company's registry")
@@ -119,7 +119,7 @@ const keptIn = (secretManager: Partial<SecretManagerSettings>, proxy = '', regio
 test('a credential kept in AWS Secrets Manager adds its rule as the fourth, before the devices', () => {
   const rules = firewallRules(keptIn({}, '', 'EU')).map((r) => r.text)
   expect(rules[3]).toBe('Outbound TCP 443 to secretsmanager.<your AWS region>.amazonaws.com (AWS Secrets Manager)')
-  expect(rules[2]).toBe('Outbound TCP 443 to Docker Hub and Quay.io')
+  expect(rules[2]).toBe('Outbound TCP 443 to Docker Hub')
   expect(rules[4]).toBe('Outbound UDP 161 and ICMP echo (ping) to the devices')
   expect(rules).toHaveLength(5)
 })

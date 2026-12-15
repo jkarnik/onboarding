@@ -116,7 +116,7 @@ test('shows prerequisites, the preselected account and the masked command', () =
     'A machine that runs Docker',
     'Outbound TCP 443 to metric-api.newrelic.com, insights-collector.newrelic.com, log-api.newrelic.com',
     'Outbound TCP 443 to network-agent.service.newrelic.com',
-    'Outbound TCP 443 to Docker Hub and Quay.io',
+    'Outbound TCP 443 to Docker Hub',
     'Outbound UDP 161 and ICMP echo (ping) to the devices',
   ])
   expect(screen.getByLabelText('Account')).toHaveValue(ACCOUNTS[0])
@@ -961,7 +961,7 @@ describe('the firewall rules in "Before you start"', () => {
       'A machine that runs Docker',
       'Outbound TCP 443 to metric-api.jp.nr-data.net, insights-collector.jp.nr-data.net, log-api.jp.nr-data.net',
       'Outbound TCP 443 to network-agent.service.jp.nr-data.net',
-      'Outbound TCP 443 to Docker Hub and Quay.io',
+      'Outbound TCP 443 to Docker Hub',
       'Outbound UDP 161 and ICMP echo (ping) to the devices',
     ])
     expect(within(panel()).queryByText(NEEDS_REGION)).not.toBeInTheDocument()
@@ -978,7 +978,7 @@ describe('the firewall rules in "Before you start"', () => {
     expect((await navigator.clipboard.readText()).split('\n')).toEqual([
       'Outbound TCP 443 to metric-api.eu.newrelic.com, insights-collector.eu01.nr-data.net, log-api.eu.newrelic.com',
       'Outbound TCP 443 to network-agent.service.eu.newrelic.com',
-      'Outbound TCP 443 to Docker Hub and Quay.io',
+      'Outbound TCP 443 to Docker Hub',
       'Outbound UDP 161 and ICMP echo (ping) to the devices',
     ])
     // The command's Copy is its own button and has not been pressed.
@@ -1023,7 +1023,7 @@ test("a company registry picked after go live is checked, and Continue stays on"
 
   tick(2)
 
-  expect(screen.getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
+  expect(screen.getByText('Network Agent 2.4.0 found')).toBeInTheDocument()
   expect(continueButton()).toBeEnabled()
 })
 
@@ -1059,7 +1059,7 @@ describe("the company registry's address", () => {
 
     expect(screen.getByText('Images found in your registry')).toBeInTheDocument()
     expect(screen.getByText('Waiting')).toBeInTheDocument()
-    expect(screen.queryByText(/Network Agent 2\.4\.0 and kTranslate 2\.4\.0 found/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Network Agent 2\.4\.0 found/)).not.toBeInTheDocument()
     expect(screen.queryByText(ALL_PASSED)).not.toBeInTheDocument()
     expect(screen.queryByText(ONE_WARNING)).not.toBeInTheDocument()
     expect(continueButton()).toBeDisabled()
@@ -1078,7 +1078,7 @@ describe("the company registry's address", () => {
     expect(continueButton()).toHaveAccessibleDescription(CHECKS_RUNNING)
     tick(2)
 
-    expect(screen.getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
+    expect(screen.getByText('Network Agent 2.4.0 found')).toBeInTheDocument()
     expect(continueButton()).toBeEnabled()
   })
 

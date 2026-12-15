@@ -56,12 +56,12 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // upgrades: "nyc-netagent-23 stands in for each machine while it upgrades.", or "Each machine's work
 // pauses while it upgrades." when no failover machine can stand in. It names the failover machine
 // whoever is being upgraded, so it reads the same through the whole roll.
-// With the company's registry the offer reads "Version 2.4.1 is available. Copy its 2 images into
+// With the company's registry the offer reads "Version 2.4.1 is available. Copy its image into
 // <address>, then start the upgrade.", with "Copy the list" beside "Upgrade all", for as long as it
-// stands, whether its images are all in the registry or not. While a version's images are not
-// (waitingForImages), "Upgrade all" stays off, and a line under the text, "Waiting for the images in your
-// registry (1 of 2 found)", says why, carries the note about the wait, and is what describes the off
-// button to a screen reader; once both are found the line goes and the button comes on. With New Relic's
+// stands, whether its image is in the registry or not. While a version's image is not
+// (waitingForImages), "Upgrade all" stays off, and a line under the text, "Waiting for the image in your
+// registry", says why, carries the note about the wait, and is what describes the off
+// button to a screen reader; once the image is found the line goes and the button comes on. With New Relic's
 // registry the banner is the one above, with no list to copy, and it never waits.
 // With New Relic's registry a machine that joins after the offer is on the new version already, so it is
 // not offered the upgrade and does not bring the banner back; with the company's registry it joins on the

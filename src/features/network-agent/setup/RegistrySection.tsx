@@ -31,13 +31,13 @@ const OPTION: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, p
 
 const MUTED: CSSProperties = { margin: '0 0 8px', color: 'var(--muted)', fontSize: 13 }
 
-// What a company has to do before its command works: copy the two images, at the version the command
+// What a company has to do before its command works: copy the image, at the version the command
 // pins, into its registry. Shown once an address is typed, since the images go to that address.
 function ImagesToCopy({ version }: { version: string }) {
   return (
     <div style={{ margin: '4px 0 0' }}>
-      <p style={{ margin: '0 0 4px' }}>{`Copy these 2 images, version ${version}, into your registry first`}</p>
-      <p style={MUTED}>{`Network Agent ${version} · kTranslate ${version}`}</p>
+      <p style={{ margin: '0 0 4px' }}>{`Copy this image, version ${version}, into your registry first`}</p>
+      <p style={MUTED}>{`Network Agent ${version}`}</p>
       <CopyButton text={imageList(version)} label="Copy the list" />
       <p style={{ ...MUTED, margin: '8px 0 0' }}>{VERSION_FIXED}</p>
     </div>
@@ -46,8 +46,8 @@ function ImagesToCopy({ version }: { version: string }) {
 
 // Step 1's registry choice, for an advanced setup only (a simple one shows nothing, not even folded
 // away): the machines pull the agent's images from New Relic's registry, checked for a new setup, or from
-// the company's own. With the company's, the address is typed here and, once it is, the two images to
-// copy into it are listed, and the install command names the address with the version pinned. The
+// the company's own. With the company's, the address is typed here and, once it is, the image to
+// copy into it is listed, and the install command names the address with the version pinned. The
 // choice and the address are saved as they are made (once the setup is live the address is saved when
 // its field is left, InstallField, and a blank one is not saved, as the summary's Edit address has it),
 // and the address stays when the choice goes back to New Relic's. Two notes are pinned here, both there

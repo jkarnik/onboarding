@@ -32,7 +32,7 @@ test('each note is titled for its element', () => {
     overviewMachines: 'Machines',
     overviewFailover: 'Failover and replacement',
     overviewUpgrade: 'Upgrades',
-    liveUpgradeImages: 'Waiting for the images',
+    liveUpgradeImages: 'Waiting for the image',
     overviewCapacity: 'Capacity alerts',
     overviewDiscovery: 'Discovery',
     overviewShared: 'Devices more than one agent monitors',
@@ -91,12 +91,12 @@ test('liveUpgradeImages has an open question about how the setup knows the image
   const [what, backend, open] = LIVE_NOTES.liveUpgradeImages.parts
   expect(what).toEqual({
     label: 'What happens',
-    text: "The upgrade starts once the new version's images are in the company's registry.",
+    text: "The upgrade starts once the new version's image is in the company's registry.",
   })
   expect(backend.label).toBe('Backend')
   expect(open).toEqual({
     label: 'Open question',
-    text: "How does the setup know a version's images are in the registry before an upgrade starts?",
+    text: "How does the setup know a version's image is in the registry before an upgrade starts?",
   })
 })
 

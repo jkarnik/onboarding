@@ -366,7 +366,7 @@ test('lists the seven preflight checks in order, with the copy for each', () => 
     // Only with the company's registry (preflightChecks).
     {
       id: 'registry', label: 'Images found in your registry',
-      passDetail: 'Network Agent 2.4.0 and kTranslate 2.4.0 found',
+      passDetail: 'Network Agent 2.4.0 found',
     },
   ])
   // Every check the state tracks has a row, so no check can be skipped by the tick or the done test.
@@ -432,12 +432,12 @@ const company = setRegistryAddress(setRegistrySource(started, 'company'), COMPAN
 
 test("the registry check's line names the version the setup's machines run, as the command and the image list do", () => {
   const registryCheck = PREFLIGHT_CHECKS.find(({ id }) => id === 'registry')!
-  expect(passDetailOf(company, registryCheck)).toBe('Network Agent 2.4.0 and kTranslate 2.4.0 found')
+  expect(passDetailOf(company, registryCheck)).toBe('Network Agent 2.4.0 found')
   // Once the upgrade has finished the machines run 2.4.1, and a registry picked then holds those images.
   const upgraded = settle(upgradeAll(offerUpgrade(running(2))))
   expect(installVersion(upgraded)).toBe(UPGRADE_VERSION)
   const picked = setRegistryAddress(setRegistrySource(upgraded, 'company'), COMPANY_ADDRESS)
-  expect(passDetailOf(picked, registryCheck)).toBe('Network Agent 2.4.1 and kTranslate 2.4.1 found')
+  expect(passDetailOf(picked, registryCheck)).toBe('Network Agent 2.4.1 found')
   // Every other check's line is its own.
   const docker = PREFLIGHT_CHECKS.find(({ id }) => id === 'docker')!
   expect(passDetailOf(picked, docker)).toBe(docker.passDetail)
@@ -505,8 +505,8 @@ test("the registry source and address are saved as chosen and typed, and the add
     .toEqual({ source: 'new-relic', address: ' artifactory.acme.com/netops-mirror ' })
 })
 
-test('the image list is the two images at the version, one a line', () => {
-  expect(imageList('2.4.0')).toBe('newrelic/network-agent:2.4.0\nnewrelic/ktranslate:2.4.0')
+test('the image list is the Network Agent image at the version', () => {
+  expect(imageList('2.4.0')).toBe('newrelic/network-agent:2.4.0')
 })
 
 // Step 1 stays open once monitoring has started, so a registry picked there is checked like any other.

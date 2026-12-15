@@ -87,7 +87,7 @@ export function initialState(): NetworkAgentState {
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done. Both of its
     // images are found, none is awaited, and no machine has failed to pull one.
     upgrade: {
-      offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 2, imageTicks: 0,
+      offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 1, imageTicks: 0,
       pullFailed: null,
     },
     // Discovery runs every 24 hours on its own once monitoring has started. The last one was the

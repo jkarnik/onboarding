@@ -161,7 +161,7 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'Open question',
         text:
-          "How does the setup know a version's images are in the registry before an upgrade " +
+          "How does the setup know a version's image is in the registry before an upgrade " +
           'starts?',
       },
     ],
