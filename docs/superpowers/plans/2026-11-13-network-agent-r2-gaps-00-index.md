@@ -657,10 +657,10 @@ a simple setup gives none of the four clusters.
    Discard doesn't bring it back. (A cluster whose machines have joined can be removed too, but its
    machines stay set up for it, which is in the hand-over's known limits.)
 3. On the summary, "Setup type: Advanced" has "Switch to simple", off, with the reason under it (the
-   reads "Remove the 4 clusters and the company registry first. Keep every SNMPv3 credential in New
-   Relic first."). The pass doesn't try to clear it:
-   machines joined for the four clusters stay set up for them, which is in the hand-over's known
-   limits. The switch back was walked in the pass's steps 1 (allowed) and 2 (refused).
+   line reads "Remove the 4 clusters and the company registry first. Keep every SNMPv3 credential in
+   New Relic first."). The pass doesn't try to clear it: machines joined for the four clusters stay
+   set up for them, which is in the hand-over's known limits. The switch back was walked in the
+   pass's steps 1 (allowed) and 2 (refused).
 
 ## Rules for every task and subagent brief
 
