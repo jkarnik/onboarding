@@ -629,7 +629,9 @@ test('a shared machine that is down still has its clause beside one that is up',
 // While the failover machine stands in at a cluster's place it is still the setup's failover machine
 // (roleFill), so the group of failover reads full, and its card there says which machine it stands
 // in for. It holds the cluster's place too, and has that card as well. The machine that failed holds
-// no role, so it has no card, and the heading counts each machine once: one is not connected.
+// no role, but it has an Offline card in its cluster's group, next to the card of the machine standing
+// in, as a failed machine of the setup has one in failover. The heading counts each machine once, and
+// the group counts the machines that are connected: one is not.
 test("the failover machine standing in for a cluster's machine says so, and the failover group is full", () => {
   const s = dcLive(), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
   renderWith(failMachine(s, f0))
@@ -645,5 +647,32 @@ test("the failover machine standing in for a cluster's machine says so, and the 
   const [place] = cards('Flow · Data center · 3 of 3')
   expect(within(place).getByText(standIn)).toBeInTheDocument()
   expect(within(place).getByText('holds 10.30.1.31 UDP 9995')).toBeInTheDocument()
-  expect(screen.queryByText(f0)).not.toBeInTheDocument()
+
+  // The machine that failed is in the group too, after the one standing in, Offline and for its
+  // cluster, with no address (the address went with the place) and no container status. It is in no
+  // other group, and the group still counts three of three: the machines that are connected.
+  const inGroup = cards('Flow · Data center · 3 of 3')
+  expect(inGroup).toHaveLength(4)
+  expect(inGroup.indexOf(place)).toBe(inGroup.findIndex((card) => within(card).queryByText(f0) !== null) - 1)
+  const failed = inGroup[inGroup.findIndex((card) => within(card).queryByText(f0) !== null)]
+  expect(within(failed).getByText('Offline')).toBeInTheDocument()
+  expect(within(failed).queryByText('Connected')).not.toBeInTheDocument()
+  expect(within(failed).getByText(`Flow machine for Data center · ${standIn} stands in`)).toBeInTheDocument()
+  expect(within(failed).getByText('For Data center')).toBeInTheDocument()
+  expect(within(failed).queryByText(/^holds /)).not.toBeInTheDocument()
+  expect(within(failed).queryByText(/first data received|Starting/)).not.toBeInTheDocument()
+  expect(screen.getAllByText(f0)).toHaveLength(1)
+}, 20_000)
+
+// A failed machine of a cluster that has no failover machine to stand in keeps its place, so it is
+// one of the group's own cards already, Offline, and there is no second card for it.
+test("a failed cluster machine with no failover machine to stand in keeps its one card", () => {
+  const s = dcLive(), [f0] = dcFlow(s)
+  const noSpare = { ...s, fleet: { ...s.fleet, roles: { ...s.fleet.roles, failover: [] } } }
+  renderWith(failMachine(noSpare, f0))
+
+  const inGroup = cards('Flow · Data center · 2 of 3')
+  expect(inGroup).toHaveLength(3)
+  expect(screen.getAllByText(f0)).toHaveLength(1)
+  expect(within(inGroup[0]).getByText('Offline')).toBeInTheDocument()
 }, 20_000)

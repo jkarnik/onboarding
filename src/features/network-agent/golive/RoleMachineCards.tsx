@@ -27,7 +27,10 @@ import type { MachineRole, NetworkAgentState } from '../types'
 // receives at and, for an SNMP polling machine that holds one, the trap address of the setup or of a
 // cluster (trapAddresses.ts). Once monitoring has started it also says how far its container has got.
 // A machine the plan still needs is a dashed card named by its role (and its cluster), and when the
-// machine joins it becomes that machine's card where it stands. The cards keep nothing of their own and
+// machine joins it becomes that machine's card where it stands. A failed machine of a cluster, while the
+// failover machine stands in at its place, holds no role, and has an Offline card in its cluster's group
+// after the card of the machine standing in, as a failed machine of the setup has in failover. The
+// cards keep nothing of their own and
 // work nothing out: the groups, the shares, the statuses and the addresses come from the saved demo
 // through the logic (machineGroups.ts, containers.ts, roles.ts, sizing.ts and trapAddresses.ts), so the
 // cards follow every machine that joins.
@@ -102,7 +105,10 @@ const POINT: CSSProperties = { ...MUTED, margin: '0 0 8px' }
 // One card of a group: the machine that holds the slot, or null while none has joined it, whether
 // that machine is connected, the address it holds, if it holds one, the trap addresses it also holds,
 // one line each, the clusters it is named for ("West and North"), if any, and, on a card of failover,
-// the machine of a cluster it stands in for (clusterStandIns, roles.ts), if it does.
+// the machine of a cluster it stands in for (clusterStandIns, roles.ts), if it does. The card of a
+// machine of a cluster that failed, while the failover machine stands in for it, has `stoodInBy`, the
+// name of that failover machine: the failed machine holds no role, so the group gives it a card of its
+// own next to the one standing in.
 interface Slot {
   name: string | null
   connected: boolean
@@ -110,6 +116,7 @@ interface Slot {
   traps: string[]
   named: string | null
   standsInFor: string | null
+  stoodInBy: string | null
 }
 
 // One group of cards: a row of the provision table by its label, which is also the group's key. The
@@ -208,13 +215,14 @@ function groupsOf(state: NetworkAgentState): Group[] {
   const trapLines = trapLinesOf(state)
   const named = new Map(state.machines.map(({ name, clusters }) =>
     [name, namedFor(clusterNames, clusters)] as const))
-  const standing = new Map(clusterStandIns(state).map(({ by, failed }) => [by, failed] as const))
+  const standIns = clusterStandIns(state)
+  const standing = new Map(standIns.map(({ by, failed }) => [by, failed] as const))
   return machineGroups(state).flatMap(({ role, label, clusters, names: listed, addresses }): Group[] => {
     const { names, need, missing } = heldBy(state, setup, role, clusters, listed)
     const holds = new Map(addresses.flatMap(({ holder, address }) =>
       holder === null ? [] : [[holder, address] as const]))
     const drawn = Math.min(missing, MOST_WAITING)
-    const slots = Array.from({ length: names.length + drawn }, (_, slot): Slot => {
+    const slotAt = (slot: number): Slot => {
       const name = names[slot] ?? null
       const connected = name !== null && containerStatus(state, name) !== 'waiting'
       const clusterNamed = name === null ? [] : named.get(name) ?? []
@@ -225,8 +233,27 @@ function groupsOf(state: NetworkAgentState): Group[] {
         traps: name === null ? [] : trapLines.get(name) ?? [],
         named: clusterNamed.length === 0 ? null : listOf(clusterNamed),
         standsInFor: role === 'failover' && name !== null ? standing.get(name) ?? null : null,
+        stoodInBy: null,
       }
+    }
+    // The machine that failed where a failover machine stands in at a place of this group, as its own
+    // card after the one that stands in. It is not connected, takes no part of the count, and holds
+    // nothing: the address and the container went with the place.
+    const failedCard = (by: string | null): Slot[] => standIns.flatMap((takeover) => {
+      if (takeover.role !== role || takeover.by !== by || role === 'failover') return []
+      const clusterNamed = named.get(takeover.failed) ?? []
+      return [{
+        name: takeover.failed,
+        connected: false,
+        address: null,
+        traps: [],
+        named: clusterNamed.length === 0 ? null : listOf(clusterNamed),
+        standsInFor: null,
+        stoodInBy: by,
+      }]
     })
+    const slots = Array.from({ length: names.length + drawn }, (_, slot) => slotAt(slot))
+      .flatMap((slot) => [slot, ...failedCard(slot.name)])
     if (slots.length === 0) return []
     const cluster = clusters.length === 0
       ? null : clusters.map((id) => clusterNames.get(id) ?? id).join(' + ')
@@ -263,10 +290,13 @@ function machinesCount(connected: number, needed: number): string {
 // What a card says its machine takes: the share of its slot, or, for the failover machine, what it is
 // for, "Failover machine · stands in for any machine". In the failover group, a failover machine that
 // stands in at a cluster's place says for whom instead, "Failover machine · stands in for
-// nyc-netagent-05", as its card at that place has the share. Nothing for a machine that holds no role.
+// nyc-netagent-05", as its card at that place has the share. The card of the machine that failed there,
+// which holds no role, says who stands in for it, "SNMP polling machine for West · nyc-netagent-24
+// stands in". Nothing for any other machine that holds no role.
 function shareLineOf(
-  card: string, share: MachineShare | null, standsInFor: string | null,
+  card: string, share: MachineShare | null, standsInFor: string | null, stoodInBy: string | null,
 ): string | null {
+  if (stoodInBy !== null) return `${card} · ${stoodInBy} stands in`
   if (standsInFor !== null) return `${card} · stands in for ${standsInFor}`
   if (share === null) return null
   return share.role === 'failover' ? `${card} · ${STANDS_IN}` : share.text
@@ -279,11 +309,11 @@ function shareLineOf(
 // it keeps the address it held while it is down (routing.ts). The failover machine takes no share, so
 // its card says what it is for (shareLineOf).
 function Card({ state, card, slot }: { state: NetworkAgentState; card: string; slot: Slot }) {
-  const { name, connected, address, traps, named, standsInFor } = slot
+  const { name, connected, address, traps, named, standsInFor, stoodInBy } = slot
   if (name === null) {
     return <li style={{ ...CARD, ...NEEDED }}>{`${card} · Waiting · ${NEEDS}`}</li>
   }
-  const shareLine = shareLineOf(card, machineShare(state, name), standsInFor)
+  const shareLine = shareLineOf(card, machineShare(state, name), standsInFor, stoodInBy)
   const container = CONTAINER_TEXT[containerStatus(state, name)]
   return (
     <li style={CARD}>
