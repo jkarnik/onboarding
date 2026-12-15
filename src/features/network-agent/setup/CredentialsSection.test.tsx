@@ -389,6 +389,46 @@ test('a community string has no choice, and a simple setup offers none for an SN
   expect(screen.getByLabelText('Auth passphrase')).toBeInTheDocument()
 })
 
+// Every row says where its secret is kept. An advanced SNMPv3 row picks, so its choice says it; the others
+// have no choice and say "Kept in New Relic" in the same place, under the header and above the fields.
+const rowOf = (title: string) => screen.getByText(title).closest('li') as HTMLElement
+const plainKept = (row: HTMLElement) => within(row).queryByText('Kept in New Relic', { selector: 'p' })
+
+test('a community string says it is kept in New Relic, in an advanced setup and in a simple one', () => {
+  updateState((s) => addCredential(addCredential({ ...s, mode: 'advanced' }, 'v2c'), 'v3'))
+  const { unmount } = render(<CredentialsSection />)
+  const community = rowOf('1. SNMPv2c community')
+  expect(plainKept(community)).toBeInTheDocument()
+  expect(within(community).queryByRole('radio')).not.toBeInTheDocument()
+  // The SNMPv3 row has the choice, which names it, and no second label.
+  const user = rowOf('2. SNMPv3 user')
+  expect(plainKept(user)).not.toBeInTheDocument()
+  expect(within(user).getByRole('radio', { name: 'Kept in New Relic' })).toBeChecked()
+  // The label comes before the fields, under the header.
+  expect(plainKept(community)!.compareDocumentPosition(within(community).getByLabelText('Community string')))
+    .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  unmount()
+
+  updateState((s) => ({ ...s, mode: 'simple' }))
+  render(<CredentialsSection />)
+  expect(plainKept(rowOf('1. SNMPv2c community'))).toBeInTheDocument()
+})
+
+test('an SNMPv3 user in a simple setup says it is kept in New Relic, with no choice', () => {
+  updateState((s) => ({ ...addCredential(s, 'v3'), mode: 'simple' }))
+  render(<CredentialsSection />)
+  const row = rowOf('1. SNMPv3 user')
+  expect(plainKept(row)).toBeInTheDocument()
+  expect(within(row).queryByRole('radio')).not.toBeInTheDocument()
+  expect(within(row).getByLabelText('Auth passphrase')).toBeInTheDocument()
+})
+
+test('a row moved to the secret manager says where it is, not "Kept in New Relic"', async () => {
+  advancedV3(); render(<CredentialsSection />)
+  await userEvent.click(inManager('SNMPv3 user 1'))
+  expect(plainKept(rowOf('1. SNMPv3 user'))).not.toBeInTheDocument()
+})
+
 test('moving a credential back to New Relic starts it empty, and the list shows the note that fits', async () => {
   advancedV3(2); render(<CredentialsSection />)
   expect(screen.getByText(STORAGE_NOTE)).toBeInTheDocument()

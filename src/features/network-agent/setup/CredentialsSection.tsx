@@ -147,6 +147,10 @@ const KEEPING: ReadonlyArray<{ where: CredentialKeeping; label: string }> = [
 // whole row runs past it, which a vault, project or secret name of any real length never does.
 const WHERE: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', fontSize: 13, whiteSpace: 'nowrap' }
 
+// What a row with no choice of where it is kept says in the choice's place: the same words as its first
+// option, in the muted type of the line above that says where a secret manager's secret is.
+const KEPT_IN_NEW_RELIC: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', fontSize: 13 }
+
 const CHOICE: CSSProperties = { display: 'flex', flexWrap: 'wrap', columnGap: 16, rowGap: 4, margin: '0 0 12px' }
 
 const CHOICE_OPTION: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8 }
@@ -191,8 +195,10 @@ function KeepChoice({ credential, name, edits }: {
 // "Move up SNMPv3 user 2", so a screen reader can tell the rows apart. A credential at either
 // end of the list can't move further that way, so that button is off. An advanced setup's SNMPv3
 // credential also has the choice of where it is kept, under the header, with the list's note on it when the
-// row is given one (`choiceNote`, the first SNMPv3 row of the setup's list). One kept in the secret manager
-// has the manager's fields in place of the user's, and its header says where it is once it has a name.
+// row is given one (`choiceNote`, the first SNMPv3 row of the setup's list). Every other row, the community
+// strings of both setup types and a simple setup's SNMPv3 users, has no choice and says "Kept in New
+// Relic" in its place. One kept in the secret manager has the manager's fields in place of the user's,
+// and its header says where it is once it has a name.
 function CredentialRow({ credential, position, count, edits, advanced, manager, severalKept, choiceNote }: {
   credential: SnmpCredential
   position: number
@@ -243,7 +249,13 @@ function CredentialRow({ credential, position, count, edits, advanced, manager, 
         </div>
       </div>
       {where !== null && <div style={WHERE}>{where}</div>}
-      {choice !== null && (choiceNote === undefined ? choice : <Noted note={choiceNote}>{choice}</Noted>)}
+      {choice === null ? (
+        <p style={KEPT_IN_NEW_RELIC}>Kept in New Relic</p>
+      ) : choiceNote === undefined ? (
+        choice
+      ) : (
+        <Noted note={choiceNote}>{choice}</Noted>
+      )}
       {credential.version === 'v2c' ? (
         <CommunityFields credential={credential} edit={edits.replace} />
       ) : inSecretManager(credential) ? (
