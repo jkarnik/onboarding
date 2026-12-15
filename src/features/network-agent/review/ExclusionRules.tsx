@@ -61,7 +61,7 @@ const EDITING: CSSProperties = { padding: '6px 0', borderTop: '1px solid var(--b
 const APPLIES_AS_FOUND = 'Applies as devices are found'
 
 // The button of a line that does `action`, "Edit" or "Remove". The buttons are named for their rule,
-// like "Remove Range 10.64.60.0/24", so they are found by the word their name starts with.
+// like "Remove IP range 10.64.60.0/24", so they are found by the word their name starts with.
 function buttonNamed(line: Element | null | undefined, action: string) {
   return line?.querySelector<HTMLButtonElement>(`button[aria-label^="${action} "]`) ?? null
 }
@@ -92,7 +92,7 @@ function previewLine(removes: number | null, problem: string | null, value: stri
 
 // One rule in the list: what it is and how many devices it removes, or that it applies as devices
 // are found while there is no count yet, and the buttons that edit it and take it away. The buttons
-// are named for their rule, like "Remove Range 10.64.60.0/24", so a screen reader can tell them
+// are named for their rule, like "Remove IP range 10.64.60.0/24", so a screen reader can tell them
 // apart. What taking the rule away does is up to the list. While the rule is edited its line is the
 // form for that. When the form closes the line comes back with a new "Edit", and the focus goes to
 // it, as the button that opened the form is not there to keep it.

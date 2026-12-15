@@ -76,7 +76,9 @@ say.
    update the progress file.
 6. **At the end:**
    - Click through the whole journey in the running app, with both sample setups and with notes on
-     and off, and fix what breaks.
+     and off, and fix what breaks. Follow the additions' click path in
+     `2026-11-13-network-agent-r2-gaps-00-index.md` as well (its "Click path" section: a simple pass
+     and an advanced pass, at 1280 and 1366 pixels wide).
    - Update the PR description draft (`.superpowers/sdd/pr-description.md`, or a new one if it's
      gone) to cover revision 2. Write it for the repo's PR reviewers, plain and short, ending with
      the Claude Code attribution line.

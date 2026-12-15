@@ -104,9 +104,9 @@ function simpleSetup(): NetworkAgentState {
   return settle(addEveryMachine(customized(discovered)))
 }
 
-// What phase 11 will fill on top of Data center: its own SNMPv3 user, a Never scan list and an IP
-// exclusion of its own. Its flow (4,000 records a second) and syslog (800 messages a second) are the
-// ones withDataCenter gives it.
+// What the Demo's Fill in gives Data center in an advanced setup (SAMPLE_CLUSTERS), written out here on
+// top of withDataCenter's cluster: its own SNMPv3 user, a Never scan list and an IP exclusion of its own.
+// Its flow (4,000 records a second) and syslog (800 messages a second) are the ones withDataCenter gives it.
 const DATA_CENTER_OWN: Partial<Cluster> = {
   credentials: 'own',
   ownCredentials: [{

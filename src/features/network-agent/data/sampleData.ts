@@ -1,6 +1,6 @@
 import type { SnmpCredential } from '../logic/credentials'
 import type {
-  DataRegion, ExclusionRule, ImageRegistry, Machine, PollingState, SecretManagerSettings,
+  Cluster, DataRegion, ExclusionRule, ImageRegistry, Machine, PollingState, SecretManagerSettings,
 } from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
@@ -153,6 +153,61 @@ export const SAMPLE_SECRET = { kind: 'aws', name: 'snmp/acme-retail-v3', user: '
 // the 10,214 devices discovery finds. It is a `range` rule in the review slice, as every IP
 // exclusion is, and the fill gives it rule-1.
 export const SAMPLE_IP_EXCLUSION = '10.10.30.0/24'
+
+// Data center's own Never scan list: the 50 Vertiv Liebert GXT5-3000 UPS units of data center 1,
+// TX-DAL-DC01-UPS1 to UPS50, which sit at 10.10.8.61 to 10.10.8.110. A scan has rebooted those UPS
+// network cards before, so the customer keeps discovery away from them.
+export const DATA_CENTER_NEVER_SCAN = '10.10.8.61-10.10.8.110'
+
+// Data center's own IP exclusion: 10.10.19.0/27 holds 32 of data center 2's Raritan PX3 PDUs,
+// NJ-SEC-DC02-PDU278 to PDU309. Facilities polls those PDUs with its own tool, so the customer keeps
+// them out of monitoring here.
+export const DATA_CENTER_EXCLUDE = '10.10.19.0/27'
+
+// The four clusters the presenter's sample gives an advanced setup, in step 2's order. Data center is
+// the two data centers' ranges, with credentials of its own, its own Never scan and IP exclusion lists
+// (above), and flow and syslog kept on machines of its own: 4,000 records and 800 messages a second
+// of the 12,000 and 3,000 the setup expects, which leaves the setup's own machines 8,000 and 2,200.
+// Stores is the stores' /19 with a community of its own. Stores north and Stores south are two small
+// /25 ranges of 116 devices each that use the setup's credentials. Each one's keys are in the Cluster
+// type's order, which is the order a saved cluster is read back in, so a fill that changes nothing
+// compares equal. Their numbers (`seq`) are fixed, 1 to 4: Data center's addresses (10.30.1.x) are
+// built from its number, which has to be 1.
+export const SAMPLE_CLUSTERS: readonly Cluster[] = [
+  {
+    id: 'data-center', name: 'Data center', seq: 1,
+    targetsText: '10.10.0.0/20\n10.10.16.0/21',
+    neverScanText: DATA_CENTER_NEVER_SCAN, excludeText: DATA_CENTER_EXCLUDE,
+    credentials: 'own',
+    ownCredentials: [{
+      id: 'data-center-cred-1', version: 'v3', user: 'dc-poller',
+      authProtocol: 'SHA-256', authPassphrase: 'Acme-dc-auth-2026',
+      privProtocol: 'AES-256', privPassphrase: 'Acme-dc-priv-2026',
+    }],
+    nextCredentialSeq: 2,
+    flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
+  },
+  {
+    id: 'stores', name: 'Stores', seq: 2,
+    targetsText: '10.64.0.0/19', neverScanText: '', excludeText: '',
+    credentials: 'own',
+    ownCredentials: [{ id: 'stores-cred-1', version: 'v2c', community: 'stores-ro-4Lp9' }],
+    nextCredentialSeq: 2,
+    flow: false, flowRate: '', syslog: false, syslogRate: '',
+  },
+  {
+    id: 'stores-north', name: 'Stores north', seq: 3,
+    targetsText: '10.64.60.0/25', neverScanText: '', excludeText: '',
+    credentials: 'setup', ownCredentials: [], nextCredentialSeq: 1,
+    flow: false, flowRate: '', syslog: false, syslogRate: '',
+  },
+  {
+    id: 'stores-south', name: 'Stores south', seq: 4,
+    targetsText: '10.64.60.128/25', neverScanText: '', excludeText: '',
+    credentials: 'setup', ownCredentials: [], nextCredentialSeq: 1,
+    flow: false, flowRate: '', syslog: false, syslogRate: '',
+  },
+]
 
 // The two rules of step 4 that go with the sample, in the order they are added: a hostname
 // containing "printer" is the HQ's 38 printers, and the MAC vendor Axis Communications is 242

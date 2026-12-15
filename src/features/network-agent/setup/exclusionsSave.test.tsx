@@ -51,7 +51,7 @@ test('a save from before 2026-11-30, with every kind of rule made in step 2, loa
     </MemoryRouter>,
   )
   expect(linesOf(cardOf('Exclude IP ranges (optional)'))).toEqual([
-    'Range 10.10.30.0/24 · removes 64 devices',
+    'IP range 10.10.30.0/24 · removes 64 devices',
   ])
   monitor.unmount()
 

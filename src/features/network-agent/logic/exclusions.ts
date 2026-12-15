@@ -153,30 +153,34 @@ export function addSampleExclusionRules(s: NetworkAgentState): NetworkAgentState
   return SAMPLE_RULES.reduce((now, { kind, value }) => addExclusionRule(now, kind, value), s)
 }
 
-// What each kind of rule is called, which is also the words a rule's label starts with. The screen
-// shows the kinds by these names and does not type them again.
-export const RULE_KIND_LABELS: Readonly<Record<ExclusionRuleKind, string>> = {
-  range: 'Range',
+// What each kind of rule says before its value, in the spec's words, as the Status of a device
+// reads it after "Excluded by rule: ". A record keyed by the type, so a kind left out of it fails to
+// compile. The labels below are made from these.
+const RULE_TEXT_STARTS: Record<ExclusionRuleKind, string> = {
+  range: 'IP range',
   'mac-vendor': 'MAC vendor',
-  hostname: 'Hostname contains',
+  hostname: 'hostname contains',
 }
 
-// How a rule reads in a list, like "Range 10.64.60.0/24": its kind, then its value as it was added.
+const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+// What each kind of rule is called, which is also the words a rule's label starts with: the words of
+// RULE_TEXT_STARTS with a capital first letter, as a line of a list starts. The screen shows the kinds
+// by these names and does not type them again.
+export const RULE_KIND_LABELS: Readonly<Record<ExclusionRuleKind, string>> = {
+  range: capitalised(RULE_TEXT_STARTS.range),
+  'mac-vendor': capitalised(RULE_TEXT_STARTS['mac-vendor']),
+  hostname: capitalised(RULE_TEXT_STARTS.hostname),
+}
+
+// How a rule reads in a list, like "IP range 10.64.60.0/24": its kind, then its value as it was added.
 export function ruleLabel(rule: ExclusionRule): string {
   return `${RULE_KIND_LABELS[rule.kind]} ${rule.value}`
 }
 
-// What each kind of rule says before its value when it reads as part of a sentence. A record keyed
-// by the type, like the labels, so a kind left out of it fails to compile.
-const RULE_TEXT_STARTS: Record<ExclusionRuleKind, string> = {
-  range: 'IP range',
-  'mac-vendor': 'MAC vendor is',
-  hostname: 'hostname contains',
-}
-
-// How a rule reads after "Excluded by rule: ", like "hostname contains printer" or "MAC vendor is
-// Axis Communications": its kind in words, then its value as it was added. The list of rules says
-// the same with a capital first letter.
+// How a rule reads after "Excluded by rule: ", like "hostname contains printer" or "MAC vendor Axis
+// Communications": its kind in words, then its value as it was added. The list of rules says the same
+// with a capital first letter.
 export function ruleText(rule: ExclusionRule): string {
   return `${RULE_TEXT_STARTS[rule.kind]} ${rule.value}`
 }

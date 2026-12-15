@@ -26,8 +26,8 @@ import {
 import { startSetup } from './setup'
 import { formatCount } from './targets'
 import {
-  connectInRegion, dcLive, live, nameOf, secretLive, startedPingingFleet, testCluster, withCluster,
-  withClustersLive,
+  connectInRegion, dcLive, filledSample, live, nameOf, secretLive, startedPingingFleet, testCluster,
+  withCluster, withClustersLive,
 } from './testStates'
 
 // Machines installed before the commands carried a secret manager's access settings (or carried other
@@ -216,7 +216,9 @@ test('groups the machines by their clusters, the setup\'s own first', () => {
   const named = {
     ...four, machines: four.machines.map((m) => ({ ...m, clusters: clusters[m.name] ?? [] })),
   }
-  const listed = settled(named, fillSampleMonitor)
+  // The fill that keeps cred-2 in the manager, leaving the clusters the test set (filledSample): the
+  // fill itself would put Acme's four clusters in their place.
+  const listed = settled(named, filledSample)
   expect(rerunGroups(listed)).toEqual([
     { clusters: [], machines: [FOUR] },
     { clusters: ['data-center'], machines: [ONE] },

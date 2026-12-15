@@ -1,6 +1,6 @@
 import {
-  LAB_POLLING_DEFAULTS, LAB_TARGETS_TEXT, SAMPLE_CREDENTIALS, SAMPLE_IP_EXCLUSION, SAMPLE_SECRET,
-  SAMPLE_TARGETS_TEXT,
+  LAB_POLLING_DEFAULTS, LAB_TARGETS_TEXT, SAMPLE_CLUSTERS, SAMPLE_CREDENTIALS, SAMPLE_IP_EXCLUSION,
+  SAMPLE_SECRET, SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
 import type {
   Cluster, ExclusionRule, MonitorState, NetworkAgentState, ReviewState,
@@ -187,8 +187,9 @@ export function setSyslogRate(s: NetworkAgentState, text: string): NetworkAgentS
 // setup gets Production's (fillProductionSample), and any other the Lab's (fillLabSample), so the
 // button fills each setup of an account with the sample that fits it. It sets step 2's own answers
 // and the IP exclusions step 2 makes, and nothing of step 4's (addSampleExclusionRules adds those).
-// It only works during setup, and on a step 2 that is already filled in, IP exclusion included, it
-// changes nothing.
+// Production's also turns traps on, and in an advanced setup gives it Acme's four clusters. It only
+// works during setup, and on a step 2 that is already filled in, IP exclusion included, it changes
+// nothing.
 export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'setup') return s
   return isFirstSetup(s) ? fillProductionSample(s) : fillLabSample(s)
@@ -218,12 +219,24 @@ function sampleKeeping(s: NetworkAgentState): Pick<MonitorState, 'credentials' |
   return { credentials, secretManager: { kind: SAMPLE_SECRET.kind, vaultName: '', projectId: '' } }
 }
 
+// The sample's four clusters as the fill puts them in an advanced setup: copies, so the saved state
+// never shares an object with the sample data.
+function sampleClusters(): Cluster[] {
+  return SAMPLE_CLUSTERS.map((c) => ({
+    ...c, ownCredentials: c.ownCredentials.map((credential) => ({ ...credential })),
+  }))
+}
+
 // Production's sample: the sample ranges and credentials, flow and syslog on with 12,000 flow
-// records and 3,000 syslog messages a second expected. Its IP exclusion (10.10.30.0/24, the lab's 64
-// devices) is set along with them, in place of the IP exclusions there were: it is a `range` rule,
-// which lives in the review slice with the rules of step 4 (see withSampleIpExclusion).
+// records and 3,000 syslog messages a second expected, and traps on. Its IP exclusion (10.10.30.0/24,
+// the lab's 64 devices) is set along with them, in place of the IP exclusions there were: it is a
+// `range` rule, which lives in the review slice with the rules of step 4 (see withSampleIpExclusion).
+// An advanced setup also gets the four clusters (SAMPLE_CLUSTERS) in place of the ones it had, with
+// the cluster counter past them, and Data center keeps part of the flow and syslog on machines of its
+// own. A simple setup has no clusters to give, and keeps the ones it has. Neither counter moves back.
 function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
   const { credentials, secretManager } = sampleKeeping(s)
+  const clusters = s.mode === 'advanced' ? sampleClusters() : s.monitor.clusters
   const monitor: MonitorState = {
     targetsText: SAMPLE_TARGETS_TEXT,
     neverScanText: '',
@@ -234,11 +247,9 @@ function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
     syslog: true,
     flowRate: '12,000',
     syslogRate: '3,000',
-    // The sample puts no cluster in the setup, and leaves the ones it has as they are.
-    clusters: s.monitor.clusters,
-    nextClusterSeq: s.monitor.nextClusterSeq,
-    // Off until phase 11's fill turns it on.
-    traps: false,
+    clusters,
+    nextClusterSeq: Math.max(s.monitor.nextClusterSeq, ...clusters.map(({ seq }) => seq + 1)),
+    traps: true,
     secretManager,
   }
   const review = withSampleIpExclusion(s.review)
@@ -280,10 +291,11 @@ function fillLabSample(s: NetworkAgentState): NetworkAgentState {
     syslog: false,
     flowRate: '',
     syslogRate: '',
-    // Like Production's, the sample puts no cluster in the setup, and leaves the ones it has as they are.
+    // The Lab is the small sample: it puts no cluster in the setup, advanced or not, and leaves the ones
+    // it has as they are, and it keeps trap collection off. Only Production's fill turns traps on and
+    // gives clusters.
     clusters: s.monitor.clusters,
     nextClusterSeq: s.monitor.nextClusterSeq,
-    // Off until phase 11's fill turns it on.
     traps: false,
     secretManager,
   }

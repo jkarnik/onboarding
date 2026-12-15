@@ -3,8 +3,8 @@ import { SUGGESTED_NAMES, siteTags } from '../data/sdwanTags'
 
 // "SD-WAN" as the screens write it, with the non-breaking hyphen (U+2011). The sites list wraps its
 // text at hyphens as well as at spaces, and a plain hyphen could leave "SD-" ending one line and "WAN"
-// starting the next. The two look the same, so every text a customer reads that says it is built with
-// this, and the tests compare through it too.
+// starting the next. The two look the same, so every text a customer reads that says SD-WAN, in Network
+// management and in the Integrations catalog, is built with this, and the tests compare through it too.
 export const SD_WAN = 'SD\u2011WAN'
 
 // A site's name, and where it came from. `namedFrom` says so in words, for the sites list.

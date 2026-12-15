@@ -539,7 +539,7 @@ test('the saved setup is the last section: what is saved, the versions newest fi
   expect(savedVersions()).toEqual([
     'Version 8 · 2 machines joined · 2 days ago',
     'Version 7 · Started monitoring · 3 days ago',
-    'Version 6 · Excluded devices by range 10.10.30.0/24 · 4 days ago',
+    'Version 6 · Excluded devices by IP range 10.10.30.0/24 · 4 days ago',
     'Version 5 · Excluded cameras by MAC vendor Axis Communications · 5 days ago',
     'Version 4 · Excluded printers with hostnames containing printer · 6 days ago',
     'Version 3 · Discovered 10,214 devices · 7 days ago',

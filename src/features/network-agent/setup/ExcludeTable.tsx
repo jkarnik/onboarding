@@ -57,7 +57,7 @@ const NOTHING = 'No devices match.'
 // for a checkbox. The cut depends on the room the step has. With the notes on the step's column is only
 // 583px wide at a 1280px window (633px at 1366px), so each column has what its longest word needs, with
 // the 20px a cell keeps for padding: IP its longest address (80px), Answered to "community" (67px),
-// Status "Communications" in "Excluded by rule: MAC vendor is Axis Communications" (101px), Vendor and
+// Status "Communications" in "Excluded by rule: MAC vendor Axis Communications" (101px), Vendor and
 // model "Cradlepoint" (70px) and Hostname the longest part of a hostname before a hyphen. A word wider
 // than its column is broken, and in the sample only the Lab's hostnames, like "lab_camera_02" (93px),
 // and the model "SMT1500RM2U" (95px) are wider. Status has the Include or the button beside the words,

@@ -251,10 +251,10 @@ function removedNoun(kinds: ReadonlySet<DeviceCategory> | undefined): string {
 }
 
 // A rule as it reads after the devices it removes. Most kinds read "by" and then the label as the
-// Review screen words it, with the first letter in lower case ("by range 10.64.60.0/24") unless the
-// label starts with an acronym ("by MAC vendor Polycom"). A hostname rule is not worded that way,
-// since "by hostname contains lab" is not a sentence: it reads "with hostnames containing lab". The
-// value stays as the customer typed it.
+// Review screen words it, with the first letter in lower case unless the label starts with an
+// acronym, as the range's and the MAC vendor's do ("by IP range 10.64.60.0/24", "by MAC vendor
+// Polycom"). A hostname rule is not worded that way, since "by hostname contains lab" is not a
+// sentence: it reads "with hostnames containing lab". The value stays as the customer typed it.
 function ruleInSentence(rule: ExclusionRule): string {
   if (rule.kind === 'hostname') return `with hostnames containing ${rule.value}`
   return `by ${ruleLabel(rule).replace(/^[A-Z](?![A-Z])/, (letter) => letter.toLowerCase())}`

@@ -141,7 +141,7 @@ test("statuses read as the spec's", () => {
   })
   expect(rowOf(s, CAMERA)).toMatchObject({
     status: 'rule',
-    statusText: 'Excluded by rule: MAC vendor is Axis Communications',
+    statusText: 'Excluded by rule: MAC vendor Axis Communications',
   })
   // The lab's rule is step 2's IP exclusion, so its row says where it was set, not a rule's words.
   expect(rowOf(s, LAB)).toMatchObject({
@@ -160,7 +160,7 @@ test("statuses read as the spec's", () => {
     'SNMP and ping': 9870,
     'Not monitored': 542,
     'Excluded by rule: hostname contains printer': 38,
-    'Excluded by rule: MAC vendor is Axis Communications': 242,
+    'Excluded by rule: MAC vendor Axis Communications': 242,
     'Excluded in step 2: 10.10.30.0/24': 64,
   })
 
@@ -483,7 +483,7 @@ test('a device another setup monitors too is monitored here, with who else does'
     [`Also monitored by ${LAB_SETUP}`]: 4,
     [`Also monitored by ${OUTSIDE_AGENT}`]: 2,
     'Excluded by rule: hostname contains printer': 38,
-    'Excluded by rule: MAC vendor is Axis Communications': 242,
+    'Excluded by rule: MAC vendor Axis Communications': 242,
     'Excluded in step 2: 10.10.30.0/24': 64,
   })
   expect(rows.filter((row) => row.alsoBy !== null).every((row) => row.status === 'monitored'))

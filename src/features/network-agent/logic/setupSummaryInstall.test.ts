@@ -62,7 +62,8 @@ const WEST = (): Cluster =>
     credentials: 'own', ownCredentials: [SAMPLE_CREDENTIALS[0]],
   })
 
-// Data center as phase 11 fills it, on the cluster object.
+// Data center as the Demo's Fill in gives it to an advanced setup (SAMPLE_CLUSTERS), written out here on the
+// cluster object.
 const DATA_CENTER = (): Cluster =>
   testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
     credentials: 'own', ownCredentials: [SAMPLE_CREDENTIALS[1]],

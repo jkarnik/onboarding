@@ -91,7 +91,7 @@ test('lists the versions newest first', () => {
     'Version 9 · PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile · 5 days ago',
     'Version 8 · Customized the Ruckus ICX profile · 6 days ago',
     'Version 7 · Excluded phones by MAC vendor Polycom · 7 days ago',
-    'Version 6 · Excluded devices by range 10.10.30.0/24 · 8 days ago',
+    'Version 6 · Excluded devices by IP range 10.10.30.0/24 · 8 days ago',
     'Version 5 · Excluded cameras by MAC vendor Axis Communications · 9 days ago',
     'Version 4 · Excluded printers with hostnames containing printer · 10 days ago',
     'Version 3 · Discovered 10,214 devices · 11 days ago',

@@ -121,7 +121,7 @@ test('shows how each device is monitored and polled', () => {
   // A rule names itself on the rows it removes, and only on those.
   const ruled = addExclusionRule(base, 'range', RANGE)
   expect(rowOf(ruled, member)).toMatchObject({
-    monitoring: '—', polling: '—', status: 'Excluded', excludedBy: 'Range 10.64.60.0/24',
+    monitoring: '—', polling: '—', status: 'Excluded', excludedBy: 'IP range 10.64.60.0/24',
   })
   expect(rowOf(ruled, 'dev-1')).toMatchObject({ status: 'Ready', excludedBy: null })
   // With the rule gone the device is monitored again.
@@ -323,11 +323,11 @@ test('every row reads its monitoring and polling from how the device is monitore
 test('names the first rule in the list that removes a device', () => {
   const base = discovered()
   const POLYCOM = 'MAC vendor Polycom'
-  const SUBNET = 'Range 10.64.60.0/24'
+  const SUBNET = 'IP range 10.64.60.0/24'
   // The sample's three rules come first in the list, and name the 344 devices they remove.
   const SAMPLE: Array<[string | null, number]> = [
     ['Hostname contains printer', 38], ['MAC vendor Axis Communications', 242],
-    ['Range 10.10.30.0/24', 64],
+    ['IP range 10.10.30.0/24', 64],
   ]
   // How many rows name each label, and how many name none.
   const named = (s: NetworkAgentState) => {
@@ -394,7 +394,7 @@ test('a device that is excluded is not shown as building a profile', () => {
 
   const removed = addExclusionRule(s, 'range', second.ip) // one IP address is a range of one
   expect(rowOf(removed, second.id)).toMatchObject({
-    status: 'Excluded', excludedBy: `Range ${second.ip}`,
+    status: 'Excluded', excludedBy: `IP range ${second.ip}`,
   })
   expect(deviceCounts(removed).building).toBe(117)
 })
@@ -646,7 +646,7 @@ test("the Devices page says which cluster's IP exclusion took a device", () => {
   )
   const s = skipDiscovery(startDiscovery(configured))
   const row = deviceRows(s, 'NJ-SEC-DC02-PDU278', 'all')[0]
-  expect(row.excludedBy).toBe('Range 10.10.19.0/27 (Data center)')
+  expect(row.excludedBy).toBe('IP range 10.10.19.0/27 (Data center)')
   expect(row.status).toBe('Excluded')
   expect(effectiveMonitoring(s, foundDevices(s).find((d) => d.id === row.id)!))
     .toEqual({ mode: 'none', pollingSeconds: null })
