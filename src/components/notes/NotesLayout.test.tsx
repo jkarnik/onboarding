@@ -590,6 +590,25 @@ test('the rail is as tall as the bottom of its lowest card', () => {
   expect(getRail()).toHaveStyle({ minHeight: '142px' })
 })
 
+// The Demo controls button is fixed at the window's bottom right corner, 16px from each edge and 36px
+// tall, over the rail, and the page scrolls under it. A page that ends with a card in the rail ends 24px
+// under the row, which is not room enough for the button, so the rail keeps 40px under its lowest card
+// that no card is in: the card is clear of the button, with 8px between, once the page is scrolled to its
+// end.
+test('the rail leaves room under its lowest card for the Demo controls button', () => {
+  const move = layOut({ tops: [0, 200], heights: [50, 40] })
+  render(<Page />)
+
+  expect(getRail()).toHaveStyle({ marginBottom: '40px' })
+  // The room is under the rail and not part of its height, which is where the lowest card ends.
+  expect(getRail()).toHaveStyle({ minHeight: '240px' })
+
+  // It is the same for a rail of one card, and when the cards move.
+  move({ tops: [0, 40], heights: [100, 30] })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(getRail()).toHaveStyle({ marginBottom: '40px', minHeight: '142px' })
+})
+
 test('the rail grows when only its lowest card gets taller', () => {
   // No card moves, because the second has room, but it ends lower, and the rail has to follow it.
   const move = layOut({ tops: [0, 200], heights: [50, 40] })
