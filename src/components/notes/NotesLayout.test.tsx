@@ -877,3 +877,43 @@ test('a line given as `after` stays in place when the notes come on and go', () 
   expect(screen.getByText(WHY)).toBeInTheDocument()
   expect(screen.queryByRole('note')).not.toBeInTheDocument()
 })
+
+// A card in the rail that is longer than its few lines is folded, with "Show more" under it. Opening it
+// makes it taller, and the cards below it move down. jsdom does no layout, so the test says how tall
+// the cards are, and that the box of each card's lines scrolls further than it shows.
+test('a long card in the rail folds, and opening it moves the cards under it down', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(90)
+  const move = layOut({ tops: [0, 20], heights: [90, 90] })
+  render(<Page />)
+
+  // Folded, the first card is 90 tall, so the second goes 12 below it: the elements are only 20 apart.
+  const slotOf = (name: string) => screen.getByRole('note', { name }).parentElement!
+  expect(slotOf('Note 1: First').style.top).toBe('0px')
+  expect(slotOf('Note 2: Second').style.top).toBe('102px')
+  const [first] = screen.getAllByRole('button', { name: 'Show more' })
+
+  await user.click(first)
+  move({ tops: [0, 20], heights: [300, 90] })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument()
+  expect(slotOf('Note 2: Second').style.top).toBe('312px')
+
+  await user.click(screen.getByRole('button', { name: 'Show less' }))
+  move({ tops: [0, 20], heights: [90, 90] })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(slotOf('Note 2: Second').style.top).toBe('102px')
+})
+
+test('a card under its element is whole, whatever its length', () => {
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(300)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(90)
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(widthOf(800))
+  render(<Page />)
+
+  expect(queryRail()).not.toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: /^Show (more|less)$/ })).not.toBeInTheDocument()
+  for (const card of screen.getAllByRole('note')) expect(card.innerHTML).not.toContain('line-clamp')
+})

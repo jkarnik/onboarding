@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
-import { NoteCard, NotePinBadge } from './NoteCard'
+import userEvent from '@testing-library/user-event'
+import { FOLD_LINES, NoteCard, NotePinBadge, RailNoteCard } from './NoteCard'
 import type { Note } from './types'
 
 // A behaviour note with the two parts that most notes have.
@@ -133,4 +134,71 @@ test('an Open question label is not amber on an engineering note', () => {
   render(<NoteCard note={asking('Open question', 'engineering')} number={1} />)
 
   expect(screen.getByText('Open question:')).not.toHaveStyle({ color: 'var(--amber)' })
+})
+
+// A card in the rail folds to its first lines when its note is long. jsdom does no layout, so a card is
+// "long" when the test says its box scrolls further than it shows.
+const LONG: Note = {
+  id: 'long',
+  title: 'A long note',
+  kind: 'behaviour',
+  parts: [
+    { label: 'What happens', text: 'The first part says what the element does, at some length.' },
+    { label: 'Backend', text: 'The second part says what the backend does about it, at more length.' },
+    { label: 'Open question', text: 'Does the third part fit in the first few lines of the card?' },
+  ],
+}
+
+function layout(scroll: number, shown: number) {
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(scroll)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(shown)
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+test('a card in the rail that fits has no button and the lines of the plain card', () => {
+  layout(80, 80)
+  render(<RailNoteCard note={LONG} number={3} />)
+
+  expect(screen.getByRole('note', { name: 'Note 3: A long note' })).toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('a long card folds to its first lines, keeps its whole text, and opens and folds again', async () => {
+  const user = userEvent.setup()
+  layout(200, 90)
+  render(<RailNoteCard note={LONG} number={3} />)
+
+  const card = screen.getByRole('note', { name: 'Note 3: A long note' })
+  // The whole text is in the page, clipped by CSS to FOLD_LINES lines, and the button is not in the note.
+  expect(card.textContent).toBe(
+    '3 · A long noteWhat happens: The first part says what the element does, at some length.' +
+    'Backend: The second part says what the backend does about it, at more length.' +
+    'Open question: Does the third part fit in the first few lines of the card?',
+  )
+  expect(card.firstElementChild?.getAttribute('style')).toContain(`-webkit-line-clamp: ${FOLD_LINES}`)
+  const more = screen.getByRole('button', { name: 'Show more' })
+  expect(more).toHaveAttribute('aria-expanded', 'false')
+  expect(card).not.toContainElement(more)
+
+  await user.click(more)
+  const less = screen.getByRole('button', { name: 'Show less' })
+  expect(less).toHaveAttribute('aria-expanded', 'true')
+  expect(card.firstElementChild?.getAttribute('style') ?? '').not.toContain('line-clamp')
+  expect(card.textContent).toContain('Does the third part fit')
+
+  await user.click(less)
+  expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument()
+  expect(card.firstElementChild?.getAttribute('style')).toContain('-webkit-line-clamp')
+})
+
+test('the plain card is as it was: no box for the lines, no clip and no button', () => {
+  layout(200, 90)
+  render(<NoteCard note={LONG} number={3} />)
+
+  const card = screen.getByRole('note')
+  expect(Array.from(card.children, (line) => line.textContent?.slice(0, 12))).toEqual([
+    '3 · A long n', 'What happens', 'Backend: The', 'Open questio',
+  ])
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })

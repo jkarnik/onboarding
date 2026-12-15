@@ -2,7 +2,7 @@ import {
   createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
-import { NoteCard } from './NoteCard'
+import { RailNoteCard } from './NoteCard'
 import { useNotesOn } from './notesStore'
 import { placeNotes } from './placeNotes'
 import type { Note } from './types'
@@ -88,8 +88,8 @@ const COLUMN: CSSProperties = { flex: '3 1 0', minWidth: 0, alignSelf: 'flex-sta
 const RAIL: CSSProperties = { flex: '2 1 0', minWidth: 240, position: 'relative' }
 
 // What holds a card in the rail: as wide as the rail, at the top it is given. The slot is what is
-// measured and moved, and the card inside it is the same `NoteCard` that `Noted` shows under its
-// element.
+// measured and moved, and the card inside it is the `NoteCard` that `Noted` shows under its element,
+// folded to its first lines when it is long (`RailNoteCard`). A card under its element is never folded.
 const SLOT: CSSProperties = { position: 'absolute', left: 0, right: 0 }
 
 // Where the cards go: the top of each, in number order, and how far down the lowest one reaches.
@@ -192,7 +192,7 @@ function NotesRail({ notes, column }: {
     <div ref={rail} role="group" aria-label="Notes" style={{ ...RAIL, minHeight: placed.bottom }}>
       {notes.map((p, i) => (
         <div key={p.id} style={{ ...SLOT, top: placed.tops[i] ?? 0 }}>
-          <NoteCard note={p.note} number={i + 1} />
+          <RailNoteCard note={p.note} number={i + 1} />
         </div>
       ))}
     </div>
