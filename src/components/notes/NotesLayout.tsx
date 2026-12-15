@@ -89,8 +89,8 @@ const COLUMN: CSSProperties = { flex: '3 1 0', minWidth: 0, alignSelf: 'flex-sta
 // It keeps 40px under it (`marginBottom`, which the row's height counts and its own min height does not),
 // for the Demo controls button: the button is fixed 16px from the window's bottom right corner, 36px tall,
 // over the rail, and the page ends 24px under the row. A rail whose lowest card reached the end of the
-// page would have it under the button when scrolled to the end. With the 24px, 40px leaves 8px between the
-// card and the button.
+// page would have it under the button when scrolled to the end. With the 24px, 40px leaves 12px between
+// the card and the button (24 + 40 - 16 - 36).
 const DEMO_BUTTON_ROOM = 40
 const RAIL: CSSProperties = { flex: '2 1 0', minWidth: 240, position: 'relative' }
 
