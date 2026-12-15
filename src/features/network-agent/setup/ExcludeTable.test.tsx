@@ -1305,6 +1305,51 @@ test.each([[true, false], [true, true], [false, false], [false, true]])(
     expect(widths).toHaveLength(clusters ? 7 : 6)
     expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(100)
     // Status is the widest of the columns with the notes off, and a column of its own size with them on.
-    expect(widths[widths.length - 1]).toBeGreaterThan(notesOn ? 20 : 22)
+    // With the notes on and clusters the table is tight, and Status has its words' room (19%) and a little more.
+    expect(widths[widths.length - 1]).toBeGreaterThan(notesOn ? (clusters ? 19 : 20) : 22)
   },
 )
+
+// With the notes on, the step's column is 581px wide at a 1280px window (633px at 1366px), and a table
+// with a Cluster column has seven columns to fit in it. Each column needs the width of the longest word a
+// value can have, since a word is broken only when it does not fit, plus the cell's own padding. The words
+// are as the browser measured them at 13px, the table's font before the cluster column took the room:
+// IP its longest address (10.64.28.204), Hostname the Lab's "lab_camera_02", Vendor and model the APC
+// model "SMT1500RM2U", Answered to the first part of "snmp/acme-retail-v3", Cluster "Stores" and Status
+// "Communications" (in "Excluded by rule: MAC vendor Axis Communications").
+const COLUMN_AT_1280 = 581
+const LONGEST_WORD_AT_13PX: Record<string, number> = {
+  Hostname: 92.6, IP: 79.7, 'Vendor and model': 94.8, 'Answered to': 76.2, Cluster: 39.1, Status: 101,
+}
+
+test('with the notes on and clusters, every column holds its longest word whole at 1280px', () => {
+  updateState(startSetup)
+  updateState(connectInRegion)
+  updateState(filledSample)
+  updateState((s) => withCluster(s, testCluster('hq', 'Headquarters', '10.10.24.0/24')))
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  render(<Found />)
+  act(() => setNotesOn(true))
+
+  // The words scale with the table's font, and a cell keeps its padding on both sides.
+  const scale = parseFloat(table().style.fontSize) / 13
+  const sidePadding = parseFloat(cellsOf(bodyRows()[0])[1].style.paddingLeft) * 2
+  const headers = within(table()).getAllByRole('columnheader')
+  for (const header of headers.slice(1)) {
+    const name = header.textContent ?? ''
+    const room = (parseFloat(header.style.width) / 100) * COLUMN_AT_1280
+    expect(room, `${name}'s room`).toBeGreaterThanOrEqual(LONGEST_WORD_AT_13PX[name] * scale + sidePadding)
+  }
+  // The table asks for no more than the column has, so it does not scroll sideways.
+  expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(COLUMN_AT_1280)
+})
+
+test('a table with no Cluster column keeps the font and padding it had', () => {
+  discovered()
+  render(<Found />)
+  act(() => setNotesOn(true))
+
+  expect(table()).toHaveStyle({ fontSize: '13px' })
+  expect(cellsOf(bodyRows()[0])[1]).toHaveStyle({ padding: '6px 10px' })
+})

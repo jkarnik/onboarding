@@ -67,14 +67,21 @@ const NOTHING = 'No devices match.'
 // to spare, so the cut gives Status the most (a row stays on one line unless a model or a status is
 // long). A setup with clusters has a Cluster column too, which takes its room from the others, so it
 // has a cut of its own.
+//
+// With the notes on and a Cluster column, the seven columns need about 623px of the 581px they have at
+// 1280px, so that table is set tighter (see isTight): a 12px font and 7px of padding at each side of a
+// cell. Its cut gives each column the width of its longest word at that size and a few px over, and
+// Status the rest. The longest words are the Lab's hostname "lab_camera_02" (86px at 12px), the model
+// "SMT1500RM2U" (88px), the address "10.64.28.204" (74px), "snmp/acme-" in the credential "SNMPv3
+// secret snmp/acme-retail-v3" (71px), the cluster "Stores" (37px) and "Communications" (95px).
 const BOX_WIDTH = '4.9%'
 const COLUMN_NAMES = ['Hostname', 'IP', 'Vendor and model', 'Answered to', 'Status']
 const CUTS = {
   // With the notes on, then with clusters.
   narrow: {
     plain: ['19.7%', '17.5%', '20.2%', '15.2%', '22.5%'],
-    clusters: ['15.5%', '17.4%', '15.6%', '15.2%', '21.2%'],
-    cluster: '10.2%',
+    clusters: ['17.7%', '15.6%', '18%', '15.1%', '19.6%'],
+    cluster: '9.1%',
   },
   // With the notes off, then with clusters.
   wide: {
@@ -83,6 +90,10 @@ const CUTS = {
     cluster: '11.7%',
   },
 }
+
+// The table the notes leave room for least: a Cluster column and the notes on. Its text is a size
+// smaller and its cells keep less padding, so that every value fits whole in the column it has.
+const isTight = (withClusters: boolean, notesOn: boolean) => withClusters && notesOn
 
 // The columns a table has: Cluster comes before Status, and only when the setup has clusters.
 function columnsOf(withClusters: boolean, notesOn: boolean) {
@@ -124,6 +135,14 @@ const CELL: CSSProperties = {
 
 // An IP address has no place to break, and half an address is of no use, so it stays on one line.
 const IP_CELL: CSSProperties = { ...CELL, whiteSpace: 'nowrap' }
+
+// What the tight table (see isTight) changes: the font and the padding at the sides of the cells. The
+// box's cells keep their own padding.
+const TIGHT_FONT = 12
+const TIGHT_PADDING = '6px 7px'
+const TIGHT_TABLE: CSSProperties = { fontSize: TIGHT_FONT }
+const TIGHT_HEAD_CELL: CSSProperties = { padding: TIGHT_PADDING }
+const TIGHT_CELL: CSSProperties = { padding: TIGHT_PADDING }
 
 // The cells that hold a box have no room to spare on the right, so the box fits its narrow column.
 const BOX_PADDING = '6px 0 6px 10px'
@@ -169,6 +188,8 @@ const STATUS_ACTION: CSSProperties = { ...STATUS, flexWrap: 'wrap', rowGap: 2 }
 // has not, and the words are never narrower than their longest word.
 const STATUS_WORD_MIN = 102
 const STATUS_ACTION_TEXT: CSSProperties = { flex: '1 1 0', minWidth: STATUS_WORD_MIN }
+// The same word in the tight table's 12px font is 95px wide.
+const TIGHT_STATUS_ACTION_TEXT: CSSProperties = { ...STATUS_ACTION_TEXT, minWidth: 95 }
 
 // The slot of such a button may be narrower than the button's words, as it is in a cell with the notes
 // on, so the button gives way and its words go on to a second line, rather than run past the cell.
@@ -467,7 +488,7 @@ function Pager({
 // it before it goes, and the buttons that move a device hand it over too, so the table can put the focus
 // on the row's box, since the button is gone from the row once the device is moved.
 function BodyRow({
-  row, selected, moved, chosen, withCluster, onSelect, onInclude, onPingOnly, onSnmpAgain,
+  row, selected, moved, chosen, withCluster, tight, onSelect, onInclude, onPingOnly, onSnmpAgain,
   onDontMonitor,
 }: {
   row: Readonly<ExcludeRow>
@@ -475,6 +496,7 @@ function BodyRow({
   moved: boolean
   chosen: boolean
   withCluster: boolean
+  tight: boolean
   onSelect: (id: string, on: boolean) => void
   onInclude: (id: string, button: HTMLButtonElement) => void
   onPingOnly: (id: string, button: HTMLButtonElement) => void
@@ -494,7 +516,10 @@ function BodyRow({
         ? { label: "Don't monitor", onClick: onDontMonitor, mark: { 'data-dont-monitor': row.id } }
         : null
   const withButton = action !== null || excluded
-  const textStyle = row.alsoBy !== null ? STATUS_ALSO : withButton ? STATUS_ACTION_TEXT : STATUS_TEXT
+  const actionText = tight ? TIGHT_STATUS_ACTION_TEXT : STATUS_ACTION_TEXT
+  const textStyle = row.alsoBy !== null ? STATUS_ALSO : withButton ? actionText : STATUS_TEXT
+  const cell = tight ? { ...CELL, ...TIGHT_CELL } : CELL
+  const ipCell = tight ? { ...IP_CELL, ...TIGHT_CELL } : IP_CELL
   return (
     <tr style={excluded ? MUTED_ROW : undefined}>
       <td style={{ ...CELL, padding: BOX_PADDING }}>
@@ -506,21 +531,21 @@ function BodyRow({
           />
         )}
       </td>
-      <td id={`${cellId}-host`} style={CELL}>
+      <td id={`${cellId}-host`} style={cell}>
         {responder ? <span style={NONE}>–</span> : row.hostname}
       </td>
-      <td id={`${cellId}-ip`} style={IP_CELL}>
+      <td id={`${cellId}-ip`} style={ipCell}>
         {row.ip}
         {row.kind === 'snmp' && !row.answersPing && <div style={NO_PING}>Doesn't answer ping</div>}
       </td>
-      <td style={CELL}>{row.vendorModel === '' ? <span style={NONE}>–</span> : row.vendorModel}</td>
-      <td style={CELL}>
+      <td style={cell}>{row.vendorModel === '' ? <span style={NONE}>–</span> : row.vendorModel}</td>
+      <td style={cell}>
         {row.answeredTo === null ? <span style={NONE}>–</span> : row.answeredTo}
       </td>
       {withCluster && (
-        <td style={CELL}>{row.cluster === null ? <span style={NONE}>–</span> : row.cluster}</td>
+        <td style={cell}>{row.cluster === null ? <span style={NONE}>–</span> : row.cluster}</td>
       )}
-      <td style={CELL}>
+      <td style={cell}>
         {responder && <div style={ANSWERS_PING_ONLY}>Answers ping, not SNMP</div>}
         <div style={withButton ? STATUS_ACTION : STATUS}>
           <span style={textStyle}>
@@ -585,19 +610,26 @@ function Devices({
   // The room the step has depends on the notes, so the cut of the columns does (see CUTS).
   const notesOn = useNotesOn()
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
+  const tight = isTight(withCluster, notesOn)
 
   const view = pageOf(rows, page)
   return (
     <>
       <div style={TABLE_BOX}>
-        <table aria-labelledby={labelledBy} style={TABLE}>
+        <table aria-labelledby={labelledBy} style={tight ? { ...TABLE, ...TIGHT_TABLE } : TABLE}>
           <thead>
             <tr>
               <th scope="col" style={BOX_HEAD}>
                 <span style={VISUALLY_HIDDEN}>Select</span>
               </th>
               {columnsOf(withCluster, notesOn).map(({ name, width }) => (
-                <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
+                <th
+                  key={name}
+                  scope="col"
+                  style={{ ...HEAD_CELL, ...(tight ? TIGHT_HEAD_CELL : null), width }}
+                >
+                  {name}
+                </th>
               ))}
             </tr>
           </thead>
@@ -610,6 +642,7 @@ function Devices({
                 moved={moved.has(row.id)}
                 chosen={chosen.has(row.id)}
                 withCluster={withCluster}
+                tight={tight}
                 onSelect={onSelect}
                 onInclude={onInclude}
                 onPingOnly={onPingOnly}
