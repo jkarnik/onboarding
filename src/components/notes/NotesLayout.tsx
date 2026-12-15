@@ -92,9 +92,7 @@ const COLUMN: CSSProperties = { flex: '3 1 0', minWidth: 0, alignSelf: 'flex-sta
 // page would have it under the button when scrolled to the end. With the 24px, 40px leaves 8px between the
 // card and the button.
 const DEMO_BUTTON_ROOM = 40
-const RAIL: CSSProperties = {
-  flex: '2 1 0', minWidth: 240, position: 'relative', marginBottom: DEMO_BUTTON_ROOM,
-}
+const RAIL: CSSProperties = { flex: '2 1 0', minWidth: 240, position: 'relative' }
 
 // What holds a card in the rail: as wide as the rail, at the top it is given. The slot is what is
 // measured and moved, and the card inside it is the `NoteCard` that `Noted` shows under its element,
@@ -167,9 +165,10 @@ function placeCards(
 // A pure move, with no size change anywhere that is watched, is still caught only on the next
 // resize or the next time a note comes or goes. For example, a taller sibling inside the column
 // holds its height while content beside it, above a noted element, grows or shrinks.
-function NotesRail({ notes, column }: {
+function NotesRail({ notes, column, endsPage }: {
   notes: readonly Pinned[]
   column: RefObject<HTMLElement>
+  endsPage: boolean
 }) {
   const rail = useRef<HTMLDivElement>(null)
   const [placed, setPlaced] = useState(UNPLACED)
@@ -198,7 +197,12 @@ function NotesRail({ notes, column }: {
   }, [notes, column])
 
   return (
-    <div ref={rail} role="group" aria-label="Notes" style={{ ...RAIL, minHeight: placed.bottom }}>
+    <div
+      ref={rail}
+      role="group"
+      aria-label="Notes"
+      style={{ ...RAIL, minHeight: placed.bottom, marginBottom: endsPage ? DEMO_BUTTON_ROOM : 0 }}
+    >
       {notes.map((p, i) => (
         <div key={p.id} style={{ ...SLOT, top: placed.tops[i] ?? 0 }}>
           <RailNoteCard note={p.note} number={i + 1} />
@@ -219,7 +223,11 @@ function NotesRail({ notes, column }: {
 // Without it the content is alone in the row and has the whole width, and a narrow layout with
 // notes on shows each note under its element instead. The row and the content's column are the same
 // in every case, so the content is never mounted anew when the rail comes or goes.
-export function NotesLayout({ children }: { children: ReactNode }) {
+//
+// The rail keeps room under it for the Demo controls button, since the layout is where the page ends.
+// A layout that wraps only the top of a page, with more page after it, passes `endsPage={false}`, and
+// the rail leaves no gap there.
+export function NotesLayout({ children, endsPage = true }: { children: ReactNode; endsPage?: boolean }) {
   const on = useNotesOn()
   const [pinned, setPinned] = useState<readonly Pinned[]>([])
   // As last measured. It starts wide, and the layout effect below corrects it before the first
@@ -271,7 +279,7 @@ export function NotesLayout({ children }: { children: ReactNode }) {
     <NotesLayoutContext.Provider value={value}>
       <div ref={row} style={ROW}>
         <div ref={column} style={COLUMN}>{children}</div>
-        {railShown && <NotesRail notes={ordered} column={column} />}
+        {railShown && <NotesRail notes={ordered} column={column} endsPage={endsPage} />}
       </div>
     </NotesLayoutContext.Provider>
   )

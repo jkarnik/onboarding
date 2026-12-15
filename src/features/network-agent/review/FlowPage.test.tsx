@@ -313,6 +313,15 @@ test("the picker's note is Note 1, in a layout that holds the title row and not 
   expect(column).not.toContainElement(card(ROUTER))
 })
 
+// The layout is not where the page ends, so its rail keeps no room for the Demo button under it: the
+// list starts right under the title row, with no gap the rail's room would leave.
+test("the picker's rail leaves no room under it for the Demo button", () => {
+  updateAccount(() => accountOf(liveOver(), labLive()))
+  renderPage()
+
+  expect(screen.getByLabelText('Notes')).toHaveStyle({ marginBottom: '0px' })
+})
+
 test('with the notes off the picker stays and its note goes', async () => {
   const user = userEvent.setup()
   updateAccount(() => accountOf(liveOver(), labLive()))

@@ -362,6 +362,22 @@ test('the rail shows even when no block on the page has a note', () => {
   expect(screen.getByText('Plain').parentElement!.nextElementSibling).toBe(getRail())
 })
 
+// The rail keeps room under it for the Demo controls button, which the page's end needs. A layout that
+// wraps only the top of a page (the Flow page's title row) is not where the page ends, so it can turn
+// the room off and leave no gap above what comes after it.
+test('the rail keeps 40px under it for the Demo button, unless its layout is not where the page ends', () => {
+  const { unmount } = render(<Page />)
+  expect(getRail()).toHaveStyle({ marginBottom: '40px' })
+  unmount()
+
+  render(
+    <NotesLayout endsPage={false}>
+      <Noted note={FIRST}><p>First block</p></Noted>
+    </NotesLayout>,
+  )
+  expect(getRail()).toHaveStyle({ marginBottom: '0px' })
+})
+
 test('the rail sits beside the content, which has the larger share', () => {
   render(<Page />)
 

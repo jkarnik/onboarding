@@ -43,7 +43,9 @@ const CONTROLS: CSSProperties = {
 // holds the picker that changes it, as the empty state's does (AreaEmptyState). The picker's note is the
 // page's only note, so while the picker shows the notes layout holds the title row and not the list: its
 // card stands in the rail beside the title row, and the list under it keeps the whole width, which its
-// rows need (in a column of three fifths they are cut off at 1,280 px). With one setup there is no
+// rows need (in a column of three fifths they are cut off at 1,280 px). The layout is not where the page
+// ends, so it keeps no room for the Demo button under its rail (`endsPage`), which would be a gap above the
+// list. With one setup there is no
 // picker and so no note, and a layout would only reserve an empty rail and cut the title row short,
 // which would strand the Notes switch in the middle of the page with the notes on: the title row is
 // bare then, and the switch stays at the row's end whether the notes are on or off.
@@ -67,7 +69,7 @@ export function FlowPage() {
   )
   return (
     <div>
-      {several ? <NotesLayout>{titleRow}</NotesLayout> : titleRow}
+      {several ? <NotesLayout endsPage={false}>{titleRow}</NotesLayout> : titleRow}
       <FlowTab />
     </div>
   )
