@@ -56,6 +56,12 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 // layout also decides whether the card shows under the element at all. Notes off: no pin and no
 // card, and nothing else about the screen changes.
 //
+// `after` is what belongs with the element and is read with it, such as the line that says why a button
+// is off. Where the card is under the element (a narrow page, or no layout), it goes between the
+// element and the card, so the card does not come between the two. Where the card is not under it, in
+// the rail or with the notes off, it comes right after the element's box, as if it were written
+// there, so the page is as it is without a note.
+//
 // `withNote={false}` is for a block that has to be on the page before its note applies, such as a live
 // region, which a screen reader announces only if it was there before the words: the box and the
 // content stay, laid out as with the notes off and with no pin, card or number, and the note comes in the
@@ -87,11 +93,12 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 // - A Noted inside a Modal shows only its pin on a wide page, because its card goes to the page's
 //   rail, behind the dialog. It gets its card under the element if the dialog has a `NotesLayout`
 //   of its own.
-export function Noted({ note, inline = false, stacked = false, withNote = true, children }: {
+export function Noted({ note, inline = false, stacked = false, withNote = true, after, children }: {
   note: Note
   inline?: boolean
   stacked?: boolean
   withNote?: boolean
+  after?: ReactNode
   children: ReactNode
 }) {
   // A block with no note yet is as if the notes were off for it alone.
@@ -117,6 +124,8 @@ export function Noted({ note, inline = false, stacked = false, withNote = true, 
   const counted = layout === null ? 1 : layout.numbers.get(id)
   const number = on ? counted : undefined
   const cardHere = layout === null || layout.cardsInline
+  // The card is drawn under the element: it is on, it has a number and no rail takes the card.
+  const cardUnder = number !== undefined && cardHere
 
   const pin = number === undefined ? null : <NotePinBadge number={number} kind={note.kind} />
   const Box = inline ? 'span' : 'div'
@@ -131,14 +140,20 @@ export function Noted({ note, inline = false, stacked = false, withNote = true, 
   else if (pin && column) pinned = createPortal(pin, column)
   else if (pin) pinned = <span ref={setOwn} style={COLUMN}>{pin}</span>
   return (
-    <Box ref={keepBox} style={look}>
-      <PinColumn.Provider value={inline ? null : (column ?? own)}>{children}</PinColumn.Provider>
-      {pinned}
-      {number !== undefined && cardHere && (
-        <div style={inline ? CARD_INLINE : CARD_BLOCK}>
-          <NoteCard note={note} number={number} />
-        </div>
-      )}
-    </Box>
+    <>
+      <Box ref={keepBox} style={look}>
+        <PinColumn.Provider value={inline ? null : (column ?? own)}>{children}</PinColumn.Provider>
+        {pinned}
+        {cardUnder && after !== undefined && (
+          <div style={inline ? CARD_INLINE : CARD_BLOCK}>{after}</div>
+        )}
+        {cardUnder && (
+          <div style={inline ? CARD_INLINE : CARD_BLOCK}>
+            <NoteCard note={note} number={number} />
+          </div>
+        )}
+      </Box>
+      {!cardUnder && after}
+    </>
   )
 }

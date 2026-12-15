@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import type { Note } from '../../../components/notes/types'
 import { BackLabelContext, StepFooter } from './StepFooter'
@@ -268,10 +269,47 @@ test('with a note on Continue, Back and the reason stay on the line of the butto
   render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} continueNote={NOTE} />)
 
   const row = back().parentElement as HTMLElement
-  const side = screen.getByText(REASON).parentElement as HTMLElement
+  const side = next().parentElement!.parentElement as HTMLElement
   expect(row).toHaveStyle({ flexWrap: 'nowrap', alignItems: 'baseline' })
-  expect(side).toContainElement(next())
+  expect(side).toContainElement(screen.getByText(REASON))
   expect(side).toHaveStyle({ alignItems: 'baseline', marginLeft: 'auto' })
+})
+
+// With the card under the button, the reason goes between them: in the button's box, under the button
+// and over the card, and the button is still described by it. With the card in the rail (a layout wide
+// enough) the reason follows the button's box, beside it, as it does with no note.
+test('with a note on Continue and its card under it, the reason is between the button and the card', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} continueNote={NOTE} />)
+
+  const box = next().parentElement as HTMLElement
+  const reason = within(box).getByText(REASON)
+  const card = within(box).getByRole('note', { name: 'Note 1: Start' })
+  expect(next().compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(reason.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(next()).toHaveAccessibleDescription(REASON)
+  expect(next().getAttribute('aria-describedby')).toBe(reason.id)
+})
+
+test('with a note on Continue and its card in the rail, the reason follows the button as before', () => {
+  render(
+    <NotesLayout>
+      <StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} continueNote={NOTE} />
+    </NotesLayout>,
+  )
+
+  const box = next().parentElement as HTMLElement
+  expect(screen.getByRole('group', { name: 'Notes' })).toBeInTheDocument()
+  expect(box).not.toContainElement(screen.getByText(REASON))
+  expect(box.nextElementSibling).toBe(screen.getByText(REASON))
+  expect(next()).toHaveAccessibleDescription(REASON)
+})
+
+test('with a note on Continue and no reason, nothing is between the button and the card', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} continueNote={NOTE} />)
+
+  const box = next().parentElement as HTMLElement
+  expect(next()).not.toHaveAttribute('aria-describedby')
+  expect(box.querySelectorAll('span')).toHaveLength(1) // the pin's own
 })
 
 test('a footer whose Continue has no note wraps and centres as before', () => {

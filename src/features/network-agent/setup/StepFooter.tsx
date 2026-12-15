@@ -18,12 +18,14 @@ const ONWARD: CSSProperties = {
 }
 
 // The two rows when Continue carries a note, as step 6's start does. With the notes on and the cards
-// under their elements (a narrow page), the card is in the box of the note, with the button. Its words
-// would make Continue's side as wide as the row, so that the side went under Back, and as tall as the
-// card, so that a row that centres put Back and the reason level with the middle of the card. So the
-// row keeps Back and the side on one line, the side narrowing to the room beside Back (the reason then
-// goes under the button, on the left), and both rows line up on the button's line, its baseline. With
-// room to spare the side is pushed to the right as it always is.
+// under their elements (a narrow page), the card is in the box of the note, with the button, and the
+// reason is in that box too, between them (the note's `after`), so the card does not come between the
+// button and the words that say why it is off. Its words would make Continue's side as wide as the row,
+// so that the side went under Back, and as tall as the card, so that a row that centres put Back and the
+// reason level with the middle of the card. So the row keeps Back and the side on one line, the side
+// narrowing to the room beside Back (the reason then goes under the button, on the left), and both rows
+// line up on the button's line, its baseline. With room to spare the side is pushed to the right as it
+// always is. With the card in the rail the reason is beside the button, as with no note.
 const FOOTER_NOTED: CSSProperties = { ...FOOTER, flexWrap: 'nowrap', alignItems: 'baseline' }
 const ONWARD_NOTED: CSSProperties = { ...ONWARD, alignItems: 'baseline' }
 
@@ -116,8 +118,10 @@ export function StepFooter({
         <div style={noted ? ONWARD_NOTED : ONWARD}>
           {onContinue && (
             <>
-              {continueNote ? <Noted note={continueNote} inline>{button}</Noted> : button}
-              {!lineBelow && words}
+              {continueNote
+                ? <Noted note={continueNote} inline after={!lineBelow ? words : undefined}>{button}</Noted>
+                : button}
+              {!continueNote && !lineBelow && words}
             </>
           )}
           {extra}

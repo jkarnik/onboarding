@@ -813,3 +813,67 @@ test('a block that is not yet noted stays on the page without its note, then tak
   expect(within(box).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
   expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
 })
+
+// A line that goes with an element and is read with it, such as the reason a button is off, is the
+// element's `after`. The card is not to come between the two.
+const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING
+const WHY = 'Connect a machine first.'
+
+function Start() {
+  return (
+    <NotesLayout>
+      <Noted inline note={FIRST} after={<span>{WHY}</span>}><button type="button">Start</button></Noted>
+    </NotesLayout>
+  )
+}
+
+test('a line given as `after` is between the element and its card where the card is under the element', () => {
+  // A layout 800 px wide has no rail, so the card is under the element, in the element's box.
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(widthOf(800))
+  render(<Start />)
+
+  const button = screen.getByRole('button', { name: 'Start' })
+  const box = button.parentElement!
+  const line = within(box).getByText(WHY)
+  const card = within(box).getByRole('note', { name: 'Note 1: First' })
+  expect(button.compareDocumentPosition(line) & FOLLOWING).toBeTruthy()
+  expect(line.compareDocumentPosition(card) & FOLLOWING).toBeTruthy()
+  // On a line of its own: the row wraps, and the line takes the whole of it, as the card does.
+  expect(line.parentElement).toHaveStyle({ flexBasis: '100%' })
+  expect(card.parentElement).toHaveStyle({ flexBasis: '100%' })
+})
+
+test('a line given as `after` follows the element, as it would with no note, where the card is in the rail', () => {
+  render(<Start />)
+
+  expect(queryRail()).toBeInTheDocument()
+  const box = screen.getByRole('button', { name: 'Start' }).parentElement!
+  const line = screen.getByText(WHY)
+  expect(box).not.toContainElement(line)
+  expect(box.nextElementSibling).toBe(line)
+})
+
+test('a line given as `after` follows the element with the notes off, and with no layout and no note', () => {
+  setNotesOn(false)
+  const { unmount } = render(<Start />)
+
+  const box = screen.getByRole('button', { name: 'Start' }).parentElement!
+  expect(box).not.toContainElement(screen.getByText(WHY))
+  expect(box.nextElementSibling).toBe(screen.getByText(WHY))
+  unmount()
+
+  // A `Noted` with nothing for `after` has the box and nothing after it, as before.
+  render(<Noted inline note={FIRST}><button type="button">Plain</button></Noted>)
+  expect(screen.getByRole('button', { name: 'Plain' }).parentElement!.nextElementSibling).toBeNull()
+})
+
+test('a line given as `after` stays in place when the notes come on and go', () => {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(widthOf(800))
+  render(<Start />)
+  expect(screen.getByRole('note', { name: 'Note 1: First' })).toBeInTheDocument()
+
+  act(() => setNotesOn(false))
+
+  expect(screen.getByText(WHY)).toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
+})
