@@ -26,6 +26,16 @@ that day, not from `docs/todo.md`: in an advanced setup an SNMPv3 credential can
 customer's own AWS Secrets Manager, Azure Key Vault or GCP Secret Manager (§3, §6 step 2), and
 step 1 has an engineering note saying the agent already has a hook for the control plane (§4).
 §10 and §11 follow, and the additions' §7 and §10 gain a line each.
+**Updated 2026-12-15:** the user's review of the built mocks. Step 2 drops IP exclusions: Never scan
+is its only list of addresses, its line counts only that list, and step 4's rules and one-by-one
+choices exclude the rest (§6 steps 2 and 4). Every credential row says where it's kept: an SNMPv3
+row in an advanced setup chooses New Relic or a secret manager, and every other row, v2c community
+strings included, reads "Kept in New Relic" (§6 step 2). Discovery lists the devices whose identity
+it can't resolve, each with its snmpwalk output and a message to send that output to the Account
+Executive with the device's vendor, model and MIBs for help creating a profile; step 4 lists them as
+Excluded (§6 step 3). Step 4's table has separate Vendor and Model columns, and a device's status is
+Monitored or Excluded, with the reason on hover (§6 step 4). Every profile can be customized, on the
+same list of metrics (§6 step 5).
 
 "My call" marks a decision I made where the user didn't. Everything else here was said or agreed
 by the user.

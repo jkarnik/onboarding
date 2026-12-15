@@ -17,6 +17,11 @@ its own trap address (§6). §2 and §10 to §14 follow. This is item 1 of `docs
 user's answer on traps of 2026-12-09; the other changes of that day are in the revision 2 spec's
 header. One of them, SNMPv3 credentials read from the customer's secret manager, adds a firewall
 rule to §7 and an advanced-only part to §10. `clusters.html` predates them.
+**Updated 2026-12-15:** traps are always received: step 2 no longer asks, every setup has a trap
+address, and a cluster that keeps its own flow and syslog keeps its own (§6). Step 1 names one image,
+the Network Agent's, and Docker Hub as New Relic's registry; Quay.io and the kTranslate image are gone
+(§7). A cluster has no IP exclusions of its own, since step 2 has none (§4; the revision 2 spec's
+note of this date).
 
 "My call" marks a decision I made where the user didn't. "Not objected" marks a proposal of mine
 the user saw and let stand. Everything else here was said or agreed by the user.
