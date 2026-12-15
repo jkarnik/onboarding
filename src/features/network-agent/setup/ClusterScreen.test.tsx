@@ -93,6 +93,20 @@ test('once discovery is done, each IP exclusion says how many devices it takes',
   expect(screen.getByText('10.10.19.0/27 · removes 32 devices')).toBeInTheDocument()
 })
 
+test("a cluster's own Never scan says how many addresses of its own ranges it skips, and nothing while it is empty", async () => {
+  advanced()
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.8.0/24')))
+  open('dc')
+  expect(screen.queryByText(/Never scan skips/)).not.toBeInTheDocument()
+  // 50 addresses of its ranges, and 256 more that are outside them and so skip nothing.
+  await userEvent.type(box('Never scan'), '10.10.8.61-10.10.8.110\n10.64.1.0/24')
+  expect(screen.getByText('Never scan skips 50 IPs')).toBeInTheDocument()
+  await userEvent.clear(box('Never scan'))
+  expect(screen.queryByText(/Never scan skips/)).not.toBeInTheDocument()
+  await userEvent.type(box('Never scan'), '10.10.8.7')
+  expect(screen.getByText('Never scan skips 1 IP')).toBeInTheDocument()
+})
+
 test('a saved cluster keeps its id when it is renamed, and Save cluster puts it back in its place', async () => {
   advanced()
   updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/20')))

@@ -9,7 +9,7 @@ import { clusterOverlaps, keptVolumeProblem } from './clusters'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { seqPastIds } from './ids'
 import { ruleKey } from './ruleKey'
-import { runsOf, scannedRuns, sizeOfRuns } from './scanRuns'
+import { neverScanSkips, runsOf, scannedRuns, sizeOfRuns } from './scanRuns'
 import { secretManagerProblem } from './secretManagers'
 import { setupIdNumber } from './setupNames'
 import {
@@ -316,7 +316,9 @@ function fillLabSample(s: NetworkAgentState): NetworkAgentState {
 // would visit: the setup's targets and every cluster's ranges, each address once, less the setup's
 // never-scan addresses everywhere and each cluster's own never-scan addresses inside its own ranges.
 // `skipped` is how many target addresses those lists take off, so `ipCount` and `skipped` add up to
-// every target address once. `estimate` is how long `ipCount` takes, like "≈1 h 30 min", or '' with
+// every target address once. `neverScanSkipped` is how many of them the setup's own never-scan list takes
+// off, wherever the target is (the setup's or a cluster's): the number under the setup's Never scan box,
+// which is 0 while that box holds nothing, whatever the clusters' own lists skip. `estimate` is how long `ipCount` takes, like "≈1 h 30 min", or '' with
 // nothing to scan.
 export interface MonitorTargets {
   entries: TargetEntry[]
@@ -324,6 +326,7 @@ export interface MonitorTargets {
   excluded: { entries: TargetEntry[]; problems: TargetProblem[] }
   ipCount: number
   skipped: number
+  neverScanSkipped: number
   estimate: string
 }
 
@@ -363,7 +366,10 @@ function targetsFrom(s: NetworkAgentState, reads: readonly ClusterRead[]): Monit
   // Every target address counted without the never-scan lists, less the ones that are left.
   const targets = [...entries, ...reads.flatMap((read) => read.ranges.entries)]
   const skipped = sizeOfRuns(runsOf(targets)) - ipCount
-  return { entries, problems, excluded, ipCount, skipped, estimate: discoveryEstimate(ipCount) }
+  const neverScanSkipped = neverScanSkips(targets, excluded.entries)
+  return {
+    entries, problems, excluded, ipCount, skipped, neverScanSkipped, estimate: discoveryEstimate(ipCount),
+  }
 }
 
 export function monitorTargets(s: NetworkAgentState): MonitorTargets {

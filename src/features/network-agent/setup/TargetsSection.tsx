@@ -68,15 +68,26 @@ function OverlapList({ overlaps }: { overlaps: string[] }) {
   )
 }
 
+// How many addresses a Never scan box skips, in muted words under it, said once the list skips any.
+export function SkipLine({ count }: { count: number }) {
+  return (
+    <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 13 }}>
+      {`Never scan skips ${ips(count)}`}
+    </p>
+  )
+}
+
 // What step 2 scans: the ranges and addresses to visit, the ones never to touch, and how many IPs
 // and how long that makes. Each box is saved as it is typed, and every line is checked at once. A
 // heading sits over each box and says what it is for, so the box's own label is kept out of sight.
 // With several setups, a range that overlaps another setup's is flagged under the ranges box. The
 // other setups' ranges are in the account and not in this setup, so the flag is worked out from it.
+// "Never scan skips N IPs" sits under the setup's own box and counts what that list takes off (the
+// clusters' ranges too), so it is not there while the box is empty, whatever a cluster's own list skips.
 export function TargetsSection() {
   const state = useNetworkAgent()
   const account = useNetworkAgentAccount()
-  const { entries, problems, excluded, ipCount, skipped, estimate } = monitorTargets(state)
+  const { entries, problems, excluded, ipCount, skipped, neverScanSkipped, estimate } = monitorTargets(state)
   const overlaps = rangeOverlaps(account, state.id)
 
   return (
@@ -115,11 +126,7 @@ export function TargetsSection() {
       ) : (
         <p style={{ margin: '12px 0 0' }}>{`${ips(ipCount)} to scan · Discovery ${estimate}`}</p>
       )}
-      {skipped > 0 && (
-        <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 13 }}>
-          {`Never scan skips ${ips(skipped)}`}
-        </p>
-      )}
+      {neverScanSkipped > 0 && <SkipLine count={neverScanSkipped} />}
     </section>
   )
 }

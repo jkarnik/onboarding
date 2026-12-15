@@ -11,6 +11,7 @@ import {
   withClusterDraft,
 } from '../logic/clusterEdits'
 import { keptVolumeProblem, overlapMessage } from '../logic/clusters'
+import { neverScanSkips } from '../logic/scanRuns'
 import { secretsInOtherLists } from '../logic/secretManagers'
 import { countOf, parseTargets } from '../logic/targets'
 import { SETUP_NOTES } from '../notes/setupNotes'
@@ -18,7 +19,7 @@ import type { Cluster } from '../types'
 import { CredentialList, type CredentialEdits } from './CredentialsSection'
 import { Answer, VolumeField, YesNo } from './FlowSyslogSection'
 import { BackLabelContext, StepFooter } from './StepFooter'
-import { EntryList, ProblemList } from './TargetsSection'
+import { EntryList, ProblemList, SkipLine } from './TargetsSection'
 
 // What is said under a cluster's credentials and its flow and syslog: whose list it is, and that its
 // volume is a part of the setup's.
@@ -124,11 +125,13 @@ function RangesPart({ draft, edit }: PartProps) {
 }
 
 // The cluster's own Never scan and Exclude IP ranges, which cover only its ranges and add to the setup's.
+// Under the Never scan box, once it skips any, goes how many addresses of the cluster's own ranges it skips.
 // Once the first discovery is done, each line of the exclusions says how many devices it takes, as step
 // 2's IP exclusions do (draftExcludeCounts).
 function ExclusionsPart({ draft, edit }: PartProps) {
   const state = useNetworkAgent()
   const counts = draftExcludeCounts(state, draft)
+  const skips = neverScanSkips(parseTargets(draft.targetsText).entries, parseTargets(draft.neverScanText).entries)
 
   return (
     <Panel title="Never scan (optional)" note={SETUP_NOTES.monitorClusterLists}>
@@ -142,6 +145,7 @@ function ExclusionsPart({ draft, edit }: PartProps) {
         hideLabel
       />
       <ProblemList problems={parseTargets(draft.neverScanText).problems} />
+      {skips > 0 && <SkipLine count={skips} />}
       <h3 style={{ ...SUBHEADING, margin: '16px 0 8px' }}>Exclude IP ranges (optional)</h3>
       <TextArea
         label="Exclude IP ranges"

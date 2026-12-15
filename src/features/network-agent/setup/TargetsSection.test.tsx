@@ -216,6 +216,8 @@ test('says nothing is left to scan when the setup lists none and a cluster\'s ra
   render(<TargetsSection />)
   expect(screen.getByText('Nothing left to scan')).toBeInTheDocument()
   expect(screen.queryByText('No addresses yet')).not.toBeInTheDocument()
+  // The setup's own box is empty, so it skips nothing: the cluster's list is the cluster's to count.
+  expect(screen.queryByText(/Never scan skips/)).not.toBeInTheDocument()
 })
 
 test("says nothing is left to scan when the setup's Never scan covers every cluster's ranges", () => {
@@ -224,6 +226,26 @@ test("says nothing is left to scan when the setup's Never scan covers every clus
   render(<TargetsSection />)
   expect(screen.getByText('Nothing left to scan')).toBeInTheDocument()
   expect(screen.queryByText('No addresses yet')).not.toBeInTheDocument()
+  // The setup's list skips the cluster's 256 addresses.
+  expect(screen.getByText('Never scan skips 256 IPs')).toBeInTheDocument()
+})
+
+test("with the setup's Never scan empty, a cluster's own Never scan adds no skip line", () => {
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.8.0/24', { neverScanText: '10.10.8.61-10.10.8.110' })))
+  render(<TargetsSection />)
+  expect(screen.getByText(/^206 IPs to scan/)).toBeInTheDocument()
+  expect(neverScanBox()).toHaveValue('')
+  expect(screen.queryByText(/Never scan skips/)).not.toBeInTheDocument()
+})
+
+test("the skip line counts the setup's own list only, whatever a cluster's own list takes off", async () => {
+  const user = userEvent.setup()
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.8.0/24', { neverScanText: '10.10.8.61-10.10.8.110' })))
+  render(<TargetsSection />)
+  await enter(user, neverScanBox(), '10.10.8.100-10.10.8.139')
+  // 79 of the cluster's addresses are never scanned between the two lists, and the setup's own list is 40 of them.
+  expect(screen.getByText(/^177 IPs to scan/)).toBeInTheDocument()
+  expect(screen.getByText('Never scan skips 40 IPs')).toBeInTheDocument()
 })
 
 test("counts a cluster's ranges as addresses to scan when the setup lists none", () => {

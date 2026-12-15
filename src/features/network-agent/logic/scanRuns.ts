@@ -57,6 +57,11 @@ export const inRuns = (runs: readonly Run[], address: number): boolean =>
 export const sizeOfRuns = (runs: readonly Run[]): number =>
   runs.reduce((sum, [first, last]) => sum + (last - first + 1), 0)
 
+// How many addresses of `ranges` a never-scan list takes off. An address of the list that no range holds
+// takes nothing off, and an address on two lines counts once.
+export const neverScanSkips = (ranges: readonly TargetEntry[], neverScan: readonly TargetEntry[]): number =>
+  sizeOfRuns(intersectRuns(runsOf(ranges), runsOf(neverScan)))
+
 // The two lists of a cluster that decide which of its addresses are scanned: its ranges and its own
 // never-scan list, as step 2 reads them.
 export interface RangeLists {

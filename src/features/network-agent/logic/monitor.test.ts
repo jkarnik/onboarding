@@ -430,7 +430,7 @@ test('counts the sample targets and estimates the discovery time', () => {
 
   // With nothing typed there is nothing to scan, nothing skipped and no estimate.
   expect(monitorTargets(started)).toEqual({
-    entries: [], problems: [], excluded: { entries: [], problems: [] }, ipCount: 0, skipped: 0, estimate: '',
+    entries: [], problems: [], excluded: { entries: [], problems: [] }, ipCount: 0, skipped: 0, neverScanSkipped: 0, estimate: '',
   })
 })
 
@@ -477,6 +477,27 @@ test('reports how many of the target IPs the never-scan list skips', () => {
   expect(targetsOf('10.10.5.0/24', 'banana').skipped).toBe(0)
   expect(targetsOf('', '10.10.0.0/16').skipped).toBe(0)
   expect(targetsOf('10.10.5.0/24').skipped).toBe(0)
+})
+
+// `skipped` counts what every never-scan list takes off, the clusters' own included; `neverScanSkipped` is
+// what the setup's own list takes off, which is the number under the setup's Never scan box.
+test("counts what the setup's own never-scan list skips, apart from the clusters' own lists", () => {
+  // Nothing typed in the setup's box: the cluster's own list skips 50 addresses, and the setup's skips none.
+  const dataCenter = testCluster('dc', 'Data center', '10.10.8.0/24', { neverScanText: '10.10.8.61-10.10.8.110' })
+  const own = monitorTargets(withCluster(started, dataCenter))
+  expect([own.skipped, own.neverScanSkipped]).toEqual([50, 0])
+
+  // The setup's list reaches a cluster's ranges too, and an address on both lists is the setup's once.
+  const both = monitorTargets(setNeverScanText(withCluster(started, dataCenter), '10.10.8.100-10.10.8.139'))
+  expect([both.skipped, both.neverScanSkipped]).toEqual([79, 40])
+
+  // With its own targets as well, it counts every target address it takes off once.
+  const t = monitorTargets(setNeverScanText(
+    setTargetsText(withCluster(started, dataCenter), '10.10.5.0/24'), '10.10.5.0/25\n10.10.8.0/30',
+  ))
+  expect(t.neverScanSkipped).toBe(128 + 4)
+  expect(targetsOf('10.10.0.0/16', '192.168.0.0/16').neverScanSkipped).toBe(0)
+  expect(targetsOf('10.10.0.0/16').neverScanSkipped).toBe(0)
 })
 
 test('seqPast is the first counter value past every cred-N id', () => {
