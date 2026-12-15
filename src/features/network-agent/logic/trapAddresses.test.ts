@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { startRoles } from './containers'
 import { failMachine, failureBanners, putInOtherNetwork } from './failover'
 import { joinMachine } from './joining'
-import { setTargetsText, setTraps } from './monitor'
+import { setTargetsText } from './monitor'
 import { clusterMachines, placesOf } from './places'
 import { setDefault } from './polling'
 import { joinReplacement, startReplacement } from './recovery'
@@ -11,6 +11,7 @@ import {
   changeCluster, dcJoined, dcLive, lastMachine, settle, withClustersLive, withDataCenter,
 } from './testStates'
 import { clusterTrapAddress, trapAddress, trapAddressesHeld } from './trapAddresses'
+import type { NetworkAgentState } from '../types'
 
 beforeEach(() => localStorage.clear())
 
@@ -18,24 +19,24 @@ beforeEach(() => localStorage.clear())
 // own. Each is held by an SNMP polling machine and lives only while traps are in force.
 
 test("the setup's trap address waits for an SNMP machine, and prefers one in no cluster", () => {
-  const s = withClustersLive((t) => setTraps(t, true))
+  const s = withClustersLive((t) => t)
   expect(trapAddress(s)).toMatchObject({
     kind: 'traps', slot: 0, ip: '10.20.0.23', port: 162, address: '10.20.0.23 UDP 162',
     holder: s.fleet.roles.snmp[placesOf(s, 'snmp', null)[0]], live: true,
   })
   // With every range in a cluster the setup polls nothing of its own, so a cluster's machine holds it.
-  const allInClusters = withClustersLive((t) => setTraps(setTargetsText(t, '10.64.0.0/21'), true))
+  const allInClusters = withClustersLive((t) => setTargetsText(t, '10.64.0.0/21'))
   expect(trapAddress(allInClusters)).toMatchObject({ holder: null, live: false })
   const west = joinMachine(allInClusters, { clusters: ['west'] })
   expect(trapAddress(west)?.holder).toBe(clusterMachines(west, 'west')[0])
 })
 
-test('no trap address with traps off, or with nothing polled over SNMP', () => {
-  expect(trapAddress(withClustersLive())).toBeNull()
-  const on = withClustersLive((t) => setTraps(t, true))
+test('no trap address with nothing polled over SNMP', () => {
+  const on = withClustersLive((t) => t)
+  expect(trapAddress(on)).toMatchObject({ address: '10.20.0.23 UDP 162', live: true })
   const off = setDefault(on, 'snmp', { ...on.polling.defaults.snmp, on: false })
   expect(trapAddress(off)).toBeNull()
-  // The answer was kept, so turning SNMP back on has the address again, live, on the same machine.
+  // Turning SNMP back on has the address again, live, on the same machine.
   const back = setDefault(off, 'snmp', on.polling.defaults.snmp)
   expect(trapAddress(back)).toMatchObject({ address: '10.20.0.23 UDP 162', live: true })
   expect(trapAddress(back)?.holder).toBe(trapAddress(on)?.holder)
@@ -49,7 +50,7 @@ test('a cluster that keeps flow or syslog has its own trap address, on its first
   })
   expect(trapAddress(s)?.ip).toBe('10.20.0.23')
   // West keeps neither, so the setup's address takes its devices' traps, and an id that is no cluster has none.
-  expect(clusterTrapAddress(withClustersLive((t) => setTraps(t, true)), 'west')).toBeNull()
+  expect(clusterTrapAddress(withClustersLive((t) => t), 'west')).toBeNull()
   expect(clusterTrapAddress(s, 'nowhere')).toBeNull()
 })
 
@@ -63,8 +64,7 @@ test('a trap address has no holder until a machine holds it, and is not live whi
   expect(clusterTrapAddress(down, 'data-center')).toMatchObject({ holder, live: false })
 })
 
-test("traps off, or no SNMP device, takes a cluster's trap address too", () => {
-  expect(clusterTrapAddress(withDataCenter({ traps: false }), 'data-center')).toBeNull()
+test("no SNMP device takes a cluster's trap address too", () => {
   const joined = dcJoined()
   const off = setDefault(joined, 'snmp', { ...joined.polling.defaults.snmp, on: false })
   expect(clusterTrapAddress(off, 'data-center')).toBeNull()
@@ -79,13 +79,12 @@ test('a machine holds the trap addresses of its places, the setup\'s first', () 
   expect(trapAddressesHeld(s, setupHolder).map(({ ip }) => ip)).toEqual(['10.20.0.23'])
   expect(trapAddressesHeld(s, dcHolder).map(({ ip }) => ip)).toEqual(['10.30.1.23'])
   expect(trapAddressesHeld(s, 'no-such-machine')).toEqual([])
-  expect(trapAddressesHeld(withDataCenter({ traps: false }), setupHolder)).toEqual([])
 })
 
 test("one machine holds both addresses when every range is in a cluster that keeps flow", () => {
   // The setup polls nothing of its own, so West's machine holds the setup's address and West's.
-  const west = (t: Parameters<typeof setTraps>[0]) => changeCluster(
-    setTraps(setTargetsText(t, '10.64.0.0/21'), true), 'west', { flow: true, flowRate: '1000' },
+  const west = (t: NetworkAgentState) => changeCluster(
+    setTargetsText(t, '10.64.0.0/21'), 'west', { flow: true, flowRate: '1000' },
   )
   const s = joinMachine(withClustersLive(west), { clusters: ['west'] })
   const holder = clusterMachines(s, 'west')[0]

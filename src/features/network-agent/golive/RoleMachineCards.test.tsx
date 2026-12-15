@@ -60,14 +60,15 @@ test('with only -01 the heading says 1 of 23', () => {
     'SNMP polling · 1 of 12', 'Flow · 0 of 8', 'Syslog · 0 of 2', 'Failover · 0 of 1',
   ])
 
-  // -01 is in and polls the first block of the plan. It holds no address, and monitoring has not
-  // started, so its container has no status to show.
+  // -01 is in and polls the first block of the plan. It holds the setup's trap address, and monitoring has
+  // not started, so its container has no status to show.
   const [first, ...needed] = cards('SNMP polling · 1 of 12')
   expect(first).toHaveStyle({ borderStyle: 'solid' })
   expect(within(first).getByText(nameOf(1))).toBeInTheDocument()
   expect(within(first).getByText('Connected')).toBeInTheDocument()
   expect(within(first).getByText('710 devices')).toBeInTheDocument()
-  expect(within(first).queryByText(/holds|Starting|Running/)).not.toBeInTheDocument()
+  expect(within(first).getByText('Also holds the trap address')).toBeInTheDocument()
+  expect(within(first).queryByText(/Starting|Running/)).not.toBeInTheDocument()
 
   // The other 11 are machines still to join: dashed, named by their role, with what they need.
   expect(needed).toHaveLength(11)

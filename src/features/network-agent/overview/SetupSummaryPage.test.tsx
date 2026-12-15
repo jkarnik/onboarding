@@ -102,7 +102,7 @@ test('lists the eight sections, each with its lines', () => {
     '2 credentials',
     'Flow: on · 12,000 records a second expected',
     'Syslog: on · 3,000 messages a second expected',
-    'Traps: off',
+    'Traps: on',
     'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
   expect(linesOf('Excluded devices')).toEqual(['280 devices excluded · 2 rules · 0 by you · 0 exceptions'])
@@ -339,7 +339,7 @@ test('the scan of an added range shows while it runs, and says nothing was found
     '2 credentials',
     'Flow: on · 12,000 records a second expected',
     'Syslog: on · 3,000 messages a second expected',
-    'Traps: off',
+    'Traps: on',
     'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
   expect(notesOf('What to monitor')).toEqual([SCANNING])

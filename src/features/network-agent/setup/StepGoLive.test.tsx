@@ -13,14 +13,14 @@ import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from '.
 import { moveToPingOnly } from '../logic/exclusions'
 import { failMachine } from '../logic/failover'
 import { addEveryMachine, joinMachine } from '../logic/joining'
-import { setFlow, setSyslog, setTraps } from '../logic/monitor'
+import { setFlow, setSyslog } from '../logic/monitor'
 import { setDefault } from '../logic/polling'
 import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
 import {
-  connectInRegion, dcJoined, filledSample, pollEvery, running, withClusters, withDataCenter,
+  connectInRegion, dcJoined, filledSample, pollEvery, running, snmpOff, withClusters, withDataCenter,
 } from '../logic/testStates'
 import { boxOfPin, pin } from '../testing'
 import type { NetworkAgentState } from '../types'
@@ -292,14 +292,16 @@ const cardNames = () =>
 
 const GO_LIVE_NOTES = [
   'Note 1: What to provision', 'Note 2: An address per flow and syslog machine',
-  'Note 3: One command for every machine', 'Note 4: Addresses to allow', 'Note 5: Start monitoring',
+  'Note 3: Trap addresses', 'Note 4: The trap addresses', 'Note 5: One command for every machine',
+  'Note 6: Addresses to allow', 'Note 7: Start monitoring',
 ]
 
-// The sizing is Note 1, the two diagrams together Note 2 (the engineering note, which is blue), the
-// command Note 3, the lists of addresses to allow Note 4 and the start Note 5: the order the page reads
-// in, not the order of the note file. With no cluster, no trap address and no ping-only device, that is
-// all there is.
-test('pins its five notes', async () => {
+// The sizing is Note 1, the two diagrams together Note 2 (the engineering note, which is blue), the setup's
+// trap address Note 3 and the row of its address in it Note 4 (blue too), the command Note 5, the lists of
+// addresses to allow Note 6 and the start Note 7: the order the page reads in, not the order of the note
+// file. Traps are always received where a device is polled over SNMP, so with the first machine connected
+// the setup's trap address is there. With no cluster and no ping-only device, that is all there is.
+test('pins its seven notes', async () => {
   const user = userEvent.setup()
   setNotesOn(true)
   atGoLive()
@@ -313,20 +315,24 @@ test('pins its five notes', async () => {
   expect(boxOfPin(2)).toContainElement(diagram('flow'))
   expect(boxOfPin(2)).toContainElement(diagram('syslog'))
   expect(pin(2)).toHaveStyle({ background: 'var(--blue)' })
-  expect(boxOfPin(3)).toContainElement(commandBlock())
+  // The setup's trap address is a block with Note 3, and the row that gives the address in it has Note 4.
+  expect(boxOfPin(3)).toContainElement(screen.getByRole('region', { name: SETUP_TRAPS }))
+  expect(boxOfPin(3)).toContainElement(boxOfPin(4))
+  expect(pin(4)).toHaveStyle({ background: 'var(--blue)' })
+  expect(boxOfPin(5)).toContainElement(commandBlock())
   // The start is a button, so its pin follows it.
   const start = screen.getByRole('button', { name: START })
-  expect(start.nextElementSibling).toBe(pin(5))
-  // The lists of addresses to allow are one block with Note 4.
-  expect(boxOfPin(4)).toContainElement(screen.getByRole('region', { name: 'Addresses your devices must allow' }))
-  // Nothing is pinned inside a table, and nothing but those five.
+  expect(start.nextElementSibling).toBe(pin(7))
+  // The lists of addresses to allow are one block with Note 6.
+  expect(boxOfPin(6)).toContainElement(screen.getByRole('region', { name: 'Addresses your devices must allow' }))
+  // Nothing is pinned inside a table, and nothing but those seven.
   expect(within(screen.getByRole('table', { name: 'What to provision' })).queryByRole('img')).toBeNull()
-  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(5)
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(7)
 
   // The start is gone once monitoring has started, and its note with it.
   await user.click(start)
-  expect(cardNames()).toEqual(GO_LIVE_NOTES.slice(0, 4))
-  expect(pin(5)).not.toBeInTheDocument()
+  expect(cardNames()).toEqual(GO_LIVE_NOTES.slice(0, 6))
+  expect(pin(7)).not.toBeInTheDocument()
 })
 
 test('notes off take the pins and cards away and leave the page as it is', () => {
@@ -560,8 +566,8 @@ test('with flow and syslog both off there is no diagram row and no note for it',
 
   expect(screen.queryByRole('region', { name: /^How .* reaches New Relic$/ })).not.toBeInTheDocument()
   expect(cardNames()).toEqual([
-    'Note 1: What to provision', 'Note 2: One command for every machine',
-    'Note 3: Addresses to allow', 'Note 4: Start monitoring',
+    'Note 1: What to provision', 'Note 2: Trap addresses', 'Note 3: The trap addresses',
+    'Note 4: One command for every machine', 'Note 5: Addresses to allow', 'Note 6: Start monitoring',
   ])
 })
 
@@ -699,8 +705,8 @@ test('with SNMP off for every device step 6 has no trap address, and it is back,
   expect(screen.getByText('Also holds the trap address')).toBeInTheDocument()
 })
 
-test('with traps off step 6 has no trap address', () => {
-  atGoLiveWith(applyLiveMonitor(setTraps(dcJoined(), false)))
+test('with SNMP off everywhere step 6 has no trap address', () => {
+  atGoLiveWith(snmpOff(dcJoined()))
   renderStep6()
 
   expect(screen.queryByText(SETUP_TRAPS)).not.toBeInTheDocument()
@@ -816,8 +822,9 @@ test("with no cluster keeping flow or syslog, the clusters' machines note is on 
   renderStep6()
 
   expect(noteTitles()).toEqual([
-    'What to provision', 'An address per flow and syslog machine', 'One command for every machine',
-    "Clusters' rows and commands", "Clusters' machines", 'Addresses to allow', 'Start monitoring',
+    'What to provision', 'An address per flow and syslog machine', 'Trap addresses',
+    'The trap addresses', 'One command for every machine', "Clusters' rows and commands",
+    "Clusters' machines", 'Addresses to allow', 'Start monitoring',
   ])
   const heading = screen.getByRole('heading', { level: 3, name: 'Machines for clusters' })
   const rows = boxOfPin(noteNumber("Clusters' rows and commands"))
@@ -840,9 +847,9 @@ test("a cluster's ping-only device is on its machines, so there is no Ping only 
   expect(noteTitles()).not.toContain('Ping only')
 })
 
-test('with traps off the trap notes go, and the clusters\' machines note stays on its diagrams', () => {
+test('with SNMP off everywhere the trap notes go, and the clusters\' machines note stays on its diagrams', () => {
   setNotesOn(true)
-  atGoLiveWith(applyLiveMonitor(setTraps(dcJoined(), false)))
+  atGoLiveWith(snmpOff(dcJoined()))
   renderStep6()
 
   const titles = noteTitles()

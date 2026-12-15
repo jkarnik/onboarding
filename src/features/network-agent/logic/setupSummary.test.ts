@@ -98,7 +98,7 @@ test('the sections in order', () => {
         '2 credentials',
         'Flow: on · 12,000 records a second expected',
         'Syslog: on · 3,000 messages a second expected',
-        'Traps: off',
+        'Traps: on',
         'Last discovery: during setup · Next: tomorrow at 02:14',
       ],
       notes: [],
@@ -252,7 +252,7 @@ const SAMPLE_ANSWERS = [
 ]
 const FLOW_LINE = 'Flow: on · 12,000 records a second expected'
 const SYSLOG_LINE = 'Syslog: on · 3,000 messages a second expected'
-const TRAPS_LINE = 'Traps: off'
+const TRAPS_LINE = 'Traps: on'
 const LAST_DISCOVERY = 'Last discovery: during setup · Next: tomorrow at 02:14'
 const SAMPLE_MONITOR_LINES = [
   SAMPLE_ANSWERS[0], SAMPLE_ANSWERS[1], SAMPLE_ANSWERS[2], FLOW_LINE, SYSLOG_LINE,

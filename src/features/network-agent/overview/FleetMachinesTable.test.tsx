@@ -103,12 +103,14 @@ test('one row per machine with its role and share', () => {
   render(<FleetMachinesTable />)
 
   // A row for each of the 23 machines, in the order they joined, with the role each holds and, for
-  // each flow and syslog machine, the address its slot holds.
+  // each flow and syslog machine, the address its slot holds, and the SNMP polling machine that holds the
+  // setup's trap address.
   const names = machineGroups().map(nameOfGroup)
   const rows = names.map((name) => rowOf(name))
   expect(names).toEqual(named(1, 23))
   expect(rows.map(({ Role }) => Role[0])).toEqual([
-    ...Array(12).fill('SNMP polling'),
+    'SNMP polling · holds 10.20.0.23 UDP 162',
+    ...Array(11).fill('SNMP polling'),
     ...Array.from({ length: 8 }, (_, i) => `Flow · holds 10.20.0.${31 + i} UDP 9995`),
     'Syslog · holds 10.20.0.41 UDP 514', 'Syslog · holds 10.20.0.42 UDP 514',
     'Failover',
@@ -124,7 +126,7 @@ test('one row per machine with its role and share', () => {
 
   // A machine that polls: how full its core is, its host, and how its polls go.
   expect(rowOf(ONE)).toEqual({
-    Machine: [ONE], Role: ['SNMP polling'], Status: ['Online'], Version: ['2.4.0'],
+    Machine: [ONE], Role: ['SNMP polling · holds 10.20.0.23 UDP 162'], Status: ['Online'], Version: ['2.4.0'],
     Share: ['710 devices · 10.10.0.0/21'], Load: ['69%'],
     Host: ['CPU 55% · Memory 62%', 'Disk 20% · 0.6 MB/s / 85 kB/s'],
     Polls: ['100.0% answered', '0 timeouts · 18 ms'],
@@ -200,7 +202,7 @@ test('a standing-in row', () => {
   // -01 is upgrading with nothing on its core, and its share says where its work runs, so the
   // devices are not listed twice as if both machines took them.
   expect(rowOf(ONE)).toEqual({
-    Machine: [ONE], Role: ['SNMP polling'], Status: ['Upgrading to 2.4.1'], Version: ['2.4.0'],
+    Machine: [ONE], Role: ['SNMP polling · holds 10.20.0.23 UDP 162'], Status: ['Upgrading to 2.4.1'], Version: ['2.4.0'],
     Share: [`710 devices · 10.10.0.0/21; running on ${FAILOVER}`], Load: ['0%'],
     Host: ['CPU 0% · Memory 0%', 'Disk 18% · 0 / 0 kB/s'], Polls: [DASH],
   })
@@ -261,7 +263,7 @@ test('a machine that upgrades with no failover machine to stand in says its work
 
   // -01 is up, so its host is an idle machine and not a dash, but its container is paused.
   expect(rowOf(ONE)).toEqual({
-    Machine: [ONE], Role: ['SNMP polling'], Status: ['Upgrading to 2.4.1'], Version: ['2.4.0'],
+    Machine: [ONE], Role: ['SNMP polling · holds 10.20.0.23 UDP 162'], Status: ['Upgrading to 2.4.1'], Version: ['2.4.0'],
     Share: ['paused for its upgrade'], Load: ['0%'],
     Host: ['CPU 0% · Memory 0%', 'Disk 18% · 0 / 0 kB/s'], Polls: [DASH],
   })

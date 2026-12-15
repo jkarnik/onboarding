@@ -15,7 +15,7 @@ import { AGAIN_OR_OTHER_LEAD, NEW_MACHINE_LEAD, problems, refuseFailoverSample }
 import { buildInventory } from './inventory'
 import { addEveryMachine, joinMachine } from './joining'
 import { loadsInCluster, loadsOutsideClusters, monitoredLoads } from './load'
-import { replaceCredential, setFlow, setFlowRate, setTargetsText, setTraps } from './monitor'
+import { replaceCredential, setFlow, setFlowRate, setTargetsText } from './monitor'
 import { clusterMachines, placeClusters } from './places'
 import { setOfflineAfter } from './polling'
 import { roleOf } from './roles'
@@ -482,7 +482,7 @@ test('the Overview says where its devices send meanwhile', () => {
 })
 
 test("its traps keep going to the setup's trap address until they are pointed at its own", () => {
-  let s = addDcLive(live({ traps: true }), '4000')
+  let s = addDcLive(live(), '4000')
   for (let i = 0; i < clusterPlans(s)[0].machines; i++) s = joinMachine(s, { clusters: ['data-center'] })
   expect(problems(s).find((p) => p.text.startsWith("Data center's flow"))?.text)
     .toMatch(/ Its devices' SNMP traps keep going to 10\.20\.0\.23 until you point them at 10\.30\.1\.23\.$/)
@@ -564,14 +564,14 @@ test("the traps line waits for the cluster's own trap address to be live, and fo
   // Traps are off: the setup has no trap address, and no sentence about one.
   expect(carriedFlow(addDcLive(live(), '4000'))?.text).not.toContain('traps')
   // Traps are on, and none of Data center's machines is in, so nobody holds its trap address yet.
-  const s = addDcLive(live({ traps: true }), '4000')
+  const s = addDcLive(live(), '4000')
   expect(carriedFlow(s)?.text).not.toContain('traps')
   const polling = withDcMachines(s, 1)
   expect(carriedFlow(polling)?.text).toContain("Its devices' SNMP traps keep going to 10.20.0.23")
 })
 
 test("a cluster that kept its syslog when monitoring started has its traps at its own address already", () => {
-  const s = withDcMachines(addDcLive(live({ traps: true }), '4000'), 1)
+  const s = withDcMachines(addDcLive(live(), '4000'), 1)
   const { baseline } = s.golive
   // Data center kept syslog when monitoring started, so its trap address was in use then.
   const syslogKept = {
@@ -595,7 +595,7 @@ test("a cluster that was in the baseline and kept neither kind has its traps goi
   // West said No to flow and syslog when monitoring started, so its devices' traps went to the setup's
   // address then. It turns flow on at 4,000 after go live, and once its first machine is in, its own trap
   // address is live.
-  let s = withClustersLive((t) => setTraps(t, true))
+  let s = withClustersLive((t) => t)
   expect(s.golive.baseline?.clusters).toMatchObject([{ id: 'west', flow: false, syslog: false }, { id: 'north' }])
   s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', '4000'))
   const west = problems(joinMachine(s, { clusters: ['west'] })).find(({ text }) => text.startsWith("West's flow"))
@@ -661,13 +661,6 @@ test('a name ending in s takes an apostrophe alone, and the last sentence follow
   expect(noWork(s)[0].text).toContain("Point Data centers' SNMP traps at your setup's trap address, ")
 })
 
-test('the traps sentence needs traps in force', () => {
-  // Traps are turned off and saved with the move: the setup has no trap address to point them at.
-  const s = dcMovedBack(setTraps(dcLive(), false), ['flow', 'syslog'])
-  expect(noWork(s)[0].text).toContain("point them at your setup's flow and syslog machines.")
-  expect(noWork(s)[0].text).not.toContain('traps')
-})
-
 test('nothing is said before monitoring has started, nor of a machine that has stopped responding', () => {
   const moved = dcMovedBack(dcLive(), ['flow'])
   expect(problems(notStarted(moved))).toEqual([])
@@ -698,7 +691,7 @@ test("a kind the setup stopped collecting is not asked of the cluster's devices"
 // SNMP polling and 3 flow machines join, and its flow moves back and is saved. Traps are on.
 const DC_TRAPS = "Point Data center's SNMP traps at your setup's trap address, 10.20.0.23 UDP 162. "
 const dcAddedLiveMovedBack = (): NetworkAgentState => {
-  const joined = settle(withDcMachines(addDcLive(live({ traps: true }), '4000'), 6))
+  const joined = settle(withDcMachines(addDcLive(live(), '4000'), 6))
   return settle(applyLiveMonitor(setClusterFlow(joined, 'data-center', false)))
 }
 
@@ -722,7 +715,7 @@ test("and the sentence is kept once the cluster is removed", () => {
 
 test("a cluster that was in the baseline with flow No and moved it on and back says it too", () => {
   // West said No to flow when monitoring started, turns it on at 4,000 after go live, its 1 SNMP polling and
-  // 3 flow machines join, and it turns flow off again. Traps are off, so they have nothing to say.
+  // 3 flow machines join, and it turns flow off again. Its traps went to the setup's address all along.
   let s = withClustersLive()
   s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', '4000'))
   for (let i = 0; i < 4; i++) s = joinMachine(s, { clusters: ['west'] })
@@ -730,7 +723,8 @@ test("a cluster that was in the baseline with flow No and moved it on and back s
   const back = settle(applyLiveMonitor(setClusterFlow(settle(s), 'west', false)))
   expect(noWork(back).map(({ text }) => text)).toEqual([
     `${one}, ${two} and ${three} were set up for West and have no work now. If West's devices still send ` +
-    "flow to them, point them at your setup's flow machines.",
+    "flow to them, point them at your setup's flow machines. Point West's SNMP traps at your setup's trap " +
+    'address, 10.20.0.23 UDP 162.',
   ])
 })
 
@@ -979,9 +973,6 @@ test("the kinds the cluster kept are the ones said, and the traps need traps in 
   // An edit step 2 hasn't saved yet changes nothing of what the cluster kept.
   const unsaved = setClusterFlow(dcLive(), 'data-center', false)
   expect(noWork(removed(unsaved, 'data-center'))[0].text).toContain("at your setup's flow and syslog machines, and ")
-  const noTraps = removed(applyLiveMonitor(setTraps(dcLive(), false)), 'data-center')
-  expect(noWork(noTraps)[0].text).toContain("Point the devices it had at your setup's flow and syslog machines.")
-  expect(noWork(noTraps)[0].text).not.toContain('traps')
 })
 
 test("a cluster that kept neither flow nor syslog has only its machines and the command to say", () => {

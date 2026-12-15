@@ -97,11 +97,9 @@ const normalizeFingerprints = (saved: unknown) => normalizeEntries(saved, (text)
 // as typed, so any text is kept, whether or not it is a number. Fields that are not part of a snapshot
 // are not kept, so the extra flow answer a round 1 save may hold is dropped. The go-live normalizer
 // repairs its baseline with this too, because the baseline is a snapshot.
-// The traps answer is kept when it is true or false. One that is missing or damaged is `traps` when
-// that is given, which is step 2's own answer for the discovery's snapshot: a save made before the
-// answer was kept had traps in force at once, so step 2's was the answer in force. With no `traps`
-// given, as for the baseline, which nothing compares the answer of, it is left out.
-export function normalizeSnapshot(saved: unknown, traps?: boolean): DiscoverySnapshot | null {
+// A traps answer a save made before traps were always received may hold is not read: traps are
+// received whenever some device is polled over SNMP.
+export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
   if (!isRecord(saved) || typeof saved.targetsText !== 'string') return null
   const {
     credentialIds, credentialsFingerprint, flowRate, syslogRate, clusters, credentialMatches,
@@ -116,8 +114,6 @@ export function normalizeSnapshot(saved: unknown, traps?: boolean): DiscoverySna
     flow: booleanOr(saved.flow, false),
     syslog: booleanOr(saved.syslog, false),
   }
-  const answer = typeof saved.traps === 'boolean' ? saved.traps : traps
-  if (answer !== undefined) snapshot.traps = answer
   if (typeof credentialsFingerprint === 'string' && FINGERPRINT.test(credentialsFingerprint)) {
     snapshot.credentialsFingerprint = credentialsFingerprint
   }
@@ -153,11 +149,9 @@ function normalizeExtraScan(saved: unknown): ExtraScan | null {
   return { ranges, ticks: Math.min(tickCountOr(saved.ticks, 0), EXTRA_SCAN_TICKS) }
 }
 
-// `traps` is step 2's traps answer as repaired (normalizeMonitor), which a snapshot saved before it kept
-// the answer takes (normalizeSnapshot).
-export function normalizeDiscovery(saved: unknown, initial: DiscoveryState, traps: boolean): DiscoveryState {
+export function normalizeDiscovery(saved: unknown, initial: DiscoveryState): DiscoveryState {
   if (!isRecord(saved)) return initial
-  const snapshot = normalizeSnapshot(saved.snapshot, traps)
+  const snapshot = normalizeSnapshot(saved.snapshot)
   const status = isOneOf(DISCOVERY_STATUSES, saved.status) ? saved.status : initial.status
   // A discovery that is running or done has a snapshot to run over, and one that has not started
   // has none. A save that says otherwise is taken as not started, and step 2 starts it again.

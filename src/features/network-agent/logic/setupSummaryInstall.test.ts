@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { SAMPLE_CREDENTIALS, installCommand } from '../data/sampleData'
 import type { Cluster, NetworkAgentState } from '../types'
 import { snapshotOfStep2 } from './discovery'
-import { setSyslog, setTraps } from './monitor'
+import { setSyslog } from './monitor'
 import { commandOptions, setRegistryAddress } from './install'
 import { setDefault, setOfflineAfter } from './polling'
 import { setupSummary } from './setupSummary'
@@ -146,21 +146,17 @@ test('a new registry address, saved after go live, is the one the next command u
   expect(command).not.toContain(REGISTRY)
 })
 
-test('traps are on or off beside the flow and syslog lines', () => {
+test('traps are on beside the flow and syslog lines, with no answer given', () => {
   const s = advancedLive()
-  expect(monitorLine(s, 'Traps')).toBe('Traps: off')
-  // Once live the answer waits for Save changes, as flow and syslog do: the summary shows what is saved.
-  expect(monitorLine(setTraps(s, true), 'Traps')).toBe('Traps: off')
-  const on = saveStep2(setTraps(s, true))
-  expect(monitorLine(on, 'Traps')).toBe('Traps: on')
-  expect(monitorLine(setTraps(on, false), 'Traps')).toBe('Traps: on')
-  const lines = section(on, 'monitor').lines
+  // Step 2 has no traps answer: they are received while some device is polled with SNMP.
+  expect(monitorLine(s, 'Traps')).toBe('Traps: on')
+  const lines = section(s, 'monitor').lines
   const at = (start: string) => lines.findIndex((line) => line.startsWith(start))
   expect(at('Traps')).toBe(at('Syslog') + 1)
 })
 
-test('traps are off in the line while no device is polled with SNMP, whatever was answered', () => {
-  const on = saveStep2(setTraps(advancedLive(), true))
+test('traps are off in the line while no device is polled with SNMP', () => {
+  const on = advancedLive()
   expect(monitorLine(on, 'Traps')).toBe('Traps: on')
   const noSnmp = setDefault(on, 'snmp', { on: false, seconds: 60 })
   expect(monitorLine(noSnmp, 'Traps')).toBe('Traps: off')

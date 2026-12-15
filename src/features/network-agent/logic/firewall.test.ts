@@ -13,12 +13,13 @@ const withRegion = (
   return { ...s, install: { ...s.install, region, proxy }, monitor: { ...s.monitor, ...monitor } }
 }
 
-test('the outbound rules name the region\'s endpoints, the control plane and the registry', () => {
+test('the rules name the region\'s endpoints, the control plane and the registry, then the traps devices send', () => {
   expect(firewallRules(withRegion('EU')).map((r) => r.text)).toEqual([
     'Outbound TCP 443 to metric-api.eu.newrelic.com, insights-collector.eu01.nr-data.net, log-api.eu.newrelic.com',
     'Outbound TCP 443 to network-agent.service.eu.newrelic.com',
     'Outbound TCP 443 to Docker Hub',
     'Outbound UDP 161 and ICMP echo (ping) to the devices',
+    'Inbound UDP 162 from the devices (traps)',
   ])
 })
 
@@ -30,27 +31,26 @@ test.each([
   expect(firewallRules(withRegion(region))[0].text).toBe(`Outbound TCP 443 to ${endpoints}`)
 })
 
-test('inbound rules come only for what step 2 turns on', () => {
-  const rules = firewallRules(withRegion('US', { traps: true, flow: true, syslog: false }))
+test('inbound rules are the traps always, and flow and syslog only for what step 2 turns on', () => {
+  const rules = firewallRules(withRegion('US', { flow: true, syslog: false }))
   expect(rules.filter((r) => r.direction === 'in').map((r) => r.text))
     .toEqual(['Inbound UDP 162 from the devices (traps)', 'Inbound UDP 9995 from the devices (flow)'])
 })
 
-test('traps answered Yes with no device polled over SNMP give no inbound traps rule, and come back with SNMP', () => {
-  const asked = withRegion('US', { traps: true })
+test('with no device polled over SNMP there is no inbound traps rule, and it comes back with SNMP', () => {
+  const asked = withRegion('US')
   const inbound = (s: NetworkAgentState) => firewallRules(s).filter((r) => r.direction === 'in').map((r) => r.text)
   expect(inbound(asked)).toEqual(['Inbound UDP 162 from the devices (traps)'])
   const snmpOff = setDefault(asked, 'snmp', { on: false, seconds: 60 })
-  expect(snmpOff.monitor.traps).toBe(true) // the answer is kept, it is just not in force
   expect(inbound(snmpOff)).toEqual([])
   expect(inbound(setDefault(snmpOff, 'snmp', { on: true, seconds: 60 })))
     .toEqual(['Inbound UDP 162 from the devices (traps)'])
 })
 
-test('syslog turns on its own inbound rule, and traps stay off unless step 2 turns them on', () => {
+test('syslog turns on its own inbound rule, beside the traps one', () => {
   const rules = firewallRules(withRegion('US', { flow: false, syslog: true }))
   expect(rules.filter((r) => r.direction === 'in').map((r) => r.text))
-    .toEqual(['Inbound UDP 514 from the devices (syslog)'])
+    .toEqual(['Inbound UDP 162 from the devices (traps)', 'Inbound UDP 514 from the devices (syslog)'])
 })
 
 test('with a proxy every 443 rule goes through it', () => {
@@ -116,12 +116,13 @@ const keptIn = (secretManager: Partial<SecretManagerSettings>, proxy = '', regio
     secretManager: { kind: 'aws', vaultName: '', projectId: '', ...secretManager },
   }, proxy)
 
-test('a credential kept in AWS Secrets Manager adds its rule as the fourth, before the devices', () => {
+test('a credential kept in AWS Secrets Manager adds its rule as the fourth, before the devices and the traps', () => {
   const rules = firewallRules(keptIn({}, '', 'EU')).map((r) => r.text)
   expect(rules[3]).toBe('Outbound TCP 443 to secretsmanager.<your AWS region>.amazonaws.com (AWS Secrets Manager)')
   expect(rules[2]).toBe('Outbound TCP 443 to Docker Hub')
   expect(rules[4]).toBe('Outbound UDP 161 and ICMP echo (ping) to the devices')
-  expect(rules).toHaveLength(5)
+  expect(rules[5]).toBe('Inbound UDP 162 from the devices (traps)')
+  expect(rules).toHaveLength(6)
 })
 
 test("the same holds in the advanced live setup whose fill keeps cred-2 there", () => {
@@ -153,5 +154,5 @@ test('the secret manager rule goes through the proxy like the other 443 rules, a
 test('no such rule while nothing is kept in a secret manager, whichever cloud is picked', () => {
   const none = withRegion('EU', { secretManager: { kind: 'azure', vaultName: 'acme-netops', projectId: '' } })
   expect(firewallRules(none).map((r) => r.text).join('\n')).not.toMatch(/Secrets? Manager|Key Vault/)
-  expect(firewallRules(none)).toHaveLength(4)
+  expect(firewallRules(none)).toHaveLength(5)
 })

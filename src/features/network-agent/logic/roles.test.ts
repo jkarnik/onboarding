@@ -813,7 +813,7 @@ test("a spare setup machine doesn't take a failed setup machine's place, and a c
   expect(roleOf(spare, nameOf(1))).toEqual({ role: 'snmp', slot: 0 })
   expect(spare.fleet.roles.failover).toEqual([lastMachine(spare).name])
   expect(waitingWork(spare)).toEqual([nameOf(1)])
-  expect(failureBanners(spare)[0]).toContain('waits for a replacement')
+  expect(failureBanners(spare)[0]).toContain('wait for a replacement')
   // Data center's spare takes no place of the setup's either.
   const dcSpare = joinMachine(dc(), { clusters: ['data-center'] })
   const setupSnmp = dcSpare.fleet.roles.snmp.find((n) => !clusterMachines(dcSpare, 'data-center').includes(n))!

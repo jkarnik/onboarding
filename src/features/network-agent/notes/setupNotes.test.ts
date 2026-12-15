@@ -5,7 +5,7 @@ import { SETUP_NOTES, setupNote } from './setupNotes'
 const KEYS = [
   'installMode', 'installRegion', 'installFirewall', 'installProxy', 'installRegistry',
   'installRegistryScope', 'installControlPlane', 'installCopy', 'installConnect', 'installRerun',
-  'monitorCredentials', 'monitorSecretManager', 'monitorExclusions', 'monitorVolumes', 'monitorTraps', 'monitorClusters',
+  'monitorCredentials', 'monitorSecretManager', 'monitorExclusions', 'monitorVolumes', 'monitorClusters',
   'monitorClusterCredentials', 'monitorClusterLists', 'monitorClusterData',
   'discoverProgress', 'discoverModels', 'discoverSeparate', 'discoverDraftedProfile',
   'excludeDevices', 'excludeShared', 'excludeAnsweredTo', 'excludePingOnly',
@@ -117,7 +117,7 @@ test('no note names Kentik', () => {
 // flow type and so names it.
 test('the step 2 and cluster notes name neither Kentik nor kTranslate', () => {
   const keys = Object.keys(SETUP_NOTES).filter((key) => key.startsWith('monitor'))
-  expect(keys).toHaveLength(9)
+  expect(keys).toHaveLength(8)
   for (const key of keys) {
     const note = SETUP_NOTES[key as keyof typeof SETUP_NOTES]
     const words = [note.title, ...note.parts.map((part) => part.text)].join(' ')
@@ -129,7 +129,7 @@ test('only the volumes and traps notes have an open question, and the cluster no
   const withQuestion = notes
     .filter(([key, note]) => key.startsWith('monitor') && note.parts.some((p) => p.label === 'Open question'))
     .map(([key]) => key)
-  expect(withQuestion).toEqual(['monitorVolumes', 'monitorTraps'])
+  expect(withQuestion).toEqual(['monitorVolumes'])
   for (const key of ['monitorClusters', 'monitorClusterCredentials', 'monitorClusterLists', 'monitorClusterData'] as const) {
     expect(SETUP_NOTES[key].kind, key).toBe('behaviour')
   }

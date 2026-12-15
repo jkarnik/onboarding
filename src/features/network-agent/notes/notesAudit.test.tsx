@@ -137,7 +137,7 @@ const SETUP_CASES: SetupCase[] = [
   ...on(STEP_1_ADVANCED, 'installRegistry', 'installRegistryScope'),
   ...on(STEP_1_WAITING, 'installConnect'),
   ...on(STEP_1_RERUN, 'installRerun'),
-  ...on(STEP_2, 'monitorExclusions', 'monitorCredentials', 'monitorVolumes', 'monitorTraps'),
+  ...on(STEP_2, 'monitorExclusions', 'monitorCredentials', 'monitorVolumes'),
   ...on(STEP_2_ADVANCED, 'monitorSecretManager', 'monitorClusters'),
   ...on(CLUSTER_SCREEN, 'monitorClusterLists', 'monitorClusterCredentials', 'monitorClusterData'),
   ...on(STEP_3, 'discoverProgress', 'discoverModels', 'discoverSeparate'),

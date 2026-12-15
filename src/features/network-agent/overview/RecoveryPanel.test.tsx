@@ -364,7 +364,7 @@ test('the banner, then the box, in that order', () => {
   const banner = screen.getAllByRole('status')[0]
   const box = screen.getByText(WAITING)
   expect(banner).toHaveTextContent(
-    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) and its trap address 10.20.0.23 wait for a replacement.',
   )
   expect(follows(banner, box)).toBe(true)
 })

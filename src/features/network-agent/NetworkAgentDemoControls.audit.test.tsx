@@ -183,10 +183,10 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
     expect(screen.getByRole('textbox', { name: /^Never scan/ })).toHaveValue('10.10.30.0/24')
     expect(screen.queryByRole('heading', { name: /Exclude IP ranges/ })).not.toBeInTheDocument()
     expect(review.rules).toEqual([])
-    // A simple setup has no clusters, and traps are on (the additions' §12).
+    // A simple setup has no clusters, and no question about traps, which are always received.
     expect(monitor.clusters).toEqual([])
     expect(screen.queryByText('Clusters (optional)')).not.toBeInTheDocument()
-    expect(monitor.traps).toBe(true)
+    expect('traps' in monitor).toBe(false)
   })
 
   // First setup, advanced: also the SNMPv3 credential kept in AWS Secrets Manager as snmp/acme-retail-v3
@@ -206,7 +206,6 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
     expect(monitor.credentials[1]).toEqual({ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' })
     expect(monitor.secretManager.kind).toBe('aws')
     expect(screen.getByText('AWS Secrets Manager · snmp/acme-retail-v3')).toBeInTheDocument()
-    expect(monitor.traps).toBe(true)
 
     // Data center, Stores and the two small store clusters, in step 2's list and on its screen.
     expect(monitor.clusters.map(({ name }) => name))
@@ -252,10 +251,10 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
     const lab = getState()
     expect(lab.id).toBe('setup-2')
     // The lab's own range and the HQ's four core switches, the sample's credentials, no flow, no syslog,
-    // nothing on Never scan, no clusters and no traps.
+    // nothing on Never scan and no clusters.
     expect(lab.monitor).toMatchObject({
       targetsText: '10.10.30.0/24\n10.10.24.9-10.10.24.12', flow: false, syslog: false, flowRate: '',
-      syslogRate: '', clusters: [], traps: false,
+      syslogRate: '', clusters: [],
     })
     expect(lab.monitor.credentials.map(({ version }) => version)).toEqual(['v2c', 'v3'])
     expect(lab.monitor.neverScanText).toBe('')

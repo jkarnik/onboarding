@@ -52,9 +52,8 @@ export function initialState(): NetworkAgentState {
       // No cluster yet, and the first one will be number 1.
       clusters: [],
       nextClusterSeq: 1,
-      // The devices have not been said to send traps. Credentials are kept in AWS's secret manager,
-      // with no vault name or project ID, until another is picked.
-      traps: false,
+      // Credentials are kept in AWS's secret manager, with no vault name or project ID, until another
+      // is picked.
       secretManager: { kind: 'aws', vaultName: '', projectId: '' },
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },

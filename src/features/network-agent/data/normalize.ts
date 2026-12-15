@@ -204,7 +204,7 @@ export function normalizeNetworkAgent(
     machines,
     install: normalizeInstall(saved.install, initial.install, machines),
     monitor,
-    discovery: normalizeDiscovery(saved.discovery, initial.discovery, monitor.traps),
+    discovery: normalizeDiscovery(saved.discovery, initial.discovery),
     review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
     profiles: normalizeProfiles(saved.profiles, initial.profiles),

@@ -63,9 +63,10 @@ const NO_FIGURES = {
 test('rows in join order', () => {
   const rows = fleetMachineRows(up())
   expect(rows.map(({ name }) => name)).toEqual(named(1, 23))
-  // Each flow and syslog machine holds its slot's address.
+  // Each flow and syslog machine holds its slot's address, and -01 the setup's trap address.
   expect(rows.map(({ role }) => role)).toEqual([
-    ...Array(12).fill('SNMP polling'),
+    'SNMP polling · holds 10.20.0.23 UDP 162',
+    ...Array(11).fill('SNMP polling'),
     ...Array.from({ length: 8 }, (_, i) => `Flow · holds 10.20.0.${31 + i} UDP 9995`),
     'Syslog · holds 10.20.0.41 UDP 514', 'Syslog · holds 10.20.0.42 UDP 514',
     'Failover',
@@ -134,7 +135,7 @@ test('an SNMP row has poll figures, a data row has none', () => {
   // -01 answers every poll in 18 ms. Its host: 710 devices are 69% of a core, so 55% CPU and 62%
   // memory, with 0.8 kB/s of network in for each device.
   expect(rows[ONE]).toEqual({
-    name: ONE, role: 'SNMP polling', clusters: [], status: 'Online', version: '2.4.0',
+    name: ONE, role: 'SNMP polling · holds 10.20.0.23 UDP 162', clusters: [], status: 'Online', version: '2.4.0',
     share: '710 devices · 10.10.0.0/21', paused: false, load: 69,
     cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '85 kB/s',
     successRate: '100.0%', timeouts: 0, responseMs: 18,
@@ -253,7 +254,7 @@ test('upgrading and standing in', () => {
   // Its work is not paused, though: -23 does it, and -01's share says where.
   const turn = byName(tickUpgrade(all, UPGRADE_TICKS))
   expect(turn[ONE]).toEqual({
-    name: ONE, role: 'SNMP polling', clusters: [], status: 'Upgrading to 2.4.1', version: '2.4.0',
+    name: ONE, role: 'SNMP polling · holds 10.20.0.23 UDP 162', clusters: [], status: 'Upgrading to 2.4.1', version: '2.4.0',
     share: `710 devices · 10.10.0.0/21; running on ${FAILOVER}`, paused: false, load: 0,
     cpu: 0, memory: 0, disk: 18, networkIn: '0 kB/s', networkOut: '0 kB/s',
     successRate: null, timeouts: null, responseMs: null,
@@ -314,7 +315,7 @@ test("without a failover machine the upgrading machine's work pauses", () => {
   const all = upgradeAll(offerUpgrade(startedWithoutFailover()))
   expect(all.upgrade.current).toBe(ONE)
   expect(byName(all)[ONE]).toEqual({
-    name: ONE, role: 'SNMP polling', clusters: [], status: 'Upgrading to 2.4.1', version: '2.4.0',
+    name: ONE, role: 'SNMP polling · holds 10.20.0.23 UDP 162', clusters: [], status: 'Upgrading to 2.4.1', version: '2.4.0',
     share: PAUSED_FOR_UPGRADE, paused: true, load: 0,
     cpu: 0, memory: 0, disk: 18, networkIn: '0 kB/s', networkOut: '0 kB/s',
     successRate: null, timeouts: null, responseMs: null,

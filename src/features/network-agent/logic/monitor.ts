@@ -161,13 +161,6 @@ export function setSyslog(s: NetworkAgentState, on: boolean): NetworkAgentState 
   return patchMonitor(s, { syslog: on })
 }
 
-// "Receive SNMP traps from your devices?" Yes has the machines that poll with SNMP receive them. There
-// is no volume to ask for, because traps are sized with SNMP polling, by devices. The answer is kept as
-// given even while it can't be in force (see trapsInForce, logic/traps.ts).
-export function setTraps(s: NetworkAgentState, on: boolean): NetworkAgentState {
-  return patchMonitor(s, { traps: on })
-}
-
 // "Expected flow records per second" and "Expected syslog messages per second": the text as typed,
 // whatever it says, so half a number stays on the screen while the customer types. Whether it is a
 // number is volumeProblem's to say, and startDiscoveryProblem holds discovery back on it. The text
@@ -225,9 +218,10 @@ function sampleClusters(): Cluster[] {
 
 // Production's sample: the sample ranges and credentials, flow and syslog on with 12,000 flow
 // records and 3,000 syslog messages a second expected, and the lab's 10.10.30.0/24 (64 devices) on
-// the Never scan list, so discovery does not reach it. An advanced setup also gets the four clusters (SAMPLE_CLUSTERS) in place of the ones it had, with
-// the cluster counter past them, and Data center keeps part of the flow and syslog on machines of its
-// own. A simple setup has no clusters to give, and keeps the ones it has. Neither counter moves back.
+// the Never scan list, so discovery does not reach it. An advanced setup also gets the four clusters
+// (SAMPLE_CLUSTERS) in place of the ones it had, with the cluster counter past them, and Data center
+// keeps part of the flow and syslog on machines of its own. A simple setup has no clusters to give, and
+// keeps the ones it has. Neither counter moves back.
 function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
   const { credentials, secretManager } = sampleKeeping(s)
   const clusters = s.mode === 'advanced' ? sampleClusters() : s.monitor.clusters
@@ -243,7 +237,6 @@ function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
     syslogRate: '3,000',
     clusters,
     nextClusterSeq: Math.max(s.monitor.nextClusterSeq, ...clusters.map(({ seq }) => seq + 1)),
-    traps: true,
     secretManager,
   }
   return sameJson(monitor, s.monitor) ? s : { ...s, monitor }
@@ -267,11 +260,9 @@ function fillLabSample(s: NetworkAgentState): NetworkAgentState {
     flowRate: '',
     syslogRate: '',
     // The Lab is the small sample: it puts no cluster in the setup, advanced or not, and leaves the ones
-    // it has as they are, and it keeps trap collection off. Only Production's fill turns traps on and
-    // gives clusters.
+    // it has as they are. Only Production's fill gives clusters.
     clusters: s.monitor.clusters,
     nextClusterSeq: s.monitor.nextClusterSeq,
-    traps: false,
     secretManager,
   }
   const defaults = {

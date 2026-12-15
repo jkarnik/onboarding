@@ -9,12 +9,15 @@ import { startRoles } from './containers'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { connectAgentNow, regionLocked, setInstallRegion } from './install'
 import { addEveryMachine } from './joining'
+import { firewallRules } from './firewall'
 import { fillSampleMonitor, startDiscoveryProblem } from './monitor'
 import { setSetupMode, startSetup } from './setup'
 import { pickedSetup, setupView, startNewSetup } from './setups'
 import { alsoMonitoredBy, OUTSIDE_AGENT } from './sharedDevices'
 import { roleNeeds, totalNeeded } from './sizing'
 import { agentIntegrations, monitoredDevices } from './summary'
+import { trapAddress } from './trapAddresses'
+import { trapsInForce } from './traps'
 import {
   accountOf, connectInRegion, idsOf, labLive, settle, startedFleet, testCluster, withCluster,
 } from './testStates'
@@ -52,6 +55,17 @@ const labRunning = (): NetworkAgentState => settle(startRoles(settle(addEveryMac
 // The account with both setups as the Demo leaves them: Production live, the Lab live beside it.
 const bothLive = (): NetworkAgentAccount => ({
   ...accountWithLab(), setups: [production(), labRunning()],
+})
+
+// Traps are always received where some device is polled over SNMP, so the Lab, which asks nothing about
+// them, has a trap address once its machine runs and the UDP 162 rule in its firewall list.
+test('the Lab receives traps too: a trap address and a firewall rule, with no question asked', () => {
+  const lab = labRunning()
+  expect('traps' in lab.monitor).toBe(false)
+  expect(trapsInForce(lab)).toBe(true)
+  expect(trapAddress(lab)?.address).toMatch(/ UDP 162$/)
+  expect(firewallRules(lab).map(({ text }) => text)).toContain('Inbound UDP 162 from the devices (traps)')
+  expect(trapsInForce(newLab())).toBe(true)
 })
 
 test('the new second setup is the Lab, at step 1', () => {
@@ -94,7 +108,6 @@ test('in a second setup Fill in gives the Lab sample', () => {
     syslogRate: '',
     clusters: [],
     nextClusterSeq: 1,
-    traps: false,
     secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(LAB_TARGETS_TEXT).toBe('10.10.30.0/24\n10.10.24.9-10.10.24.12')
@@ -171,7 +184,7 @@ test("the Lab fill empties step 2's Never scan, keeps step 4's rules, and the co
   expect(filled.monitor).toEqual({
     targetsText: LAB_TARGETS_TEXT, neverScanText: '', credentials: SAMPLE_CREDENTIALS,
     nextCredentialSeq: 6, flow: false, syslog: false, flowRate: '', syslogRate: '',
-    clusters: [], nextClusterSeq: 1, traps: false,
+    clusters: [], nextClusterSeq: 1,
     secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(filled.review.rules).toEqual([

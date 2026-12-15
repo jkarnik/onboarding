@@ -103,10 +103,10 @@ export interface SecretManagerSettings {
 // kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/targets.ts).
 // `clusters` are the setup's clusters, in the order they were added, and `nextClusterSeq` is the
 // number the next one gets: past every cluster's own and never moved back.
-// `traps` is the third yes/no question: whether the devices send SNMP traps to the setup, false until
-// the customer says so. `secretManager` is where the setup's SNMPv3 credentials are kept when the
-// customer keeps them in a secret manager and not in New Relic: the one for the whole setup, AWS until
-// another is picked.
+// Step 2 has no question about SNMP traps: they are received whenever some device is polled over SNMP
+// (trapsInForce, logic/traps.ts). `secretManager` is where the setup's SNMPv3 credentials are kept when
+// the customer keeps them in a secret manager and not in New Relic: the one for the whole setup, AWS
+// until another is picked.
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -118,7 +118,6 @@ export interface MonitorState {
   syslogRate: string
   clusters: Cluster[]
   nextClusterSeq: number
-  traps: boolean
   secretManager: SecretManagerSettings
 }
 
@@ -163,10 +162,6 @@ export interface SnapshotCluster {
 // setup with none. A save made before it was kept has none, and a snapshot without it compares as
 // unchanged in that respect.
 //
-// `traps` is step 2's traps answer, which once the first discovery is done is the one in force, as flow
-// and syslog are (trapsAnswerInForce, logic/discovery.ts): it waits for Save changes. A save made before
-// it was kept has none, and loads with step 2's own answer, which was in force then (normalizeDiscovery).
-//
 // `credentialMatches` keeps which of the sample's credentials each of the credentials in `credentialIds`
 // and in the clusters' own lists is (credentialMatch, logic/deviceCredentials.ts), by the key matchKey
 // makes from the credential's id and its cluster: the name of a credential the sample knows, never its
@@ -195,7 +190,6 @@ export interface DiscoverySnapshot {
   credentialIds: string[]
   flow: boolean
   syslog: boolean
-  traps?: boolean
   credentialsFingerprint?: string
   flowRate?: string
   syslogRate?: string

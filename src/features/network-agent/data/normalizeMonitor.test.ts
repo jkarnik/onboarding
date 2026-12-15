@@ -74,10 +74,12 @@ test('test clusters are numbered as they are added', () => {
   expect(changeCluster(s, 'b', { flow: true }).monitor.clusters[1].flow).toBe(true)
 })
 
-// Step 2's answer about traps: the rest of the slice is covered where the store loads a whole save
-// (networkAgentStore.test.ts).
-test('a saved traps answer is kept', () => {
-  expect(normalizeNetworkAgent({ monitor: { traps: true } }, initialState()).monitor.traps).toBe(true)
+// Step 2 has no traps answer, so one a save from before holds is not read: the rest of the slice is covered
+// where the store loads a whole save (networkAgentStore.test.ts).
+test('a saved traps answer is let go', () => {
+  const loaded = normalizeNetworkAgent({ monitor: { traps: true } }, initialState())
+  expect(loaded.monitor).toEqual(initialState().monitor)
+  expect('traps' in loaded.monitor).toBe(false)
 })
 
 // Step 2's secret manager: where an SNMPv3 credential is kept. A new setup keeps it in AWS with no
@@ -86,7 +88,7 @@ const AWS_DEFAULT = { kind: 'aws', vaultName: '', projectId: '' }
 
 test('a new setup, and a save without a secret manager, use AWS with no names', () => {
   expect(initialState().monitor.secretManager).toEqual(AWS_DEFAULT)
-  expect(normalizeNetworkAgent({ monitor: { traps: true } }, initialState()).monitor.secretManager).toEqual(AWS_DEFAULT)
+  expect(normalizeNetworkAgent({ monitor: { flow: true } }, initialState()).monitor.secretManager).toEqual(AWS_DEFAULT)
   for (const saved of ['gcp', 7, null, ['azure']]) {
     expect(normalizeNetworkAgent({ monitor: { secretManager: saved } }, initialState()).monitor.secretManager).toEqual(AWS_DEFAULT)
   }

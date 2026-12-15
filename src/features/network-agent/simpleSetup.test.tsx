@@ -98,9 +98,7 @@ function customized(s: NetworkAgentState): NetworkAgentState {
 // A simple setup, as every new setup is, with every machine its plan asks for joined, so that step 6
 // shows each machine's address.
 function simpleSetup(): NetworkAgentState {
-  const ready = sampleReady()
-  const traps = { ...ready, monitor: { ...ready.monitor, traps: true } }
-  const discovered = settle(skipDiscovery(startDiscovery(traps)))
+  const discovered = settle(skipDiscovery(startDiscovery(sampleReady())))
   return settle(addEveryMachine(customized(discovered)))
 }
 

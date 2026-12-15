@@ -27,14 +27,14 @@ test('a simple setup has no clusters section', () => {
   expect(screen.queryByText('Clusters (optional)')).not.toBeInTheDocument()
 })
 
-test('the section follows the flow, syslog and traps questions, a line per cluster', async () => {
+test('the section follows the flow and syslog questions, a line per cluster', async () => {
   advanced()
   updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/20\n10.10.16.0/21',
     { credentials: 'own', flow: true, flowRate: '4,000', syslog: true, syslogRate: '800' })))
   step2()
-  const traps = screen.getByRole('group', { name: 'Receive SNMP traps from your devices?' })
+  const syslog = screen.getByRole('group', { name: 'Collect syslog from your devices?' })
   const heading = screen.getByRole('heading', { name: 'Clusters (optional)' })
-  expect(traps.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(syslog.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.getByText('Group the ranges of a site or a team. Each cluster is polled by the machines you set up for it.')).toBeInTheDocument()
   expect(screen.getByText('Data center · 10.10.0.0/20 + 1 more · own credentials, flow and syslog')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Remove Data center' }))

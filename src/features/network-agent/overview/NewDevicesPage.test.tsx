@@ -15,10 +15,10 @@ import {
 } from '../logic/discovery'
 import { excludeRows, excludeShowCounts } from '../logic/excludeRows'
 import { includeDevice } from '../logic/exclusions'
-import { setTargetsText, setTraps } from '../logic/monitor'
+import { setTargetsText } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { UNEXPECTED_TEXT, addScheduled, triggerScheduledDiscovery } from '../logic/scheduled'
-import { DC_IDS, HQ_IDS, accountOf, eventFound, labLive, liveOver, settle } from '../logic/testStates'
+import { DC_IDS, HQ_IDS, accountOf, eventFound, labLive, liveOver, settle, snmpOff } from '../logic/testStates'
 import { SENDER_ADD_BLOCKED, labTrapSender, sendTraps } from '../logic/traps'
 import { NewDevicesPage } from './NewDevicesPage'
 
@@ -695,12 +695,11 @@ const SENDERS = ['10.66.1.10', '10.66.1.11', '10.66.1.12']
 const ADDED = 'Added to What to monitor.'
 const SCANNING = "Added to What to monitor. It's being scanned now."
 
-// Production, live with traps answered Yes, after the Demo's Send traps, in an account with the Lab. The
+// Production, live, after the Demo's Send traps, in an account with the Lab. The
 // Lab monitors the fourth sender, a device of its own range, so only the three outside the sample are listed.
-// The Yes is saved (Save changes), as the answer in force after the first discovery is the saved one.
 // Production never scans the lab, as the sample has it, so with the Lab gone nothing monitors its device.
 const sentProduction = () =>
-  sendTraps(applyLiveMonitor(setTraps(liveOver(SAMPLE_TARGETS_TEXT, SAMPLE_NEVER_SCAN), true)))
+  sendTraps(applyLiveMonitor(liveOver(SAMPLE_TARGETS_TEXT, SAMPLE_NEVER_SCAN)))
 const afterSendTraps = () => updateAccount(() => accountOf(sentProduction(), labLive()))
 
 const sendersTable = () => screen.getByRole('table', { name: 'Not monitored yet' })
@@ -746,7 +745,7 @@ test("a sender no other setup monitors is listed too, so with the Lab gone the L
 })
 
 test('the scheduled devices and the senders are on the page together, each in a table of its own', () => {
-  const found = triggerScheduledDiscovery(applyLiveMonitor(setTraps(liveOver(), true)))
+  const found = triggerScheduledDiscovery(applyLiveMonitor(liveOver()))
   updateAccount(() => accountOf(sendTraps(found), labLive()))
   renderPage()
 
@@ -856,9 +855,9 @@ test('Ignore drops the sender from the list and from the setup, and leaves the o
 })
 
 // The senders are listed only while the Overview's Traps line shows, so the line and the list agree: with
-// traps turned off, or SNMP off everywhere, the senders already recorded are not shown.
-test('with traps turned off the senders are not listed, and they come back when traps are on', () => {
-  updateAccount(() => accountOf(applyLiveMonitor(setTraps(sentProduction(), false)), labLive()))
+// SNMP off everywhere there are no traps, and the senders already recorded are not shown.
+test('with SNMP off everywhere the senders are not listed, and they come back when it is on', () => {
+  updateAccount(() => accountOf(snmpOff(sentProduction()), labLive()))
   renderPage()
 
   expect(screen.queryByRole('heading', { level: 2, name: 'Not monitored yet' })).not.toBeInTheDocument()
@@ -871,12 +870,12 @@ test('with traps turned off the senders are not listed, and they come back when 
   expect(screen.queryByText(NOTHING)).not.toBeInTheDocument()
 })
 
-test('the senders go from the page when traps are turned off under it', () => {
+test('the senders go from the page when SNMP is turned off everywhere under it', () => {
   afterSendTraps()
   renderPage()
   expect(addressesOf()).toEqual(SENDERS)
 
-  act(() => updateAccount(() => accountOf(applyLiveMonitor(setTraps(sentProduction(), false)), labLive())))
+  act(() => updateAccount(() => accountOf(snmpOff(sentProduction()), labLive())))
 
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })

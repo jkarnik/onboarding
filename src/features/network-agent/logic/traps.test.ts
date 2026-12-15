@@ -2,40 +2,42 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
 import {
-  applyLiveMonitor, discardLiveMonitor, extraScanView, foundDevices, liveMonitorAction, startDiscovery,
+  applyLiveMonitor, extraScanView, foundDevices, liveMonitorAction, startDiscovery,
 } from './discovery'
 import { moveToPingOnly, snmpAgain } from './exclusions'
 import { firewallRules } from './firewall'
-import { addCredential, removeCredential, setTargetsText, setTraps } from './monitor'
+import { addCredential, removeCredential, setTargetsText } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { profileRows } from './profiles'
 import { deleteSetup } from './setups'
-import { accountOf, discovered, labLive, live, liveOver, sampleReady, startedFleet } from './testStates'
+import { accountOf, discovered, labLive, liveOver, sampleReady, startedFleet } from './testStates'
 import {
   SENDER_ADD_BLOCKED, addSender, ignoreSender, labTrapSender, sendTraps, senderAddBlocked,
-  trapSenders, trapsAvailable, trapsInForce, trapsLine,
+  trapSenders, trapsInForce, trapsLine,
 } from './traps'
 
+test('there is no traps answer: traps are in force whenever some device is polled over SNMP', () => {
+  const s = initialState()
+  expect('traps' in s.monitor).toBe(false)
+  expect(trapsInForce(s)).toBe(true)
+  // The same on a setup that has found its devices: no answer to give, and SNMP polling is what decides.
+  expect('traps' in discovered().monitor).toBe(false)
+  expect(trapsInForce(discovered())).toBe(true)
+  expect(trapsInForce(setDefault(s, 'snmp', { on: false, seconds: 60 }))).toBe(false)
+})
+
 test('traps are in force only while some device is polled over SNMP', () => {
-  const on = setTraps(initialState(), true)
-  expect([trapsAvailable(on), trapsInForce(on)]).toEqual([true, true])
+  const on = initialState()
+  expect(trapsInForce(on)).toBe(true)
   const snmpOff = setDefault(on, 'snmp', { on: false, seconds: 60 })
-  expect([snmpOff.monitor.traps, trapsAvailable(snmpOff), trapsInForce(snmpOff)]).toEqual([true, false, false])
+  expect(trapsInForce(snmpOff)).toBe(false)
   const back = setDefault(snmpOff, 'snmp', { on: true, seconds: 60 })
   expect(trapsInForce(back)).toBe(true)
 })
 
-
-test('a Yes to traps is not in force without the answer, and the answer is not in force without SNMP', () => {
-  const asked = initialState()
-  expect([trapsAvailable(asked), trapsInForce(asked)]).toEqual([true, false])
-  const snmpOff = setDefault(asked, 'snmp', { on: false, seconds: 60 })
-  expect([trapsAvailable(snmpOff), trapsInForce(snmpOff)]).toEqual([false, false])
-})
-
 test('after the first discovery traps follow the profiles in use, not the default alone', () => {
-  const base = applyLiveMonitor(setTraps(discovered(), true))
-  expect([trapsAvailable(base), trapsInForce(base)]).toEqual([true, true])
+  const base = discovered()
+  expect(trapsInForce(base)).toBe(true)
   // SNMP off by default turns every profile that follows the default to ping only.
   const defaultOff = setDefault(base, 'snmp', { on: false, seconds: 60 })
   expect(trapsInForce(defaultOff)).toBe(false)
@@ -43,84 +45,54 @@ test('after the first discovery traps follow the profiles in use, not the defaul
   const inUse = profileRows(base).find((row) => row.devices > 0 && !row.greyed)
   if (inUse === undefined) throw new Error('the sample has no profile in use')
   const oneOn = setOverride(defaultOff, inUse.id, 'snmp', 120)
-  expect([trapsAvailable(oneOn), trapsInForce(oneOn)]).toEqual([true, true])
+  expect(trapsInForce(oneOn)).toBe(true)
   // And with the default on, SNMP off on every profile in use is the same as off everywhere.
   const allOff = profileRows(base)
     .filter((row) => !row.greyed)
     .reduce((s, row) => setOverride(s, row.id, 'snmp', 'off'), base)
-  expect([allOff.polling.defaults.snmp.on, trapsAvailable(allOff), trapsInForce(allOff)])
-    .toEqual([true, false, false])
+  expect([allOff.polling.defaults.snmp.on, trapsInForce(allOff)]).toEqual([true, false])
 })
 
 test('devices moved to ping only one by one are not polled over SNMP, so the last of them ends the traps', () => {
-  const base = applyLiveMonitor(setTraps(discovered(), true))
+  const base = discovered()
   const ids = foundDevices(base).map((device) => device.id)
   // Every device found but one moved: the one left is still polled over SNMP, and traps hold.
   const oneLeft = moveToPingOnly(base, ids.slice(1))
-  expect([trapsAvailable(oneLeft), trapsInForce(oneLeft)]).toEqual([true, true])
-  // That one moved too: nothing is polled over SNMP, the answer stays Yes and is not in force.
+  expect(trapsInForce(oneLeft)).toBe(true)
+  // That one moved too: nothing is polled over SNMP, so there are no traps.
   const allMoved = moveToPingOnly(oneLeft, ids.slice(0, 1))
-  expect([allMoved.monitor.traps, trapsAvailable(allMoved), trapsInForce(allMoved)])
-    .toEqual([true, false, false])
+  expect(trapsInForce(allMoved)).toBe(false)
   // One taken back with SNMP again brings them back.
   const again = snmpAgain(allMoved, ids[5])
-  expect([trapsAvailable(again), trapsInForce(again)]).toEqual([true, true])
+  expect(trapsInForce(again)).toBe(true)
 })
 
-// Step 2's traps answer once the first discovery is done, as flow and syslog have it: it is a step 2
-// change, so it takes effect at Save changes and Discard puts the draft back. The fleets are built once
-// and shared, as no test changes a state in place.
+// The fleets are built once and shared, as no test changes a state in place.
 const fleet = startedFleet()
-const trapsOn = live({ traps: true })
 const trapRule = (s: NetworkAgentState): string[] =>
   firewallRules(s).filter(({ text }) => text.includes('(traps)')).map(({ text }) => text)
 
-test('before the first discovery is done the traps answer is in force as typed, while it runs too', () => {
+test('before the first discovery is done traps are in force with their firewall rule, while it runs too', () => {
   const ready = sampleReady()
-  expect([trapsInForce(ready), trapsInForce(setTraps(ready, true))]).toEqual([false, true])
-  expect(trapRule(setTraps(ready, true))).toEqual(['Inbound UDP 162 from the devices (traps)'])
+  expect(trapsInForce(ready)).toBe(true)
+  expect(trapRule(ready)).toEqual(['Inbound UDP 162 from the devices (traps)'])
   const running = startDiscovery(ready)
-  expect([running.discovery.status, trapsInForce(running), trapsInForce(setTraps(running, true))])
-    .toEqual(['running', false, true])
+  expect([running.discovery.status, trapsInForce(running)]).toEqual(['running', true])
+  expect(trapRule(running)).toEqual(['Inbound UDP 162 from the devices (traps)'])
 })
 
-test('after go live, traps turned on wait for Save changes: not in force, no firewall rule, one change to save', () => {
-  expect(trapsInForce(fleet)).toBe(false)
-  const draft = setTraps(fleet, true)
-  expect([draft.monitor.traps, trapsInForce(draft), trapRule(draft), liveMonitorAction(draft)])
-    .toEqual([true, false, [], 'save'])
-})
-
-test('after go live, Save changes puts traps in force, with their firewall rule', () => {
-  const saved = applyLiveMonitor(setTraps(fleet, true))
-  expect([trapsInForce(saved), trapRule(saved), liveMonitorAction(saved)])
+test('after go live traps are in force with their firewall rule, and there is nothing to save for them', () => {
+  expect([trapsInForce(fleet), trapRule(fleet), liveMonitorAction(fleet)])
     .toEqual([true, ['Inbound UDP 162 from the devices (traps)'], 'none'])
 })
 
-test('after go live, traps turned off stay in force until Save changes, and then stop', () => {
-  expect(trapsInForce(trapsOn)).toBe(true)
-  const draft = setTraps(trapsOn, false)
-  expect([draft.monitor.traps, trapsInForce(draft), trapRule(draft).length, liveMonitorAction(draft)])
-    .toEqual([false, true, 1, 'save'])
-  const saved = applyLiveMonitor(draft)
-  expect([trapsInForce(saved), trapRule(saved)]).toEqual([false, []])
+test('with SNMP off everywhere there are no traps and no firewall rule for them', () => {
+  const off = setDefault(fleet, 'snmp', { on: false, seconds: 60 })
+  expect([trapsInForce(off), trapRule(off)]).toEqual([false, []])
 })
 
-test('after go live, Discard changes puts the traps answer back to the saved one', () => {
-  const on = discardLiveMonitor(setTraps(fleet, true))
-  expect([on.monitor.traps, trapsInForce(on), liveMonitorAction(on)]).toEqual([false, false, 'none'])
-  const off = discardLiveMonitor(setTraps(trapsOn, false))
-  expect([off.monitor.traps, trapsInForce(off)]).toEqual([true, true])
-})
-
-test('a traps answer changed and changed back is no change to save', () => {
-  expect(liveMonitorAction(setTraps(setTraps(fleet, true), false))).toBe('none')
-})
-
-// Production live with traps answered Yes and saved, as a setup that has gone live has it: nothing of
-// step 2 is waiting to be saved. Once the first discovery is done the answer in force is the saved one
-// (trapsAnswerInForce), so the Yes is saved with Save changes and not only typed.
-const liveWithTraps = (): NetworkAgentState => applyLiveMonitor(setTraps(liveOver(), true))
+// Production live, as a setup that has gone live has it: nothing of step 2 is waiting to be saved.
+const liveWithTraps = (): NetworkAgentState => applyLiveMonitor(liveOver())
 
 const OUTSIDE_SENDERS = ['10.66.1.10', '10.66.1.11', '10.66.1.12']
 
@@ -140,7 +112,7 @@ test('Send traps adds 1,204 a time and the three senders no setup monitors, and 
 })
 
 test("the Lab's own device is no unknown sender of the Lab, which monitors it", () => {
-  const sent = sendTraps(setTraps(labLive(), true))
+  const sent = sendTraps(labLive())
   expect(sent.devices.traps.unknownSenders).toEqual(OUTSIDE_SENDERS)
 })
 
@@ -185,8 +157,8 @@ test('the line counts the senders not yet added, in the singular for one, and ha
 
 test('there is no line while traps are not in force or before monitoring started', () => {
   const { production } = sentInAccount()
-  // The Yes taken back and saved: until Save changes the saved Yes stays in force (trapsAnswerInForce).
-  const off = applyLiveMonitor(setTraps(production, false))
+  // SNMP off for every profile: nothing is polled over SNMP, so there are no traps.
+  const off = setDefault(production, 'snmp', { on: false, seconds: 60 })
   expect(trapsLine(accountOf(off, labLive()), off)).toBeNull()
   const notStarted = { ...production, golive: { ...production.golive, started: false } }
   expect(trapsLine(accountOf(notStarted, labLive()), notStarted)).toBeNull()
@@ -227,7 +199,7 @@ test('Add does nothing while step 2 has unsaved edits, and the screens can tell'
 test('Add does nothing for an address that did not send traps, or before monitoring is saved', () => {
   const { production } = sentInAccount()
   expect(addSender(production, '10.66.1.99')).toBe(production)
-  const neverSaved = sendTraps(setTraps(initialState(), true))
+  const neverSaved = sendTraps(initialState())
   expect(addSender(neverSaved, '10.66.1.10')).toBe(neverSaved)
 })
 

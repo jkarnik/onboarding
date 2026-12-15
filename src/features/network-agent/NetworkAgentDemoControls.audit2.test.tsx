@@ -16,14 +16,14 @@ import { TestRouter } from '../../test/router'
 import { setNotesOn } from '../../components/notes/notesStore'
 import { getState, initialState, updateState } from './data/networkAgentStore'
 import { startRoles } from './logic/containers'
-import { applyLiveMonitor, skipDiscovery, startDiscovery } from './logic/discovery'
+import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { joinMachine } from './logic/joining'
-import { fillSampleMonitor, setTraps } from './logic/monitor'
+import { fillSampleMonitor } from './logic/monitor'
 import { advance } from './logic/simulation'
 import { startSetup } from './logic/setup'
 import {
   MONITORING_STARTED, connectInRegion, discovered, liveOver, nameOf, savedCluster, sampleReady, settle,
-  secretLive, smallClusters, startedFleet, withClustersLive,
+  secretLive, smallClusters, snmpOff, startedFleet, withClustersLive,
 } from './logic/testStates'
 import { labTrapSender } from './logic/traps'
 import { machineUpgradeStatus } from './logic/upgrade'
@@ -32,7 +32,6 @@ import { FleetOverview } from './overview/FleetOverview'
 import { NewDevicesPage } from './overview/NewDevicesPage'
 import { StepExclude } from './setup/StepExclude'
 import { StepInstall } from './setup/StepInstall'
-import type { NetworkAgentState } from './types'
 
 beforeEach(() => {
   localStorage.clear()
@@ -155,9 +154,6 @@ describe('Grow the small store clusters', () => {
 
 describe('Send traps', () => {
   const SEND = 'Send traps'
-  // Traps answered Yes in step 2 and saved, as the answer in force after the first discovery is the saved
-  // one; monitoring has started.
-  const trapsOn = (s: NetworkAgentState): NetworkAgentState => applyLiveMonitor(setTraps(s, true))
   const TODAY = (n: string) => `Traps · ${n} today, each tied to its device`
   const sendersTable = () => screen.getByRole('table', { name: 'Not monitored yet' })
   const senderRows = () => within(within(sendersTable()).getAllByRole('rowgroup')[1]).getAllByRole('row')
@@ -166,7 +162,7 @@ describe('Send traps', () => {
   // appears in New devices."
   test("the Traps line counts them, and the press adds to what was counted", async () => {
     const user = userEvent.setup()
-    updateState(() => trapsOn(liveOver()))
+    updateState(() => liveOver())
     renderOverview()
     expect(screen.getByText(TODAY('0'))).toBeInTheDocument()
 
@@ -181,7 +177,7 @@ describe('Send traps', () => {
 
   test('devices that are not monitored are said to have sent them, and New devices lists them', async () => {
     const user = userEvent.setup()
-    updateState(() => trapsOn(liveOver()))
+    updateState(() => liveOver())
     renderOverview()
     expect(screen.queryByText(/sent traps but aren't monitored/)).not.toBeInTheDocument()
 
@@ -199,14 +195,14 @@ describe('Send traps', () => {
     for (const row of senderRows()) expect(within(row).getAllByRole('cell')[1]).toHaveTextContent('Sent traps')
   })
 
-  test('is off while traps are off, and before monitoring has started', () => {
-    updateState(() => liveOver())
+  test('is off while nothing is polled over SNMP, and before monitoring has started', () => {
+    updateState(() => snmpOff(liveOver()))
     const off = render(<NetworkAgentDemoControls />)
     expect(button(SEND)).toBeDisabled()
     off.unmount()
 
-    // Traps answered Yes, but nothing receives a trap until monitoring starts.
-    updateState(() => trapsOn(discovered()))
+    // Traps are in force, but nothing receives a trap until monitoring starts.
+    updateState(() => discovered())
     expect(getState().golive.started).toBe(false)
     render(<NetworkAgentDemoControls />)
     expect(button(SEND)).toBeDisabled()

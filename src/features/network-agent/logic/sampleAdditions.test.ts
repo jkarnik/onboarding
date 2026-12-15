@@ -415,9 +415,8 @@ test.each(MODES)("%s: TX-DAL-DC01-FW1 and -FW2 don't answer ping and are the onl
 }, SLOW)
 
 test.each(MODES)('%s: the setup\'s trap address is 10.20.0.23 UDP 162, and the first machine holds it once it connects', (mode) => {
-  // The fill turns traps on; the address is the setup's from then, with no machine to hold it.
+  // Traps are always received; the address is the setup's from the fill, with no machine to hold it.
   const filled = fillSampleMonitor(setSetupMode(startSetup(initialState()), mode))
-  expect(filled.monitor.traps).toBe(true)
   expect(trapAddress(filled)).toMatchObject({ address: '10.20.0.23 UDP 162', holder: null, live: false })
 
   expect(trapAddress(fleet(mode))).toMatchObject({

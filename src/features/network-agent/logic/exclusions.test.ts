@@ -831,7 +831,7 @@ test("filledSample is the fill with the sample's two rules, and a reducer", () =
 
   // A new setup gets the fill's step 2, with traps off as they were, and the two rules, copies, at a
   // counter past them.
-  expect(filled.monitor).toEqual({ ...fillSampleMonitor(fresh).monitor, traps: false })
+  expect(filled.monitor).toEqual(fillSampleMonitor(fresh).monitor)
   expect(filled.monitor.neverScanText).toBe('10.10.30.0/24')
   expect(filled.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
   expect(filled.review.rules[0]).not.toBe(SAMPLE_EXCLUSION_RULES[0])

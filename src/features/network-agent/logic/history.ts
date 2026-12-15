@@ -9,7 +9,7 @@ import { clustersInForce, possessive } from './clusters'
 import { matchKey } from './deviceCredentials'
 import {
   devicesInForce, discoveryView, foundDevices, isMerged, liveMonitorAction, pingRespondersFound,
-  scannedBySave, snapshotOfStep2, standardNameOf, trapsAnswerInForce,
+  scannedBySave, snapshotOfStep2, standardNameOf,
 } from './discovery'
 import { excludingRule, monitoredPingResponders, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
@@ -101,7 +101,7 @@ interface Item {
 // (`byHand`, whose versions count what a single press did, which no state holds, and `polling` and
 // `volumes`, whose versions are worded from values and not from the words of their items; and the
 // settings that only a live setup is told to have changed, which have no items: `installSettings`,
-// `pingOnly`, `traps` and `clusters`). Its items are what a draft shows, and what go live saves;
+// `pingOnly` and `clusters`). Its items are what a draft shows, and what go live saves;
 // `volumes` has neither, and shows its items only for a live setup that has no log.
 interface Step {
   name: string
@@ -795,20 +795,6 @@ function volumesBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[
   return volumeEdits(was, now)
 }
 
-// "Turned traps on" and "Turned traps off": the traps answer going from one to the other, or none when it
-// stays as it was or is not known on either side (a snapshot saved before the answer was kept has none).
-function trapsEdit(was: boolean | undefined, now: boolean | undefined): Item[] {
-  if (was === undefined || now === undefined || was === now) return []
-  return [{ key: 'traps', what: now ? 'Turned traps on' : 'Turned traps off' }]
-}
-
-// The traps answer of step 2, as a version: it waits for Save changes like flow and syslog (it is the
-// answer in force, trapsAnswerInForce, that is compared), so the version is made, and dated, at the save
-// and not when the answer is changed. A draft shows none.
-function trapsBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
-  return trapsEdit(trapsAnswerInForce(prev), trapsAnswerInForce(next))
-}
-
 // A cluster's own lists and answers, as versions (`clusterEdits`). The words of a version that names a
 // line end with the cluster it is in, so the line under step 2's button and the history both say
 // "Stopped scanning 10.10.8.61-10.10.8.110 in the cluster Data center".
@@ -917,8 +903,8 @@ const NAMED_CHANGES = 3
 
 // What pressing step 2's button would do once monitoring has started (phase 10b), as one quiet line, or
 // null when it would do nothing. It says the change applies at once, and then what changes, joined with
-// "; ": the difference between step 2 and what is saved (snapshotEdits), the traps answer (trapsEdit), then
-// the difference between its clusters and the clusters in force (clusterEdits), in the words of the versions
+// "; ": the difference between step 2 and what is saved (snapshotEdits), then the difference between its
+// clusters and the clusters in force (clusterEdits), in the words of the versions
 // that saving adds, with the verbs in the present tense. A range that brings addresses to scan, the
 // ones the button reads "Discover the new ranges" for, is "Scans <range>"; one that brings none, such as
 // an address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
@@ -937,7 +923,6 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
   const scanned = scannedBySave(saved, draft)
   const edits = [
     ...snapshotEdits(saved, draft),
-    ...trapsEdit(saved.traps, draft.traps),
     ...clusterEdits(clustersInForce(s), s.monitor.clusters),
   ]
   const changes = edits.map(({ key, what }) => {
@@ -978,8 +963,8 @@ function renamedBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[
 // change (`between`), and so is a new name for the setup (`renamed`, which has no items at all). The
 // settings that only a live setup can be told to have changed have no items either: the install settings
 // (`installSettings`, in step 1's place), the devices moved to ping only (`pingOnly`, after the decisions
-// about single devices), traps and the clusters (`traps` and `clusters`, after the expected volumes). A
-// draft shows none of them.
+// about single devices) and the clusters (`clusters`, after the expected volumes). A draft shows none of
+// them.
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'installSettings', items: () => [], between: installSettingsBetween, edit: true },
@@ -1008,7 +993,6 @@ const JOURNEY: ReadonlyArray<Step> = [
     },
   },
   { name: 'volumes', items: volumes, between: volumesBetween, edit: true },
-  { name: 'traps', items: () => [], between: trapsBetween, edit: true },
   { name: 'clusters', items: () => [], between: clustersBetween, edit: true },
   { name: 'renamed', items: () => [], between: renamedBetween, edit: true },
   { name: 'replaced', items: replaced, today: true },

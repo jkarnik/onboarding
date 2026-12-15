@@ -13,7 +13,7 @@ import { failMachine } from '../logic/failover'
 import { problems, refuseFailoverSample } from '../logic/fleetAlerts'
 import { joinMachine } from '../logic/joining'
 import { loadsOutsideClusters, monitoredLoads } from '../logic/load'
-import { setFlow, setSyslog, setTraps } from '../logic/monitor'
+import { setFlow, setSyslog } from '../logic/monitor'
 import { clusterMachines } from '../logic/places'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
 import { clusterCapacityAlerts, raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
@@ -24,7 +24,8 @@ import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import {
   accountOf, changeCluster, dcFlow, dcLive, dcPartlyLive, discovered, joined, labLive, live, liveCompany,
-  liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withClustersLive, withoutRules,
+  liveOver, nameOf, running, savedAs, settle, snmpOff, startedFleet, upgrading, withClustersLive,
+  withoutRules,
 } from '../logic/testStates'
 import { sendTraps } from '../logic/traps'
 import { UPGRADE_TICKS, failImagePull, offerUpgrade, upgradeAll } from '../logic/upgrade'
@@ -669,7 +670,7 @@ const cardNames = () =>
 const STATUS_TITLE = 'Online or offline comes from ping, not the metrics stream'
 const named = (...of: string[]) => of.map((title, i) => `Note ${i + 1}: ${title}`)
 const DEVICES_NOTES = [STATUS_TITLE, 'Devices']
-const WHOLE = [...DEVICES_NOTES, 'Machines', 'Failover and replacement', SHARED, 'Discovery']
+const WHOLE = [...DEVICES_NOTES, 'Traps', 'Machines', 'Failover and replacement', SHARED, 'Discovery']
 
 test('notes on with no machine rows: the one line has Note 3 on the heading and no failover note', () => {
   // Monitoring has not started, so no machine has a row and the table is one line saying so. The
@@ -695,13 +696,13 @@ test("the title row is inside the notes layout: the devices line's notes come fi
   expect(column).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
   expect(column).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
   expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: 'Saved setup' }))
-  // Notes 1 and 2 are the devices line's. Note 3 is pinned to the heading and Note 4 to the table; Note 5
-  // is the shared devices' heading's and Note 6 the discovery line's.
+  // Notes 1 and 2 are the devices line's and Note 3 the Traps line's. Note 4 is pinned to the heading and
+  // Note 5 to the table; Note 6 is the shared devices' heading's and Note 7 the discovery line's.
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
-  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 4' })).toBeInTheDocument()
   // The note's box holds the scroll box (the region and the fades over its edges).
   const table = machinesRegion().parentElement?.parentElement as HTMLElement
-  expect(within(table).getByRole('img', { name: 'Note 4' })).toBeInTheDocument()
+  expect(within(table).getByRole('img', { name: 'Note 5' })).toBeInTheDocument()
 })
 
 test('the capacity and upgrade notes show only with their alerts', () => {
@@ -711,18 +712,19 @@ test('the capacity and upgrade notes show only with their alerts', () => {
 
   act(() => updateState(raiseFlowVolume))
   expect(cardNames()).toEqual(named(
-    ...DEVICES_NOTES, 'Capacity alerts', 'Machines', 'Failover and replacement', SHARED, 'Discovery',
+    ...DEVICES_NOTES, 'Traps', 'Capacity alerts', 'Machines', 'Failover and replacement', SHARED, 'Discovery',
   ))
 
   act(() => updateState(offerUpgrade))
   expect(cardNames()).toEqual(named(
-    ...DEVICES_NOTES, 'Capacity alerts', 'Upgrades', 'Machines', 'Failover and replacement', SHARED, 'Discovery',
+    ...DEVICES_NOTES, 'Traps', 'Capacity alerts', 'Upgrades', 'Machines', 'Failover and replacement', SHARED,
+    'Discovery',
   ))
 
   // The machine the alert asks for joins, and the alert and its note go.
   act(() => updateState((s) => settle(joinMachine(s))))
   expect(cardNames()).toEqual(named(
-    ...DEVICES_NOTES, 'Upgrades', 'Machines', 'Failover and replacement', SHARED, 'Discovery',
+    ...DEVICES_NOTES, 'Traps', 'Upgrades', 'Machines', 'Failover and replacement', SHARED, 'Discovery',
   ))
 
   act(() => updateState(() => wholeFleet()))
@@ -733,7 +735,7 @@ test('notes off: no pins or cards, and the page is whole', async () => {
   const user = userEvent.setup()
   updateState(() => offerUpgrade(raiseFlowVolume(wholeFleet())))
   renderOverview({ notes: true })
-  expect(cardNames()).toHaveLength(8)
+  expect(cardNames()).toHaveLength(9)
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
 
@@ -958,7 +960,7 @@ test('pins the discovery note on the line', () => {
   expect(cardNames()).toEqual(named(...WHOLE))
   // The pin is on the block that holds the line, and not on the heading or the button.
   const box = screen.getByText(BEFORE_ANY_RUN).parentElement?.parentElement as HTMLElement
-  expect(within(box).getByRole('img', { name: 'Note 6' })).toBeInTheDocument()
+  expect(within(box).getByRole('img', { name: 'Note 7' })).toBeInTheDocument()
   expect(box).not.toContainElement(runNow())
   // The pin stands after the line (an `inline` note, in a row with it): on the corner of a block that has
   // no padding it covered the line's last characters, "02:14" read "02:1".
@@ -1071,7 +1073,7 @@ test("the section's heading carries its note, and with the notes off the section
 
   expect(cardNames()).toEqual(named(...WHOLE))
   const heading = sharedHeading() as HTMLElement
-  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 5' })).toBeInTheDocument()
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 6' })).toBeInTheDocument()
   // The note is on the heading and not on the line or the button under it.
   expect(within(sharedSection()).getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
 
@@ -1396,10 +1398,9 @@ test('the credential, access-list and Traps notes come and go with their element
   act(() => updateState(refuseFailoverSample))
   expect(titles().slice(0, 5)).toEqual([STATUS_TITLE, 'Devices', 'Traps', 'Credential alerts', 'Access lists'])
 
-  // Traps turned off after go live are off once saved (trapsAnswerInForce), as a customer's Save changes does:
-  // the line and its note go; the others stay.
-  act(() => updateState((s) => applyLiveMonitor(setTraps(s, false))))
-  expect(titles().slice(0, 4)).toEqual([STATUS_TITLE, 'Devices', 'Credential alerts', 'Access lists'])
+  // With SNMP off everywhere there are no traps, so the line and its note go.
+  act(() => updateState(snmpOff))
+  expect(titles()).not.toContain('Traps')
 })
 
 // With no cluster, the Clusters note has no element to be on.

@@ -6,8 +6,7 @@ import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateAccount, updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor } from '../logic/discovery'
-import { setTraps } from '../logic/monitor'
-import { accountOf, labLive, liveOver } from '../logic/testStates'
+import { accountOf, labLive, liveOver, snmpOff } from '../logic/testStates'
 import { addSender, sendTraps } from '../logic/traps'
 import { FleetOverview } from './FleetOverview'
 import { TrapsLine } from './TrapsLine'
@@ -35,7 +34,7 @@ function renderLine() {
 
 // Production live with traps on, in an account with the Lab, which monitors the fourth sender. Traps turned
 // on after go live are in force once saved (trapsAnswerInForce), as a customer's Save changes does.
-const withTraps = () => accountOf(applyLiveMonitor(setTraps(liveOver(), true)), labLive())
+const withTraps = () => accountOf(applyLiveMonitor(liveOver()), labLive())
 
 const review = () => screen.getByRole('link', { name: 'Review' })
 
@@ -92,8 +91,8 @@ test('Send traps again adds another 1,204 to the count today', () => {
   expect(container).toHaveTextContent(/^Traps · 2,408 today, each tied to its device/)
 })
 
-test('there is no line with traps off', () => {
-  updateAccount(() => accountOf(liveOver(), labLive()))
+test('there is no line with nothing polled over SNMP', () => {
+  updateAccount(() => accountOf(snmpOff(liveOver()), labLive()))
   updateState(sendTraps)
   const { container } = renderLine()
 

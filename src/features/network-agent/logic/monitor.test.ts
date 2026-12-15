@@ -31,7 +31,6 @@ import {
   setSyslog,
   setSyslogRate,
   setTargetsText,
-  setTraps,
   startDiscoveryProblem,
   unfinishedCredentialProblem,
   volumeProblem,
@@ -170,7 +169,6 @@ test('fills the sample values during setup, and only then', () => {
     syslogRate: '3,000',
     clusters: [],
     nextClusterSeq: 1,
-    traps: true,
     secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(filled.status).toBe('setup')
@@ -253,7 +251,6 @@ test('filling replaces what was typed, and the next credential still gets a new 
     syslogRate: '3,000',
     clusters: [],
     nextClusterSeq: 1,
-    traps: true,
     secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(idsOf(addCredential(filled, 'v3'))).toEqual(['cred-1', 'cred-2', 'cred-4'])
@@ -269,11 +266,10 @@ test('filling leaves the setup\'s clusters and their counter as they are', () =>
   expect(monitor.nextClusterSeq).toBe(3)
 })
 
-test('the fill turns traps on, and gives an advanced setup the four clusters', () => {
+test('the fill gives an advanced setup the four clusters, and a simple one none', () => {
   const simple = fillSampleMonitor(startSetup(initialState()))
-  expect([simple.monitor.traps, simple.monitor.clusters]).toEqual([true, []])
+  expect(simple.monitor.clusters).toEqual([])
   const advanced = fillSampleMonitor(startSetup({ ...initialState(), mode: 'advanced' }))
-  expect(advanced.monitor.traps).toBe(true)
   expect(advanced.monitor.clusters.map((c) => c.name)).toEqual(['Data center', 'Stores', 'Stores north', 'Stores south'])
   expect(clusterOverlaps(advanced.monitor.clusters)).toEqual([])
   expect(startDiscoveryProblem(advanced)).toBeNull()
@@ -307,10 +303,10 @@ test("Data center's lists hold real devices, inside its ranges", () => {
   expect(within(DATA_CENTER_NEVER_SCAN)).toHaveLength(82)
 })
 
-test('the Lab keeps traps off and its clusters as they are, in an advanced setup too', () => {
+test('the Lab keeps its clusters as they are, in an advanced setup too', () => {
   const lab = { ...startSetup({ ...initialState(), mode: 'advanced' }), id: 'setup-2' }
   const { monitor } = fillSampleMonitor(lab)
-  expect([monitor.traps, monitor.clusters, monitor.nextClusterSeq]).toEqual([false, [], 1])
+  expect([monitor.clusters, monitor.nextClusterSeq]).toEqual([[], 1])
 })
 
 test('the simple fill takes no cluster seq', () => {
@@ -334,10 +330,10 @@ test("the fill's counter never moves back: it goes past a counter that is alread
   expect([s.monitor.clusters.map((c) => c.seq), s.monitor.nextClusterSeq]).toEqual([[1, 2, 3, 4], 9])
 })
 
-test('filledSample is the save from before 2026-11-30: no sample clusters, traps off, the two rules', () => {
+test('filledSample is the save from before 2026-11-30: no sample clusters, the two rules', () => {
   for (const mode of ['simple', 'advanced'] as const) {
     const s = filledSample(startSetup({ ...initialState(), mode }))
-    expect([s.monitor.clusters, s.monitor.nextClusterSeq, s.monitor.traps]).toEqual([[], 1, false])
+    expect([s.monitor.clusters, s.monitor.nextClusterSeq]).toEqual([[], 1])
     expect(s.review.rules.map((r) => r.id)).toEqual(['rule-1', 'rule-2'])
     expect(s.review.nextRuleSeq).toBe(3)
   }
@@ -701,16 +697,6 @@ test('parseVolume gives the number a volume stands for, and null for text that i
   for (const text of ['12,000', '5', '', '0', 'x', '1,0']) {
     expect(parseVolume(text) === null).toBe(volumeProblem(text) !== null)
   }
-})
-
-test('setTraps sets the answer and hands back the same state when it already holds it', () => {
-  const off = initialState()
-  expect(off.monitor.traps).toBe(false)
-  expect(setTraps(off, false)).toBe(off)
-  const on = setTraps(off, true)
-  expect(on.monitor.traps).toBe(true)
-  expect(setTraps(on, true)).toBe(on)
-  expect(setTraps(on, false).monitor.traps).toBe(false)
 })
 
 // Step 2's clusters: what discovery scans of them, and what holds Start discovery back on them.

@@ -16,7 +16,7 @@ import { newClusterDraft, saveCluster } from './logic/clusterEdits'
 import { startRoles } from './logic/containers'
 import { credentialAlerts } from './logic/credentialAlerts'
 import { deviceStatusCounts, stopSnmpOnDevices, takeDevicesOffline } from './logic/deviceStatus'
-import { applyLiveMonitor, skipDiscovery, startDiscovery } from './logic/discovery'
+import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
 import { failMachine, failureBanners } from './logic/failover'
@@ -25,7 +25,7 @@ import { REGION_FIRST, connectAgentNow, setInstallRegion } from './logic/install
 import { buildInventory } from './logic/inventory'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { monitoredLoads } from './logic/load'
-import { fillSampleMonitor, setTargetsText, setTraps } from './logic/monitor'
+import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { placesOf } from './logic/places'
 import { startReplacement } from './logic/recovery'
 import {
@@ -42,7 +42,8 @@ import { advance } from './logic/simulation'
 import {
   DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, dcFlow, dcJoined, dcLive,
   discovered, filledSample, lastMachine, live, liveCompany, liveOver, nameOf, running, sampleReady,
-  savedAs, secretLive, settle, smallClusters, startedFleet, withClustersLive, withDataCenter, withMachines, withStatus,
+  savedAs, secretLive, settle, smallClusters, snmpOff, startedFleet, withClustersLive, withDataCenter,
+  withMachines, withStatus,
 } from './logic/testStates'
 import { sendTraps, trapsInForce } from './logic/traps'
 import {
@@ -1533,12 +1534,9 @@ test('Run the command again on the listed machines is off with no machine listed
 // the ones New devices lists. It waits for monitoring to start, and is on only while traps are in force.
 const sendTrapsButton = () => screen.getByRole('button', { name: 'Send traps' })
 
-// Traps turned on after discovery is done are in force once saved (trapsAnswerInForce), as Save changes does.
-const trapsOn = (s: NetworkAgentState): NetworkAgentState => applyLiveMonitor(setTraps(s, true))
-
 test('Send traps adds 1,204 to the traps of today each time, while traps are in force', async () => {
   const user = userEvent.setup()
-  updateState(() => trapsOn(liveOver()))
+  updateState(() => liveOver())
   render(<NetworkAgentDemoControls />)
   expect(trapsInForce(getState())).toBe(true)
   expect(sendTrapsButton()).toBeEnabled()
@@ -1547,7 +1545,7 @@ test('Send traps adds 1,204 to the traps of today each time, while traps are in 
   await user.click(sendTrapsButton())
 
   expect(getState().devices.traps.today).toBe(1204)
-  expect(getState()).toEqual(sendTraps(trapsOn(liveOver())))
+  expect(getState()).toEqual(sendTraps(liveOver()))
   expect(sendTrapsButton()).toBeEnabled()
 
   await user.click(sendTrapsButton())
@@ -1555,15 +1553,15 @@ test('Send traps adds 1,204 to the traps of today each time, while traps are in 
   expect(getState().devices.traps.today).toBe(2408)
 })
 
-test('Send traps is off with traps off, and until monitoring has started', () => {
-  updateState(() => liveOver())
+test('Send traps is off with nothing polled over SNMP, and until monitoring has started', () => {
+  updateState(() => snmpOff(liveOver()))
   const off = render(<NetworkAgentDemoControls />)
   expect(trapsInForce(getState())).toBe(false)
   expect(sendTrapsButton()).toBeDisabled()
   off.unmount()
 
-  // Traps answered Yes in step 2, but monitoring has not started: no traps come in yet.
-  updateState(() => trapsOn(discovered()))
+  // Traps are in force, but monitoring has not started: no traps come in yet.
+  updateState(() => discovered())
   render(<NetworkAgentDemoControls />)
   expect(trapsInForce(getState())).toBe(true)
   expect(getState().golive.started).toBe(false)

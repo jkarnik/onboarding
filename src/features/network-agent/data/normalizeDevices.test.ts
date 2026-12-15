@@ -13,9 +13,9 @@ const NONE: DeviceEventsState = {
   traps: { today: 0, unknownSenders: [] },
 }
 
-test('a new setup has no traps answer, no ping-only devices and no device events', () => {
+test('a new setup has no ping-only devices and no device events', () => {
   const s = initialState()
-  expect([s.monitor.traps, s.review.pingOnly, s.devices]).toEqual([false, [], NONE])
+  expect([s.review.pingOnly, s.devices]).toEqual([[], NONE])
 })
 
 test("saved device events are kept, and what can't be read is dropped", () => {

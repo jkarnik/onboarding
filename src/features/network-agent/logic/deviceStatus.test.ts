@@ -158,16 +158,14 @@ test('live() monitors 10,412 devices, 542 of them only pinged, on one Ping only 
   expect(s.fleet.roles.ping).toHaveLength(1)
   expect(s.fleet.roles.failover).toHaveLength(1)
   expect(s.golive.started).toBe(true)
-  expect(s.monitor.traps).toBe(false)
 })
 
-test('live() can leave out the failover machine or turn traps on', () => {
-  const bare = live({ failover: false }), trapped = live({ traps: true })
+test('live() can leave out the failover machine', () => {
+  const bare = live({ failover: false })
   expect(bare.machines).toHaveLength(23)
   expect(bare.fleet.roles.failover).toEqual([])
   expect(bare.golive.started).toBe(true)
-  expect(trapped.monitor.traps).toBe(true)
-  expect(trapped.machines).toHaveLength(24)
+  expect(live().machines).toHaveLength(24)
 })
 
 test('each monitored device is polled by one machine, and flow, syslog and failover poll none', () => {

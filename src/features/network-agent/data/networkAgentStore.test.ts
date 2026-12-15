@@ -86,7 +86,6 @@ test('initialState is empty, simple, on the install step, with every check pendi
       syslogRate: '',
       clusters: [],
       nextClusterSeq: 1,
-      traps: false,
       secretManager: { kind: 'aws', vaultName: '', projectId: '' },
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
@@ -433,7 +432,6 @@ const FILLED_MONITOR: MonitorState = {
   syslogRate: '3,000',
   clusters: [],
   nextClusterSeq: 1,
-  traps: false,
   secretManager: { kind: 'aws', vaultName: '', projectId: '' },
 }
 
@@ -445,7 +443,6 @@ const SNAPSHOT: DiscoverySnapshot = {
   credentialIds: ['cred-1', 'cred-2'],
   flow: true,
   syslog: true,
-  traps: false,
 }
 
 // The three models the first discovery finds, part of the way through the pipeline: one still
@@ -3370,7 +3367,6 @@ test('a save from before the additions loads every new field at its default', ()
   delete before.upgrade.pullFailed
   delete before.monitor.clusters
   delete before.monitor.nextClusterSeq
-  delete before.monitor.traps
   delete before.monitor.secretManager
   for (const machine of before.machines) delete machine.clusters
   delete before.review.pingOnly
@@ -3395,7 +3391,6 @@ test('a save from before the additions loads every new field at its default', ()
   expect(state.monitor.nextClusterSeq).toBe(1)
   expect(state.machines.map((m) => m.clusters)).toEqual([[], [], []])
   expect(state.discovery.snapshot).not.toHaveProperty('clusters')
-  expect(state.monitor.traps).toBe(false)
   expect(state.review.pingOnly).toEqual([])
   expect(state.devices).toEqual({
     offline: [], snmpStopped: [], pingBlocked: [], credentialChanged: {}, refuseFailover: [],

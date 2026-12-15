@@ -25,7 +25,6 @@ export type SetupNoteKey =
   | 'monitorSecretManager'
   | 'monitorExclusions'
   | 'monitorVolumes'
-  | 'monitorTraps'
   | 'monitorClusters'
   | 'monitorClusterCredentials'
   | 'monitorClusterLists'
@@ -110,16 +109,17 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          'The exact rules for the chosen region, with Copy. Inbound rules appear only for what ' +
-          'step 2 turns on.',
+          'The exact rules for the chosen region, with Copy. The inbound rule for traps is there ' +
+          'whenever a device is polled with SNMP; the ones for flow and syslog appear only when ' +
+          'step 2 turns them on.',
       },
       {
         label: 'Backend',
         text:
           "Outbound TCP 443 to the region's endpoints, the control plane and the image registry, " +
           'and the secret manager when a credential is kept in one; ' +
-          'UDP 161 and ICMP echo to the devices; inbound UDP 162, 9995 and 514 only for traps, ' +
-          'flow and syslog. With a proxy, the 443 rules go through it.',
+          'UDP 161 and ICMP echo to the devices; inbound UDP 162, 9995 and 514 for traps, flow ' +
+          'and syslog. With a proxy, the 443 rules go through it.',
       },
     ],
   },
@@ -357,31 +357,6 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
           'Can one flow container take every flow type? Today Cisco ASA, NBAR and Palo Alto ' +
           "flow each need a kTranslate container of their own. If one can't take them all, a " +
           'flow machine needs a container per type, or this step asks which types you send.',
-      },
-    ],
-  },
-  monitorTraps: {
-    id: 'monitorTraps',
-    title: 'SNMP traps',
-    kind: 'behaviour',
-    parts: [
-      {
-        label: 'What happens',
-        text:
-          'Devices send their traps to a trap address shown in step 6, and each trap is tied to ' +
-          'its device.',
-      },
-      {
-        label: 'Backend',
-        text:
-          "The SNMP polling machines receive traps, as today's agent does, so no machines are " +
-          'added for them.',
-      },
-      {
-        label: 'Open question',
-        text:
-          "How is each trap tied to its device's entity, including a trap sent from another of " +
-          "the device's addresses?",
       },
     ],
   },
@@ -1027,8 +1002,10 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          "Traps start when the machine holding a trap address connects. The setup's address " +
-          "takes every other device's traps, those of a cluster with only its own credentials " +
+          'Traps are always received where a device is polled with SNMP, so step 2 does not ask ' +
+          'about them, and the SNMP polling machines take them with no machines added. They ' +
+          "start when the machine holding a trap address connects. The setup's address takes " +
+          "every other device's traps, those of a cluster with only its own credentials " +
           'included. A cluster that keeps its flow or syslog on its own machines has a trap ' +
           'address of its own, so its traps stay in its region or network.',
       },

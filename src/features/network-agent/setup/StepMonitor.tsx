@@ -108,8 +108,8 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
 // never touched, and every other exclusion is made in step 4, once the devices are found. A note is
 // pinned to one element, and Never scan is a box inside the first card and not a card of its own, so the
 // note on Never scan goes round that card. The note on the credentials goes round their card, and the
-// ones on the volumes and the traps question are pinned by the Also collect section itself, and the one
-// on the clusters by their section.
+// one on the volumes is pinned by the Also collect section itself, and the one on the clusters by their
+// section.
 // Its footer's Continue is Start discovery, which unlocks when startDiscoveryProblem has nothing left to say,
 // and until then the footer shows that problem beside it. Pressing it starts discovery over a snapshot of
 // this step, and only then moves on, so the snapshot is saved before the page saves step 3 as the place to

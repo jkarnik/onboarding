@@ -118,6 +118,7 @@ test('shows prerequisites, the preselected account and the masked command', () =
     'Outbound TCP 443 to network-agent.service.newrelic.com',
     'Outbound TCP 443 to Docker Hub',
     'Outbound UDP 161 and ICMP echo (ping) to the devices',
+    'Inbound UDP 162 from the devices (traps)',
   ])
   expect(screen.getByLabelText('Account')).toHaveValue(ACCOUNTS[0])
 
@@ -963,6 +964,7 @@ describe('the firewall rules in "Before you start"', () => {
       'Outbound TCP 443 to network-agent.service.jp.nr-data.net',
       'Outbound TCP 443 to Docker Hub',
       'Outbound UDP 161 and ICMP echo (ping) to the devices',
+      'Inbound UDP 162 from the devices (traps)',
     ])
     expect(within(panel()).queryByText(NEEDS_REGION)).not.toBeInTheDocument()
   })
@@ -980,6 +982,7 @@ describe('the firewall rules in "Before you start"', () => {
       'Outbound TCP 443 to network-agent.service.eu.newrelic.com',
       'Outbound TCP 443 to Docker Hub',
       'Outbound UDP 161 and ICMP echo (ping) to the devices',
+      'Inbound UDP 162 from the devices (traps)',
     ])
     // The command's Copy is its own button and has not been pressed.
     expect(getState().install.copied).toBe(false)

@@ -168,7 +168,6 @@ export function normalizeMonitor(saved: unknown, initial: MonitorState): Monitor
     syslogRate: stringOr(saved.syslogRate, initial.syslogRate),
     clusters,
     nextClusterSeq,
-    traps: booleanOr(saved.traps, initial.traps),
     secretManager: normalizeSecretManager(saved.secretManager, initial.secretManager),
   }
 }

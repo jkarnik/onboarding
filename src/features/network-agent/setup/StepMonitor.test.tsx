@@ -335,7 +335,6 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
-      traps: false,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
       flowRate: '12,000',
       syslogRate: '3,000',
@@ -468,7 +467,6 @@ const NEVER_SCAN = (user: User) => enter(user, neverScanBox(), '\n10.10.5.0/24')
 const FLOW_OFF = (user: User) => user.click(answer(FLOW_QUESTION, 'No'))
 const SYSLOG_OFF = (user: User) => user.click(answer(SYSLOG_QUESTION, 'No'))
 const SYSLOG_ON = (user: User) => user.click(answer(SYSLOG_QUESTION, 'Yes'))
-const TRAPS_ON = (user: User) => user.click(answer(TRAPS_QUESTION, 'Yes'))
 
 test.each([
   ['a range is added', ADD_RANGE],
@@ -615,26 +613,14 @@ test('after go live, turning flow off is saved without a scan', async () => {
   expect(where()).toBe(SUMMARY)
 })
 
-// Traps wait for Save changes once live, as flow and syslog do: the answer is in force only once saved.
-test('after go live, traps turned on are saved with no scan and in force then, and Discard drops them', async () => {
-  const user = userEvent.setup()
+// Traps are always received where a device is polled over SNMP, so there is nothing about them to save.
+test('after go live, there is no traps question to save: traps are in force with nothing waiting', () => {
   renderLive()
-  await TRAPS_ON(user)
 
-  expect(saveButton()).toBeEnabled()
-  expect(trapsInForce(getState())).toBe(false)
-  await user.click(discardButton())
-  expect(answer(TRAPS_QUESTION, 'No')).toHaveAttribute('aria-pressed', 'true')
-  expect(getState().monitor.traps).toBe(false)
+  expect(screen.queryByRole('group', { name: TRAPS_QUESTION })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
   noDiscard()
-
-  await TRAPS_ON(user)
-  await user.click(saveButton())
-
   expect(trapsInForce(getState())).toBe(true)
-  expect(getState().discovery.extraScan).toBeNull()
-  expect(newestVersion().what).toBe('Turned traps on')
-  expect(where()).toBe(SUMMARY)
 })
 
 // The volumes size the plan once live, so a new number in a box is a change to save, with no scan, and the
@@ -1156,32 +1142,26 @@ const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
 // The notes are numbered down the page: Never scan comes first, then the credentials, then the volumes that
-// Also collect pins, and inside that card the traps question's. The first note is round the card with Never
-// scan. A simple setup has no Clusters section, so no note for it.
-test('step 2 pins the credentials, never-scan, volumes and traps notes', () => {
+// Also collect pins. The first note is round the card with Never scan. A simple setup has no Clusters
+// section, so no note for it, and step 2 has no question about traps, so none for them.
+test('step 2 pins the never-scan, credentials and volumes notes', () => {
   renderNoted()
 
   expect(cardNames()).toEqual([
     'Note 1: Never scan',
     'Note 2: SNMP credentials',
     'Note 3: Expected flow and syslog volumes',
-    'Note 4: SNMP traps',
   ])
   expect(boxOfPin(1)).toContainElement(neverScanBox())
   expect(boxOfPin(1)).not.toContainElement(credentialsHeading())
   expect(boxOfPin(2)).toContainElement(credentialsHeading())
   expect(boxOfPin(3)).toContainElement(screen.getByRole('heading', { level: 3, name: 'Also collect' }))
-  // The traps note is on the words of its question, which carry their pin beside them and not over the
-  // Yes and No buttons, and not on the flow or syslog questions above it.
-  const trapsBox = pin(4)!.parentElement!
-  expect(trapsBox).toContainElement(screen.getByText(TRAPS_QUESTION))
-  expect(trapsBox).not.toContainElement(screen.getByRole('group', { name: TRAPS_QUESTION }))
-  expect(trapsBox).not.toContainElement(screen.getByRole('group', { name: FLOW_QUESTION }))
+  expect(screen.queryByText(TRAPS_QUESTION)).not.toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Clusters (optional)' })).not.toBeInTheDocument()
 })
 
 // An advanced setup that collects flow, with one cluster: the clusters' note is round their section, which
-// follows the questions about flow, syslog and traps.
+// follows the questions about flow and syslog.
 test('an advanced step 2 pins the clusters note on the Clusters section', () => {
   updateState((s) => withCluster(
     { ...filledSample(s), mode: 'advanced' as const },
@@ -1194,34 +1174,32 @@ test('an advanced step 2 pins the clusters note on the Clusters section', () => 
     'Note 2: SNMP credentials',
     'Note 3: Kept in your secret manager',
     'Note 4: Expected flow and syslog volumes',
-    'Note 5: SNMP traps',
-    'Note 6: Clusters',
+    'Note 5: Clusters',
   ])
   const clusters = screen.getByRole('heading', { level: 3, name: 'Clusters (optional)' })
-  expect(boxOfPin(6)).toContainElement(clusters)
-  expect(boxOfPin(6)).toContainElement(screen.getByRole('button', { name: '+ Add cluster' }))
-  expect(boxOfPin(6)).not.toContainElement(screen.getByText(TRAPS_QUESTION))
+  expect(boxOfPin(5)).toContainElement(clusters)
+  expect(boxOfPin(5)).toContainElement(screen.getByRole('button', { name: '+ Add cluster' }))
   // The secret manager's note is on the first SNMPv3 row's choice, inside the credentials' box.
   expect(boxOfPin(3)).toContainElement(screen.getByRole('radiogroup', { name: /^Where SNMPv3 user \d+ is kept$/ }))
 })
 
 // Notes off takes the pins and the cards away and leaves the step as it was: what was typed is still in the
 // box, and it is the box that was there, not a new one.
-test('notes off takes the four notes away and leaves step 2 as it was', async () => {
+test('notes off takes the three notes away and leaves step 2 as it was', async () => {
   const user = userEvent.setup()
   renderNoted()
   const box = neverScanBox()
   await enter(user, box, '10.10.5.0/24')
-  expect(cardNames()).toHaveLength(4)
+  expect(cardNames()).toHaveLength(3)
 
   act(() => setNotesOn(false))
 
   expect(cardNames()).toEqual([])
-  expect([1, 2, 3, 4].map(pin)).toEqual([null, null, null, null])
+  expect([1, 2, 3].map(pin)).toEqual([null, null, null])
   expect(neverScanBox()).toBe(box)
   expect(box).toHaveValue('10.10.5.0/24')
   expect(targetsBox()).toBeInTheDocument()
-  expect(screen.getByRole('group', { name: TRAPS_QUESTION })).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: FLOW_QUESTION })).toBeInTheDocument()
 })
 
 // The margin under an element, in px. None set reads as 0.

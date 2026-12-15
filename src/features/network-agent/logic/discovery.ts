@@ -360,7 +360,7 @@ const credentialFingerprintOf = (manager: SecretManagerSettings) => (c: SnmpCred
   fingerprintOf(JSON.stringify(inSecretManager(c) ? [credentialParts(c), managerParts(manager)] : credentialParts(c)))
 
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
-// credentials in the order they are tried, and the flow, syslog and traps answers. It also keeps a fingerprint
+// credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
 // of those credentials, which changes when one is edited in place, the two expected volumes as typed,
 // and each cluster's answers (snapshotCluster, which keeps only the ids of a cluster's own complete
 // credentials, whose own complete credentials the fingerprint covers as well as the setup's). The
@@ -373,7 +373,7 @@ const credentialFingerprintOf = (manager: SecretManagerSettings) => (c: SnmpCred
 // live).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
   const {
-    targetsText, neverScanText, credentials, flow, syslog, traps, flowRate, syslogRate, clusters, secretManager,
+    targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate, clusters, secretManager,
   } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
   return {
@@ -382,7 +382,6 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     credentialIds: complete.map((c) => c.id),
     flow,
     syslog,
-    traps,
     credentialsFingerprint: credentialsFingerprintOf(complete, clusters, secretManager),
     flowRate,
     syslogRate,
@@ -441,7 +440,7 @@ function takeClusterAnswers(
 }
 
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
-// `current`, the snapshot in force: the flow, syslog and traps answers, the fingerprint of the credentials,
+// `current`, the snapshot in force: the flow and syslog answers, the fingerprint of the credentials,
 // with the matches and the fingerprints of each one they have (they change together, so a credential
 // edited in place is taken whole) and the expected volumes as typed, and each cluster's flow and syslog
 // answers and volumes (takeClusterAnswers). What `snapshot` scans is not read: Start
@@ -453,13 +452,12 @@ function takeUnscanned(
   snapshot: DiscoverySnapshot,
 ): NetworkAgentState {
   const {
-    flow, syslog, traps, credentialsFingerprint, credentialMatches, credentialFingerprints, flowRate, syslogRate,
+    flow, syslog, credentialsFingerprint, credentialMatches, credentialFingerprints, flowRate, syslogRate,
   } = snapshot
   const clusters = takeClusterAnswers(current.clusters, snapshot.clusters)
   const same =
     current.flow === flow &&
     current.syslog === syslog &&
-    current.traps === traps &&
     current.credentialsFingerprint === credentialsFingerprint &&
     current.flowRate === flowRate &&
     current.syslogRate === syslogRate &&
@@ -467,7 +465,7 @@ function takeUnscanned(
   if (same) return s
   const edited = current.credentialsFingerprint !== credentialsFingerprint
   const taken = {
-    ...current, flow, syslog, traps, credentialsFingerprint, flowRate, syslogRate,
+    ...current, flow, syslog, credentialsFingerprint, flowRate, syslogRate,
     ...(clusters === current.clusters ? {} : { clusters }),
     ...(edited ? { credentialMatches, credentialFingerprints } : {}),
   }
@@ -877,7 +875,7 @@ const sameClusterAnswers = (x: SnapshotCluster, y: SnapshotCluster): boolean =>
   sameVolume(x.syslog, x.syslogRate, y.syslogRate)
 
 // Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
-// turning a listener off is a change to save, and so do the traps answer, a credential edited in place,
+// turning a listener off is a change to save, and so do a credential edited in place,
 // an expected volume, and a cluster added or removed, or one with other ranges, another never-scan list,
 // another list of credentials or other flow and syslog answers (the clusters are matched by id).
 function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
@@ -888,7 +886,6 @@ function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
     sameClusters(a, b, (x, y) => sameClusterScan(x, y) && sameClusterAnswers(x, y)) &&
     a.flow === b.flow &&
     a.syslog === b.syslog &&
-    sameOrUnknown(a.traps, b.traps) &&
     sameOrUnknown(a.credentialsFingerprint, b.credentialsFingerprint) &&
     sameVolume(a.flow, a.flowRate, b.flowRate) &&
     sameVolume(a.syslog, a.syslogRate, b.syslogRate)
@@ -982,20 +979,20 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
 }
 
 // Step 2's answers as the snapshot in force keeps them, laid over step 2 as it is: the ranges and the
-// never-scan list as typed, flow, syslog and traps, the two expected volumes as typed, the credentials the
+// never-scan list as typed, flow and syslog, the two expected volumes as typed, the credentials the
 // snapshot lists, in its order, and its clusters. A snapshot keeps a credential as an id and a
 // fingerprint, so a credential added since is not among them, but one edited in place stays as edited
 // and one removed is not brought back. The clusters follow the same rule (clustersInForce,
 // logic/clusters.ts, which also reads the credentials in force for the setup, credentialsInForce): a
 // cluster added since is not among them and one removed is not brought back, and a list that is a
 // copy, so Discard changes puts step 2's clusters back as they were saved. The id counters are not
-// moved back, and a snapshot made before the traps answer, the volumes or the clusters were kept leaves
-// those answers as step 2 has them. Null before the first discovery is done, when step 2's own answers
+// moved back, and a snapshot made before the volumes or the clusters were kept leaves those answers as
+// step 2 has them. Null before the first discovery is done, when step 2's own answers
 // are the ones in force, or with no snapshot.
 export function savedMonitor(s: NetworkAgentState): MonitorState | null {
   const saved = s.discovery.snapshot
   if (s.discovery.status !== 'done' || saved === null) return null
-  const { flowRate, syslogRate, traps } = s.monitor
+  const { flowRate, syslogRate } = s.monitor
   return {
     ...s.monitor,
     targetsText: saved.targetsText,
@@ -1004,7 +1001,6 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
     clusters: [...clustersInForce(s)],
     flow: saved.flow,
     syslog: saved.syslog,
-    traps: saved.traps ?? traps,
     flowRate: saved.flowRate ?? flowRate,
     syslogRate: saved.syslogRate ?? syslogRate,
   }
@@ -1024,17 +1020,6 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
 export function listenersInForce(s: NetworkAgentState): ListenerAnswers {
   const { flow, syslog } = savedMonitor(s) ?? s.monitor
   return { flow, syslog }
-}
-
-// The traps answer in force, which the listeners' rule gives flow and syslog: the saved one once the first
-// discovery is done, so turning traps on or off in step 2 waits for Save changes there, before go live
-// too, and step 2's own before that. A snapshot made before the answer was kept has none, and step 2's is
-// the answer then. Whether traps are received also needs a device polled over SNMP (trapsInForce,
-// logic/traps.ts, which reads this). It reads the snapshot itself and not savedMonitor, which works out the
-// credentials and the clusters, because the screens ask on every render.
-export function trapsAnswerInForce(s: NetworkAgentState): boolean {
-  const { snapshot } = s.discovery
-  return s.discovery.status === 'done' && snapshot !== null ? snapshot.traps ?? s.monitor.traps : s.monitor.traps
 }
 
 // What the customer expects each second, as numbers: `flow` records and `syslog` messages, or null for

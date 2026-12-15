@@ -98,14 +98,13 @@ export const MONITORING_STARTED = {
 }
 
 // The presenter's whole sample as a save from before 2026-11-30 holds it: the fill of step 2
-// (fillSampleMonitor) with the setup's own clusters and cluster counter put back and traps off, which
-// is all the fill of that day set, then the review slice set to the two rules of the sample
-// (SAMPLE_EXCLUSION_RULES), rule-1 and rule-2, with the rule counter past them. The fill now also gives
-// an advanced setup Acme's four clusters and turns traps on, and the Demo's button adds step 4's two
-// rules, but those saves hold neither the clusters nor traps on. Tests that need the whole sample build
-// it with this and not with the fill, so what they expect (280 devices excluded of the 10,150 found,
-// 9,870 monitored, no clusters, rule-3 as the next id) holds whatever the fill sets, and a test that
-// wants a cluster or traps adds them itself. Outside setup, and for a second setup, whose Lab sample has neither the
+// (fillSampleMonitor) with the setup's own clusters and cluster counter put back, which is all the fill
+// of that day set, then the review slice set to the two rules of the sample (SAMPLE_EXCLUSION_RULES),
+// rule-1 and rule-2, with the rule counter past them. The fill now also gives an advanced setup Acme's
+// four clusters, and the Demo's button adds step 4's two rules, but those saves hold no clusters. Tests
+// that need the whole sample build it with this and not with the fill, so what they expect (280 devices
+// excluded of the 10,150 found, 9,870 monitored, no clusters, rule-3 as the next id) holds whatever the
+// fill sets, and a test that wants a cluster adds it itself. Outside setup, and for a second setup, whose Lab sample has neither the
 // clusters nor the three rules, it is exactly what the fill gives. The tests of the fill itself call
 // fillSampleMonitor.
 export function filledSample(s: NetworkAgentState): NetworkAgentState {
@@ -115,9 +114,9 @@ export function filledSample(s: NetworkAgentState): NetworkAgentState {
   // the Lab's to any other, as monitor.ts has it.
   const seq = setupIdNumber(filled.id)
   if (seq !== null && seq !== 1) return filled
-  // The setup's own clusters and counter, and traps off, as that fill left them.
+  // The setup's own clusters and counter, as that fill left them.
   const { clusters, nextClusterSeq } = s.monitor
-  const monitor = { ...filled.monitor, clusters, nextClusterSeq, traps: false }
+  const monitor = { ...filled.monitor, clusters, nextClusterSeq }
   // Copies, so no state shares an object with the sample data. The counter never moves back.
   const rules = SAMPLE_EXCLUSION_RULES.map((rule) => ({ ...rule }))
   const past = seqPastIds(rules.map(({ id }) => id), 'rule')
@@ -292,7 +291,7 @@ export function withClusters(before: Change = (s) => s): NetworkAgentState {
   return settle(skipDiscovery(startDiscovery(before(clusters))))
 }
 
-// The sample with traps on, `monitor` laid over step 2, and one cluster, "Data center" (10.10.0.0/20 and
+// The sample with `monitor` laid over step 2, and one cluster, "Data center" (10.10.0.0/20 and
 // 10.10.16.0/21, number 1, the setup's credentials), that keeps 4,000 flow records and 800 syslog
 // messages a second on machines of its own: 2,280 devices, discovered. `cluster` is laid over the
 // cluster as it is saved, for a test that gives Data center lists or credentials of its own.
@@ -300,7 +299,7 @@ export function withDataCenter(
   monitor: Partial<MonitorState> = {}, cluster: Partial<Cluster> = {},
 ): NetworkAgentState {
   const ready = sampleReady()
-  const step2 = { ...ready, monitor: { ...ready.monitor, traps: true, ...monitor } }
+  const step2 = { ...ready, monitor: { ...ready.monitor, ...monitor } }
   const saved = savedCluster(step2, 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
     flow: true, flowRate: '4000', syslog: true, syslogRate: '800', ...cluster,
   })
@@ -373,21 +372,19 @@ export const startedFleet = (): NetworkAgentState =>
 // all chosen to be monitored with ping only (spec §12 Ping), so the setup monitors 10,412 devices
 // (startedFleet's 9,870 and the 542), and the plan asks for 24 machines, one of them Ping only: -01
 // to -12 poll SNMP, -13 pings, -14 to -21 take flow, -22 and -23 syslog and -24 is the failover
-// machine, the names one past startedFleet's. `traps` sets step 2's traps answer before discovery, so
-// it stays in force once the saved answer is what says (trapsInForce). `failover: false` joins the 23
+// machine, the names one past startedFleet's. `failover: false` joins the 23
 // machines that do work and no spare, as startedWithoutFailover does, so nobody takes over a machine
 // that fails. `advanced` makes the setup advanced before the fill, so the fill keeps cred-2 in the
 // secret manager (secretLive). `dcPoller` adds a third credential, cred-3, the SNMPv3 user dc-poller
 // kept in New Relic, before discovery, so the data centers' devices find it accept it too. Built on
 // each call, as a test goes on to change the state it gets.
 export function live(
-  options: { failover?: boolean; traps?: boolean; advanced?: boolean; dcPoller?: boolean } = {},
+  options: { failover?: boolean; advanced?: boolean; dcPoller?: boolean } = {},
 ): NetworkAgentState {
-  const { failover = true, traps = false, advanced = false, dcPoller = false } = options
+  const { failover = true, advanced = false, dcPoller = false } = options
   const filled = sampleReadyIn(advanced ? 'advanced' : 'simple')
   const ready = dcPoller ? withDcPoller(filled) : filled
-  const step2 = traps ? { ...ready, monitor: { ...ready.monitor, traps: true } } : ready
-  const found = settle(skipDiscovery(startDiscovery(step2)))
+  const found = settle(skipDiscovery(startDiscovery(ready)))
   const chosen = moveToPingOnly(found, pingRespondersFound(found).map(({ id }) => id))
   if (failover) return settle(startRoles(settle(addEveryMachine(chosen))))
   const { snmp, ping, flow, syslog } = roleNeeds(chosen)
@@ -520,6 +517,11 @@ export const labLive = (): NetworkAgentState => ({
 export const accountOf = (...setups: NetworkAgentState[]): NetworkAgentAccount => ({
   setups, pickedId: setups[0].id, nextSetupSeq: setups.length + 1, localProfiles: {},
 })
+
+// The state with SNMP off by default, so that every profile that follows the default polls with ping only
+// and nothing is polled over SNMP: the one way left for a setup to have no traps (trapsInForce).
+export const snmpOff = (s: NetworkAgentState): NetworkAgentState =>
+  setDefault(s, 'snmp', { on: false, seconds: s.polling.defaults.snmp.seconds })
 
 // The state with every profile polling every `seconds`: the SNMP default moved to it. A device polls at
 // the interval of its profile, which is the default unless the profile has an override of its own, so

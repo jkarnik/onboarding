@@ -135,7 +135,8 @@ test("a failed syslog machine's address moves too", () => {
 
 test('without a failover machine the work waits', () => {
   // -23 has taken over -02's work, so when -01 stops responding no failover machine is free. -01
-  // keeps its slot, offline, and its work waits for a replacement. The banners come oldest first.
+  // keeps its slot, offline, and its work and the setup's trap address it holds wait for a replacement.
+  // The banners come oldest first.
   const first = failMachine(up(), TWO)
   const s = failMachine(first, ONE)
 
@@ -146,15 +147,15 @@ test('without a failover machine the work waits', () => {
   expect(containerStatus(s, ONE)).toBe('waiting')
   expect(failureBanners(s)).toEqual([
     failureBanners(first)[0],
-    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.' +
-      UNKNOWN_UNTIL_REPLACEMENT,
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) and its trap address ' +
+      '10.20.0.23 wait for a replacement.' + UNKNOWN_UNTIL_REPLACEMENT,
   ])
 })
 
 test("a waiting flow machine's banner names its address", () => {
   // -23 takes -02's work, so when -13 stops responding no failover machine is free: -13 keeps flow
-  // slot 0 and 10.20.0.31, offline, and both wait for its replacement. An SNMP machine's banner has
-  // no address to name and stays as it was.
+  // slot 0 and 10.20.0.31, offline, and both wait for its replacement. The SNMP machine that holds the
+  // setup's trap address names that one, as an address it holds.
   const s = failMachine(failMachine(up(), TWO), THIRTEEN)
 
   expect(addresses(s).flow[0]).toMatchObject({ slot: 0, ip: '10.20.0.31', holder: THIRTEEN, live: false })
@@ -163,8 +164,8 @@ test("a waiting flow machine's banner names its address", () => {
       'address 10.20.0.31 wait for a replacement.',
   )
   expect(failureBanners(failMachine(failMachine(up(), TWO), ONE))[1]).toBe(
-    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.' +
-      UNKNOWN_UNTIL_REPLACEMENT,
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) and its trap address ' +
+      '10.20.0.23 wait for a replacement.' + UNKNOWN_UNTIL_REPLACEMENT,
   )
 })
 
@@ -608,7 +609,7 @@ test('a failed Ping only machine says its devices were unknown too, and a flow m
 // banner names it after the share, as it does a flow or syslog address (ruled 2026-12-11, Q5).
 
 test("the failed holder of the setup's trap address: the failover machine takes it over", () => {
-  const traps = live({ traps: true })
+  const traps = live()
   const holder = trapAddress(traps)?.holder
   if (holder === null || holder === undefined) throw new Error('nobody holds the trap address')
   const failover = traps.fleet.roles.failover[0]
@@ -624,7 +625,7 @@ test("the failed holder of the setup's trap address: the failover machine takes 
 })
 
 test("the failed holder of the setup's trap address, with no failover machine: it waits with its work", () => {
-  const traps = live({ traps: true, failover: false })
+  const traps = live({ failover: false })
   const holder = trapAddress(traps)?.holder
   if (holder === null || holder === undefined) throw new Error('nobody holds the trap address')
   const s = failMachine(traps, holder)
