@@ -228,7 +228,9 @@ test("a simple setup's step 2 has no Add cluster and no Clusters section", () =>
 // mode, so a simple setup, which has none in force, has no column for it.
 test("a simple setup's step 4 has no Cluster column", () => {
   open(simple(), setupPath('exclude'))
-  expect(screen.getByRole('columnheader', { name: 'Vendor and model' })).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Vendor' })).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Model' })).toBeInTheDocument()
+  expect(screen.queryByRole('columnheader', { name: 'Vendor and model' })).not.toBeInTheDocument()
   expect(screen.queryByRole('columnheader', { name: /Cluster/ })).not.toBeInTheDocument()
 })
 

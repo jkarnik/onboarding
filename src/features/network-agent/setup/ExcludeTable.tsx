@@ -12,7 +12,8 @@ import { clustersInForce } from '../logic/clusters'
 import { pageOf } from '../logic/deviceRows'
 import { devicesInRange } from '../logic/devices'
 import {
-  chosenIds, excludeRows, excludeShowCounts, monitoredIds, movedIds, selectableIds, selectionActions,
+  chosenIds, excludeRows, excludeShowCounts, monitoredIds, movedIds, pingOnlyIds, selectableIds,
+  selectionActions,
 } from '../logic/excludeRows'
 import type { ExcludeRow, ExcludeShow } from '../logic/excludeRows'
 import {
@@ -54,47 +55,53 @@ const NOTHING = 'No devices match.'
 
 // The widths are fixed, so the columns stay where they are however long the rows turn out to be,
 // and with the box's they add up to 100%. The box has a column before the others, just wide enough
-// for a checkbox. The cut depends on the room the step has. With the notes on the step's column is only
-// 583px wide at a 1280px window (633px at 1366px), so each column has what its longest word needs, with
-// the 20px a cell keeps for padding: IP its longest address (80px), Answered to "snmp/acme-" in the
-// credential "snmp/acme-retail-v3" (76px), Status "Communications" in "Excluded by rule: MAC vendor Axis
-// Communications" (101px), Vendor and model "Cradlepoint" (70px) and Hostname the longest part of a
-// hostname before a hyphen. A word wider
-// than its column is broken, and in the sample only the Lab's hostnames, like "lab_camera_02" (93px),
-// and the model "SMT1500RM2U" (95px) are wider. Status has the Include or the button beside the words,
-// which goes under them when the cell is too narrow for both, so its words never give up room to it.
-// A hostname, a model, the credential a device answered to or a cluster's name longer than its column
-// goes on to a second line. With the notes off the table is about 990px wide, and the columns have room
-// to spare, so the cut gives Status the most (a row stays on one line unless a model or a status is
-// long). A setup with clusters has a Cluster column too, which takes its room from the others, so it
-// has a cut of its own.
-//
-// With the notes on and a Cluster column, the seven columns need about 623px of the 581px they have at
-// 1280px, so that table is set tighter (see isTight): a 12px font and 7px of padding at each side of a
-// cell. Its cut gives each column the width of its longest word at that size and a few px over, and
-// Status the rest. The longest words are the Lab's hostname "lab_camera_02" (86px at 12px), the model
-// "SMT1500RM2U" (88px), the address "10.64.28.204" (74px), "snmp/acme-" in the credential "SNMPv3
-// secret snmp/acme-retail-v3" (71px), the cluster "Stores" (37px) and "Communications" (95px).
+// for a checkbox. The cut depends on the room the step has and on whether the setup has clusters, which
+// add a Cluster column: four tables, each with a cut of its own and the text size and padding that fit it
+// (see DENSITIES). The room is the step's column, 581px for the table at a 1280px window with the notes on
+// (633px at 1366px) and about 990px with them off (1038px). Each cut gives every column the width of its
+// longest unbreakable word at that size and the padding of its cells, and shares what is left. The
+// longest words in the sample, as the browser measures them at 13px, are the Lab's hostname
+// "lab_camera_02" (92.6px), the address "10.64.28.204" (79.7px), the vendor "Cradlepoint" (70.4px), the
+// model "SMT1500RM2U" in "Smart-UPS SMT1500RM2U" (94.8px), "snmp/acme-" in the credential "SNMPv3 secret
+// snmp/acme-retail-v3" (76.2px), the cluster "Stores" (39.1px) and the status "Monitored" (61.6px). A
+// word wider than its column is broken, so none is. Status has the Include or the button beside the words,
+// which goes under them when the cell is too narrow for both, so its words never give up room to it, and
+// the button's own longest word ("Monitor", 68px with the button's room) sets what Status needs at least.
+// A hostname, a model, a vendor, the credential a device answered to or a cluster's name longer than its
+// column goes on to a second line.
 const BOX_WIDTH = '4.9%'
-const COLUMN_NAMES = ['Hostname', 'IP', 'Vendor and model', 'Answered to', 'Status']
+const COLUMN_NAMES = ['Hostname', 'IP', 'Vendor', 'Model', 'Answered to', 'Status']
 const CUTS = {
   // With the notes on, then with clusters.
   narrow: {
-    plain: ['19.7%', '17.5%', '20.2%', '16.8%', '20.9%'],
-    clusters: ['17.7%', '15.6%', '18%', '15.1%', '19.6%'],
-    cluster: '9.1%',
+    plain: ['17.7%', '15.6%', '14.2%', '18%', '15%', '14.6%'],
+    clusters: ['16.1%', '14.2%', '12.8%', '16.3%', '13.6%', '14%'],
+    cluster: '8.1%',
   },
   // With the notes off, then with clusters.
   wide: {
-    plain: ['15.5%', '17.7%', '17%', '15.5%', '29.4%'],
-    clusters: ['15.8%', '17.7%', '13%', '13.7%', '23.2%'],
-    cluster: '11.7%',
+    plain: ['16.7%', '13.8%', '13%', '16.7%', '19.1%', '15.8%'],
+    clusters: ['15.4%', '12.7%', '12%', '15.4%', '17.4%', '14.4%'],
+    cluster: '7.8%',
   },
 }
 
-// The table the notes leave room for least: a Cluster column and the notes on. Its text is a size
-// smaller and its cells keep less padding, so that every value fits whole in the column it has.
-const isTight = (withClusters: boolean, notesOn: boolean) => withClusters && notesOn
+// How much a table says in a cell: the size of its text, the padding at the sides of a cell, and the width
+// of "Monitored", the longest word of a status, at that size, which the words of Status are given as
+// their least (see STATUS_ACTION_TEXT). Three tables are set smaller so that their columns have the room the
+// cut gives them. The 13px table is the one with the notes off. With the notes on and no Cluster column
+// the six columns need about 540px of the 581px they have at 1280px, which a 12px font and 6px of
+// padding at each side of a cell give. With a Cluster column the seven need about 558px at 11px and 5px,
+// where 12px would ask for 589px.
+type Density = 'normal' | 'tight' | 'tighter'
+const DENSITIES: Record<Density, { font: number; padding: string; word: number }> = {
+  normal: { font: 13, padding: '6px 10px', word: 62 },
+  tight: { font: 12, padding: '6px 6px', word: 58 },
+  tighter: { font: 11, padding: '6px 5px', word: 54 },
+}
+
+const densityOf = (withClusters: boolean, notesOn: boolean): Density =>
+  !notesOn ? 'normal' : withClusters ? 'tighter' : 'tight'
 
 // The columns a table has: Cluster comes before Status, and only when the setup has clusters.
 function columnsOf(withClusters: boolean, notesOn: boolean) {
@@ -106,18 +113,21 @@ function columnsOf(withClusters: boolean, notesOn: boolean) {
 }
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell into a few letters
-// to a line. It is under the step's column with the notes on, so the table fits that column whole,
-// with room to spare for a window a little narrower. Down to here every value is shown whole,
-// though a cell may need a third line, and Status stays on the screen.
-const TABLE_MIN_WIDTH = 540
+// to a line. It is the width down to which each cut keeps every value whole: the widest column's
+// need over its share. Each is under the room the table has with the notes on (581px at 1280px), and
+// under the 990px it has with them off.
+const TABLE_MIN_WIDTHS: Record<Density, { plain: number; clusters: number }> = {
+  normal: { plain: 725, clusters: 790 },
+  tight: { plain: 560, clusters: 560 },
+  tighter: { plain: 565, clusters: 565 },
+}
 
 const TABLE_BOX: CSSProperties = {
   overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
 const TABLE: CSSProperties = {
-  width: '100%', minWidth: TABLE_MIN_WIDTH, tableLayout: 'fixed',
-  borderCollapse: 'collapse', fontSize: 13,
+  width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 13,
 }
 
 const HEAD_CELL: CSSProperties = {
@@ -136,14 +146,6 @@ const CELL: CSSProperties = {
 
 // An IP address has no place to break, and half an address is of no use, so it stays on one line.
 const IP_CELL: CSSProperties = { ...CELL, whiteSpace: 'nowrap' }
-
-// What the tight table (see isTight) changes: the font and the padding at the sides of the cells. The
-// box's cells keep their own padding.
-const TIGHT_FONT = 12
-const TIGHT_PADDING = '6px 7px'
-const TIGHT_TABLE: CSSProperties = { fontSize: TIGHT_FONT }
-const TIGHT_HEAD_CELL: CSSProperties = { padding: TIGHT_PADDING }
-const TIGHT_CELL: CSSProperties = { padding: TIGHT_PADDING }
 
 // The cells that hold a box have no room to spare on the right, so the box fits its narrow column.
 const BOX_PADDING = '6px 0 6px 10px'
@@ -183,14 +185,14 @@ const STATUS_ALSO: CSSProperties = { ...STATUS_TEXT, color: 'var(--amber)' }
 // broken to make room for it.
 const STATUS_ACTION: CSSProperties = { ...STATUS, flexWrap: 'wrap', rowGap: 2 }
 
-// The words start from the width of the longest word a status has, "Communications" (101px, 102 here),
-// and take what the line has beyond that and the button. So the button stands beside them when the
-// cell has room for both, the words wrapping on as many lines as they need, and goes under them when it
-// has not, and the words are never narrower than their longest word.
-const STATUS_WORD_MIN = 102
-const STATUS_ACTION_TEXT: CSSProperties = { flex: '1 1 0', minWidth: STATUS_WORD_MIN }
-// The same word in the tight table's 12px font is 95px wide.
-const TIGHT_STATUS_ACTION_TEXT: CSSProperties = { ...STATUS_ACTION_TEXT, minWidth: 95 }
+// The words start from the width of the longest word a status has, "Monitored" (62px at 13px, 58px at 12px
+// and 54px at 11px: DENSITIES), and take what the line has beyond that and the button. So the button
+// stands beside them when the cell has room for both, the words wrapping on as many lines as they need
+// ("Not monitored"), and goes under them when it has not, and the words are never narrower than their
+// longest word.
+const statusActionText = (density: Density): CSSProperties => ({
+  flex: '1 1 0', minWidth: DENSITIES[density].word,
+})
 
 // The slot of such a button may be narrower than the button's words, as it is in a cell with the notes
 // on, so the button gives way and its words go on to a second line, rather than run past the cell.
@@ -200,10 +202,6 @@ const ACTION: CSSProperties = { flex: '0 1 auto', display: 'flex', minWidth: 0, 
 // so they wrap in a span of their own.
 const ACTION_WORDS: CSSProperties = { whiteSpace: 'normal' }
 
-// What the row says of a device that answers only ping, above its status: it is the one thing its
-// vendor and model column would say, and the column has nothing else to say of it.
-const ANSWERS_PING_ONLY: CSSProperties = { fontSize: 12, color: 'var(--muted)' }
-
 // A device that answers SNMP and not ping is marked under its address, which stays on one line above it,
 // and the mark goes to a second line of its own if the column is narrow. It is a warning, in amber.
 const NO_PING: CSSProperties = { fontSize: 12, color: 'var(--amber)', whiteSpace: 'normal' }
@@ -211,21 +209,9 @@ const NO_PING: CSSProperties = { fontSize: 12, color: 'var(--amber)', whiteSpace
 // A cell with nothing to say, such as the credential of a device that answers only ping.
 const NONE: CSSProperties = { color: 'var(--muted)' }
 
-// An address or range in a status's words, like step 2's "10.10.19.0/27", has no place to break and half
-// of it is of no use, so it stays on one line, as the IP column's addresses do.
-const ADDRESS_WORDS: CSSProperties = { whiteSpace: 'nowrap' }
-const ADDRESS = /(\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2}|-\d{1,3}(?:\.\d{1,3}){3})?)/
-
-// The words of a status, with each address in them on one line. The text is the same, in pieces.
-function StatusWords({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(ADDRESS).map((part, i) =>
-        // The odd pieces are the addresses the pattern caught.
-        (i % 2 === 1 ? <span key={i} style={ADDRESS_WORDS}>{part}</span> : part))}
-    </>
-  )
-}
+// What a device monitored with ping only says under the credential it answered to, in its Answered to
+// cell, as the mark under the IP of a device that doesn't answer ping stands under the address.
+const PING_ONLY_MARK: CSSProperties = { fontSize: 12, color: 'var(--muted)' }
 
 // The Include stands in a slot as tall as the box it takes the place of. That makes an excluded row
 // as tall as a monitored one, so the rows don't shift when a device changes from one to the other.
@@ -477,10 +463,16 @@ function Pager({
 // A device that answers SNMP and not ping has "Doesn't answer ping" under its address. A device that
 // answers only ping has no hostname, and no vendor or model, so those cells are the muted "–" as the
 // credential's and the cluster's are for none (its row keeps the address as its hostname, for the search
-// and the rules). It says it answers only ping above its status, which is "Not monitored" with a "Monitor
-// with ping only" until the customer chooses it, and "Don't monitor" after, to take it back. A device the
-// customer moved to ping only has "SNMP again" after its status, whatever the words of the status are,
-// since "Also monitored by …" stands in for them. The Include is named for its device, like "Include
+// and the rules). It says "Answers ping, not SNMP" in its Answered to cell, where the others say the
+// credential they answered to, and that is enough to say it is ping only once it is chosen. A device
+// monitored with ping only that answers SNMP says "Ping only" under its credential (`pingOnly`).
+// The Status cell says Monitored or Excluded and nothing more, as its words (`statusWord`), with the
+// reason behind them (`statusText`: the rule, "Also monitored by …", "Ping only · moved by you") as the
+// cell's tooltip. A device that answers only ping and nobody chose is neither, and its word is "Not
+// monitored", with a "Monitor with
+// ping only" until the customer chooses it, and "Don't monitor" after, to take it back. A device the
+// customer moved to ping only has "SNMP again" after its status, whatever the reason behind it is. The
+// Include is named for its device, like "Include
 // printer-hq-01", so a screen reader can tell the buttons apart, and it is marked `data-include`, so the
 // table finds the Includes and not any other button in the rows. The buttons that move a device are
 // named by what they do, so each is described by its device (aria-describedby: the hostname cell, and for
@@ -489,15 +481,16 @@ function Pager({
 // it before it goes, and the buttons that move a device hand it over too, so the table can put the focus
 // on the row's box, since the button is gone from the row once the device is moved.
 function BodyRow({
-  row, selected, moved, chosen, withCluster, tight, onSelect, onInclude, onPingOnly, onSnmpAgain,
+  row, selected, moved, chosen, pingOnly, withCluster, density, onSelect, onInclude, onPingOnly, onSnmpAgain,
   onDontMonitor,
 }: {
   row: Readonly<ExcludeRow>
   selected: boolean
   moved: boolean
   chosen: boolean
+  pingOnly: boolean
   withCluster: boolean
-  tight: boolean
+  density: Density
   onSelect: (id: string, on: boolean) => void
   onInclude: (id: string, button: HTMLButtonElement) => void
   onPingOnly: (id: string, button: HTMLButtonElement) => void
@@ -517,10 +510,11 @@ function BodyRow({
         ? { label: "Don't monitor", onClick: onDontMonitor, mark: { 'data-dont-monitor': row.id } }
         : null
   const withButton = action !== null || excluded
-  const actionText = tight ? TIGHT_STATUS_ACTION_TEXT : STATUS_ACTION_TEXT
+  const actionText = statusActionText(density)
   const textStyle = row.alsoBy !== null ? STATUS_ALSO : withButton ? actionText : STATUS_TEXT
-  const cell = tight ? { ...CELL, ...TIGHT_CELL } : CELL
-  const ipCell = tight ? { ...IP_CELL, ...TIGHT_CELL } : IP_CELL
+  const { padding } = DENSITIES[density]
+  const cell = { ...CELL, padding }
+  const ipCell = { ...IP_CELL, padding }
   return (
     <tr style={excluded ? MUTED_ROW : undefined}>
       <td style={{ ...CELL, padding: BOX_PADDING }}>
@@ -539,19 +533,26 @@ function BodyRow({
         {row.ip}
         {row.kind === 'snmp' && !row.answersPing && <div style={NO_PING}>Doesn't answer ping</div>}
       </td>
-      <td style={cell}>{row.vendorModel === '' ? <span style={NONE}>–</span> : row.vendorModel}</td>
+      <td style={cell}>{row.vendor === '' ? <span style={NONE}>–</span> : row.vendor}</td>
+      <td style={cell}>{row.model === '' ? <span style={NONE}>–</span> : row.model}</td>
       <td style={cell}>
-        {row.answeredTo === null ? <span style={NONE}>–</span> : row.answeredTo}
+        {responder ? (
+          'Answers ping, not SNMP'
+        ) : (
+          <>
+            {row.answeredTo === null ? (pingOnly ? null : <span style={NONE}>–</span>) : row.answeredTo}
+            {pingOnly && (
+              row.answeredTo === null ? 'Ping only' : <div style={PING_ONLY_MARK}>Ping only</div>
+            )}
+          </>
+        )}
       </td>
       {withCluster && (
         <td style={cell}>{row.cluster === null ? <span style={NONE}>–</span> : row.cluster}</td>
       )}
-      <td style={cell}>
-        {responder && <div style={ANSWERS_PING_ONLY}>Answers ping, not SNMP</div>}
+      <td style={cell} title={row.statusText}>
         <div style={withButton ? STATUS_ACTION : STATUS}>
-          <span style={textStyle}>
-            <StatusWords text={row.statusText} />
-          </span>
+          <span style={textStyle}>{row.statusWord}</span>
           {action !== null && (
             <span style={ACTION}>
               <Button
@@ -591,7 +592,7 @@ function BodyRow({
 // devices selected on any page. With no rows, a line says so in place of the table and the pager.
 // `labelledBy` is the id of the heading over the table, which gives the table its name.
 function Devices({
-  rows, page, onPage, selected, moved, chosen, withCluster, onSelect, onInclude, onPingOnly,
+  rows, page, onPage, selected, moved, chosen, pingOnly, withCluster, onSelect, onInclude, onPingOnly,
   onSnmpAgain, onDontMonitor, labelledBy,
 }: {
   rows: ReadonlyArray<Readonly<ExcludeRow>>
@@ -600,6 +601,7 @@ function Devices({
   selected: ReadonlySet<string>
   moved: ReadonlySet<string>
   chosen: ReadonlySet<string>
+  pingOnly: ReadonlySet<string>
   withCluster: boolean
   onSelect: (id: string, on: boolean) => void
   onInclude: (id: string, button: HTMLButtonElement) => void
@@ -611,13 +613,15 @@ function Devices({
   // The room the step has depends on the notes, so the cut of the columns does (see CUTS).
   const notesOn = useNotesOn()
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
-  const tight = isTight(withCluster, notesOn)
+  const density = densityOf(withCluster, notesOn)
+  const { font, padding } = DENSITIES[density]
+  const minWidth = TABLE_MIN_WIDTHS[density][withCluster ? 'clusters' : 'plain']
 
   const view = pageOf(rows, page)
   return (
     <>
       <div style={TABLE_BOX}>
-        <table aria-labelledby={labelledBy} style={tight ? { ...TABLE, ...TIGHT_TABLE } : TABLE}>
+        <table aria-labelledby={labelledBy} style={{ ...TABLE, fontSize: font, minWidth }}>
           <thead>
             <tr>
               <th scope="col" style={BOX_HEAD}>
@@ -627,7 +631,7 @@ function Devices({
                 <th
                   key={name}
                   scope="col"
-                  style={{ ...HEAD_CELL, ...(tight ? TIGHT_HEAD_CELL : null), width }}
+                  style={{ ...HEAD_CELL, padding, width }}
                 >
                   {name}
                 </th>
@@ -642,8 +646,9 @@ function Devices({
                 selected={selected.has(row.id)}
                 moved={moved.has(row.id)}
                 chosen={chosen.has(row.id)}
+                pingOnly={pingOnly.has(row.id)}
                 withCluster={withCluster}
-                tight={tight}
+                density={density}
                 onSelect={onSelect}
                 onInclude={onInclude}
                 onPingOnly={onPingOnly}
@@ -837,6 +842,7 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
         selected={selected}
         moved={movedIds(state, alsoBy)}
         chosen={chosenIds(state, alsoBy)}
+        pingOnly={pingOnlyIds(state, alsoBy)}
         withCluster={withCluster}
         onSelect={select}
         onInclude={include}

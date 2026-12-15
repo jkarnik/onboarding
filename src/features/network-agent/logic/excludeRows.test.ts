@@ -5,7 +5,7 @@ import { PAGE_SIZE, effectiveMonitoring, pageOf } from './deviceRows'
 import { devicesPolledBy } from './deviceStatus'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
-  chosenIds, excludeLineCounts, excludeRows, excludeShowCounts, monitoredIds, movedIds,
+  chosenIds, excludeLineCounts, excludeRows, excludeShowCounts, monitoredIds, movedIds, pingOnlyIds,
   selectableIds, selectionActions,
 } from './excludeRows'
 import type { ExcludeRow, ExcludeShow } from './excludeRows'
@@ -74,22 +74,25 @@ test('one row per device found, in found order, and then one per device that ans
     id: 'dev-1',
     hostname: 'NY-NYC-HQ01-RTR1',
     ip: '10.10.24.1',
-    vendorModel: 'Cisco ISR4451-X',
+    vendor: 'Cisco',
+    model: 'ISR4451-X',
     kind: 'snmp',
     status: 'monitored',
+    statusWord: 'Monitored',
     statusText: 'SNMP and ping',
     alsoBy: null,
     answeredTo: 'SNMPv3 user nr-poller',
     cluster: null,
     answersPing: true,
   })
-  // The columns are the device's own, with its vendor and model together in one.
+  // The columns are the device's own, with its vendor and its model in a column each.
   const wrong = rows.filter((row, i) => {
     const device = found[i]
     return (
       row.hostname !== device.hostname ||
       row.ip !== device.ip ||
-      row.vendorModel !== `${device.vendor} ${device.model}`
+      row.vendor !== device.vendor ||
+      row.model !== device.model
     )
   })
   expect(wrong).toEqual([])
@@ -311,7 +314,7 @@ test('search looks in hostname, IP and vendor and model, in any case', () => {
   for (const text of ['kiosk', '10.64.60.2', 'cisco isr', 'axis', 'LaserJet', 'x']) {
     const lower = text.toLowerCase()
     const has = (row: ExcludeRow) =>
-      [row.hostname, row.ip, row.vendorModel].some((column) => column.toLowerCase().includes(lower))
+      [row.hostname, row.ip, `${row.vendor} ${row.model}`].some((column) => column.toLowerCase().includes(lower))
     expect(excludeRows(s, text, 'all').length, text).toBeGreaterThan(0)
     expect(excludeRows(s, text, 'all'), text).toEqual(all.filter(has))
   }
@@ -401,9 +404,11 @@ test('ignoring a new device excludes it: step 4 lists it as Excluded by you', ()
     id: 'dev-9883',
     hostname: 'LW-AX3000-7F2C',
     ip: '10.10.40.12',
-    vendorModel: 'Linkwave AX3000',
+    vendor: 'Linkwave',
+    model: 'AX3000',
     kind: 'snmp',
     status: 'you',
+    statusWord: 'Excluded',
     statusText: 'Excluded by you',
     alsoBy: null,
     answeredTo: 'SNMPv2c community 1',
@@ -496,8 +501,10 @@ test('a device another setup monitors too is monitored here, with who else does'
     id: 'dev-9',
     hostname: 'NY-NYC-HQ01-SW1',
     ip: '10.10.24.9',
-    vendorModel: 'Cisco Catalyst 9300-48P',
+    vendor: 'Cisco',
+    model: 'Catalyst 9300-48P',
     status: 'monitored',
+    statusWord: 'Monitored',
     statusText: `Also monitored by ${LAB_SETUP}`,
     alsoBy: LAB_SETUP,
     kind: 'snmp',
@@ -734,11 +741,11 @@ test('a device that answers only ping is listed, not monitored until chosen', ()
   expect(responders).toHaveLength(542)
   expect(responders[0]).toMatchObject({
     kind: 'ping-responder', answeredTo: null, statusText: 'Not monitored', status: 'not-monitored',
-    hostname: responders[0].ip, vendorModel: '', answersPing: true,
+    statusWord: 'Not monitored', hostname: responders[0].ip, vendor: '', model: '', answersPing: true,
   })
   const added = withPingOnly(s, responders[0].id)
   expect(excludeRows(added, '', 'ping-only')[0]).toMatchObject({
-    statusText: 'Ping only · added by you', status: 'ping-added',
+    statusText: 'Ping only · added by you', status: 'ping-added', statusWord: 'Monitored',
   })
   // Chosen or not, all 542 stay in the list.
   expect(excludeRows(added, '', 'ping-only')).toHaveLength(542)
@@ -754,6 +761,51 @@ test('an excluded device stays excluded, ping only or not', () => {
 test("the two data center firewalls don't answer ping", () => {
   expect(hostRow(fillDone(), 'TX-DAL-DC01-FW1').answersPing).toBe(false)
   expect(hostRow(fillDone(), 'TX-DAL-DC01-SW1').answersPing).toBe(true)
+})
+
+// The Status column says Monitored or Excluded, and the reason stays in `statusText`. The one other word is
+// for a device that answers only ping and nobody chose, which is neither.
+test('the status word is Monitored or Excluded, whatever the reason, and only a device nobody chose is neither', () => {
+  const s = fillDone()
+  const rtr = hostRow(s, 'NY-NYC-HQ01-RTR1')
+  const word = (state: NetworkAgentState, id: string, alsoBy?: ReadonlyMap<string, string>) => {
+    const { statusWord, statusText } = rowOf(state, id, alsoBy)
+    return [statusWord, statusText]
+  }
+  expect(word(s, rtr.id)).toEqual(['Monitored', 'SNMP and ping'])
+  expect(word(withPingOnly(s, rtr.id), rtr.id)).toEqual(['Monitored', 'Ping only · moved by you'])
+  expect(word(setOverride(s, foundDevices(s).find((d) => d.id === rtr.id)!.profileId!, 'snmp', 'off'), rtr.id))
+    .toEqual(['Monitored', 'Ping only · its profile has SNMP off'])
+  expect(word(s, rtr.id, new Map([[rtr.id, LAB_SETUP]]))).toEqual(['Monitored', `Also monitored by ${LAB_SETUP}`])
+  expect(word(excludeDevices(s, [rtr.id]), rtr.id)).toEqual(['Excluded', 'Excluded by you'])
+  expect(word(addExclusionRule(s, 'hostname', 'rtr1'), rtr.id))
+    .toEqual(['Excluded', 'Excluded by rule: hostname contains rtr1'])
+  expect(word(addExclusionRule(s, 'range', '10.10.24.0/24'), rtr.id))
+    .toEqual(['Excluded', 'Excluded in step 2: 10.10.24.0/24'])
+  const [first, second] = excludeRows(s, '', 'ping-only')
+  expect(word(s, first.id)).toEqual(['Not monitored', 'Not monitored'])
+  expect(word(withPingOnly(s, first.id), first.id)).toEqual(['Monitored', 'Ping only · added by you'])
+  expect(word(addExclusionRule(withPingOnly(s, second.id), 'hostname', second.ip), second.id)[0]).toBe('Excluded')
+  // Every row of the table has one of the three, and an excluded row is exactly one that says Excluded.
+  const rows = excludeRows(s, '', 'all')
+  expect(new Set(rows.map((row) => row.statusWord))).toEqual(new Set(['Monitored', 'Excluded', 'Not monitored']))
+  expect(rows.filter((row) => row.statusWord === 'Excluded')).toEqual(excludeRows(s, '', 'excluded'))
+})
+
+test('the ids of the devices monitored with ping only are the moved, the profile\'s and the chosen', () => {
+  const s = fillDone()
+  const rtr = hostRow(s, 'NY-NYC-HQ01-RTR1')
+  expect(pingOnlyIds(s).size).toBe(0)
+  const moved = withPingOnly(s, rtr.id)
+  expect([...pingOnlyIds(moved)]).toEqual([rtr.id])
+  // A device another agent monitors too is still ping only: its words say who else monitors it.
+  expect([...pingOnlyIds(moved, new Map([[rtr.id, LAB_SETUP]]))]).toEqual([rtr.id])
+  const [first] = excludeRows(s, '', 'ping-only')
+  expect([...pingOnlyIds(withPingOnly(s, first.id))]).toEqual([first.id])
+  const off = setOverride(s, foundDevices(s).find((d) => d.id === rtr.id)!.profileId!, 'snmp', 'off')
+  expect(pingOnlyIds(off).has(rtr.id)).toBe(true)
+  // An excluded device is out, ping only or not.
+  expect(pingOnlyIds(excludeDevices(moved, [rtr.id])).size).toBe(0)
 })
 
 test('also monitored by comes before the ping only texts', () => {

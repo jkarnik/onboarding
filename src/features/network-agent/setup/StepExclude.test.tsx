@@ -121,7 +121,7 @@ test('shows the count line, the rules and the devices', () => {
   const rows = within(body).getAllByRole('row')
   expect(rows).toHaveLength(50)
   expect(within(rows[0]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
-    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'SNMPv3 user nr-poller', 'SNMP and ping',
+    '', ROUTER_1, '10.10.24.1', 'Cisco', 'ISR4451-X', 'SNMPv3 user nr-poller', 'Monitored',
   ])
   // The 542 devices that answer only ping follow the 10,214 that answer SNMP.
   expect(screen.getByText('Showing 1–50 of 10,756')).toBeInTheDocument()
@@ -264,12 +264,13 @@ test('excluding updates the count lines at once', async () => {
   await user.click(press(`Include ${ROUTER_2}`))
   says('9,869', '345')
 
-  // A device a rule excludes says which rule, and included it is an exception to the rule: monitored.
+  // A device a rule excludes says Excluded, and which rule in its tooltip, and included it is an exception
+  // to the rule: monitored.
   await enter(user, search(), 'printer')
-  expect(screen.getAllByText('Excluded by rule: hostname contains printer')).toHaveLength(38)
+  expect(screen.getAllByTitle('Excluded by rule: hostname contains printer')).toHaveLength(38)
   await user.click(press(`Include ${PRINTER}`))
   says('9,870', '344')
-  expect(screen.getAllByText('Excluded by rule: hostname contains printer')).toHaveLength(37)
+  expect(screen.getAllByTitle('Excluded by rule: hostname contains printer')).toHaveLength(37)
 
   // The monitored devices of a range, 232 of the 240 in it, selected together and excluded.
   await enter(user, search(), '')
@@ -299,8 +300,8 @@ test('a rule added here is in the count line and in the table', async () => {
   await enter(user, search(), 'kiosk')
   const table = screen.getByRole('table', { name: 'Devices found' })
   expect(screen.getByText('Showing 1–50 of 60')).toBeInTheDocument()
-  expect(within(table).getAllByText(/^Excluded by rule: /)).toHaveLength(50)
-  expect(within(table).queryByText('SNMP and ping')).not.toBeInTheDocument()
+  expect(within(table).getAllByTitle(/^Excluded by rule: /)).toHaveLength(50)
+  expect(within(table).queryByTitle('SNMP and ping')).not.toBeInTheDocument()
 })
 
 // One address in step 2, and the router at it is the only device found.

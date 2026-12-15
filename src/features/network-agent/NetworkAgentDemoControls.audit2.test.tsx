@@ -389,7 +389,7 @@ describe('Change a credential on the devices', () => {
     )
     await user.type(screen.getByLabelText('Search devices'), 'NY-NYC-HQ01-SW1')
     const answeredBy = () => within(screen.getByText('NY-NYC-HQ01-SW1').closest('tr') as HTMLElement)
-      .getAllByRole('cell')[4].textContent
+      .getAllByRole('cell')[5].textContent
     expect(answeredBy()).toBe('SNMPv3 user nr-poller')
 
     await user.click(button(CHANGE))

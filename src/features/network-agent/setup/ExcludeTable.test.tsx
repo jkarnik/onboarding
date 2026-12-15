@@ -102,9 +102,17 @@ const cellFromEnd = (row: HTMLElement, back = 1) => {
 // The row of a device, found by its hostname.
 const rowOf = (hostname: string) => within(table()).getByText(hostname).closest('tr') as HTMLElement
 
-// What the Status column says of a device, without the Include beside it.
+// What the Status column says of a device, without the Include beside it: Monitored or Excluded.
 const statusOf = (hostname: string) =>
   cellFromEnd(rowOf(hostname)).querySelector('span')?.textContent
+
+// The reason behind the word, which is the Status cell's tooltip.
+const reasonOf = (hostname: string) => cellFromEnd(rowOf(hostname)).getAttribute('title')
+
+// A device's status: its word, and the reason in the tooltip.
+function expectStatus(hostname: string, word: string, reason: string) {
+  expect([statusOf(hostname), reasonOf(hostname)]).toEqual([word, reason])
+}
 
 // The words on the options of a picker, top to bottom.
 const optionsOf = (picker: HTMLElement) =>
@@ -115,16 +123,16 @@ test('lists the devices with search and Show', async () => {
   discovered()
   render(<Found />)
 
-  // The columns are the spec's four and the credential a device answered to, after the column of
-  // boxes, which is named "Select" in words that are not shown, 50 rows to a page, in the order
+  // The columns are the spec's five (the vendor and the model each have one) and the credential a device
+  // answered to, after the column of boxes, which is named "Select" in words that are not shown, 50 rows to a page, in the order
   // discovery found the devices. The sample has no cluster, so there is no column for one.
   const headers = within(table()).getAllByRole('columnheader')
   expect(headers.map((header) => header.textContent)).toEqual([
-    'Select', 'Hostname', 'IP', 'Vendor and model', 'Answered to', 'Status',
+    'Select', 'Hostname', 'IP', 'Vendor', 'Model', 'Answered to', 'Status',
   ])
   expect(bodyRows()).toHaveLength(50)
   expect(cellsOf(bodyRows()[0]).map((cell) => cell.textContent)).toEqual([
-    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'SNMPv3 user nr-poller', 'SNMP and ping',
+    '', ROUTER_1, '10.10.24.1', 'Cisco', 'ISR4451-X', 'SNMPv3 user nr-poller', 'Monitored',
   ])
   expect(screen.getByText('Showing 1–50 of 10,756')).toBeInTheDocument()
 
@@ -152,10 +160,10 @@ test('lists the devices with search and Show', async () => {
   await enter(user, search(), '')
   await user.selectOptions(showPicker(), 'Excluded (344)')
   expect(screen.getByText('Showing 1–50 of 344')).toBeInTheDocument()
-  expect(cellsOf(bodyRows()[0]).slice(0, 4).map((cell) => cell.textContent)).toEqual([
-    '', PRINTER, '10.10.27.1', 'HP LaserJet Enterprise M507',
+  expect(cellsOf(bodyRows()[0]).slice(0, 5).map((cell) => cell.textContent)).toEqual([
+    '', PRINTER, '10.10.27.1', 'HP', 'LaserJet Enterprise M507',
   ])
-  expect(statusOf(PRINTER)).toBe('Excluded by rule: hostname contains printer')
+  expectStatus(PRINTER, 'Excluded', 'Excluded by rule: hostname contains printer')
   await user.selectOptions(showPicker(), 'Monitored (9,870)')
   expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
 
@@ -264,8 +272,8 @@ test('select one by one, then exclude', async () => {
 
   // Both are excluded by the customer and saved by their ids, and the selection is gone.
   await user.click(excludeButton())
-  expect(statusOf(ROUTER_1)).toBe('Excluded by you')
-  expect(statusOf(ROUTER_2)).toBe('Excluded by you')
+  expectStatus(ROUTER_1, 'Excluded', 'Excluded by you')
+  expectStatus(ROUTER_2, 'Excluded', 'Excluded by you')
   expect(getState().review.excluded).toEqual(['dev-1', 'dev-2'])
   expect(excludeButton()).toHaveTextContent('Exclude selected')
   expect(excludeButton()).toBeDisabled()
@@ -413,13 +421,13 @@ test('Include brings a device back', async () => {
   // The 38 devices the rule for printers excludes each have an Include, and no box.
   await enter(user, search(), 'printer')
   expect(screen.getByText('Showing 1–38 of 38')).toBeInTheDocument()
-  expect(statusOf(PRINTER)).toBe('Excluded by rule: hostname contains printer')
+  expectStatus(PRINTER, 'Excluded', 'Excluded by rule: hostname contains printer')
   expect(screen.queryByRole('checkbox', { name: `Select ${PRINTER}` })).not.toBeInTheDocument()
 
   // Include makes the device monitored. It is kept as an exception to the rule, by its id, and has
   // a box now. The other 37 are still out.
   await user.click(includeButton(PRINTER))
-  expect(statusOf(PRINTER)).toBe('SNMP and ping')
+  expectStatus(PRINTER, 'Monitored', 'SNMP and ping')
   expect(screen.queryByRole('button', { name: `Include ${PRINTER}` })).not.toBeInTheDocument()
   expect(box(PRINTER)).not.toBeChecked()
   expect(getState().review.included).toEqual(['dev-9885'])
@@ -427,7 +435,7 @@ test('Include brings a device back', async () => {
     'All (10,756)', 'Monitored (9,871)', 'Excluded (343)', 'Monitored by more than one agent (2)',
     'Answer only ping (542)',
   ])
-  expect(statusOf('printer-hq-02')).toBe('Excluded by rule: hostname contains printer')
+  expectStatus('printer-hq-02', 'Excluded', 'Excluded by rule: hostname contains printer')
 })
 
 test('a device excluded by the customer is included without an exception', async () => {
@@ -436,11 +444,11 @@ test('a device excluded by the customer is included without an exception', async
   render(<Found />)
   await user.click(box(ROUTER_1))
   await user.click(excludeButton())
-  expect(statusOf(ROUTER_1)).toBe('Excluded by you')
+  expectStatus(ROUTER_1, 'Excluded', 'Excluded by you')
 
   await user.click(includeButton(ROUTER_1))
 
-  expect(statusOf(ROUTER_1)).toBe('SNMP and ping')
+  expectStatus(ROUTER_1, 'Monitored', 'SNMP and ping')
   expect(getState().review.excluded).toEqual([])
   expect(getState().review.included).toEqual([])
 })
@@ -525,8 +533,8 @@ test('a device that a rule added since excludes is dropped from the selection', 
   expect(excludeButton()).toHaveTextContent('Exclude 1 selected')
   await user.click(excludeButton())
   expect(getState().review.excluded).toEqual(['dev-2'])
-  expect(statusOf(ROUTER_1)).toBe('Excluded by rule: hostname contains RTR1')
-  expect(statusOf(ROUTER_2)).toBe('Excluded by you')
+  expectStatus(ROUTER_1, 'Excluded', 'Excluded by rule: hostname contains RTR1')
+  expectStatus(ROUTER_2, 'Excluded', 'Excluded by you')
   const previews = rulePreviews(getState())
   expect(previews[previews.length - 1].removes).toBe(removes)
 })
@@ -613,12 +621,13 @@ const NARROWEST_COLUMN = 583
 test("fits the step's column with the notes on", () => {
   discovered()
   render(<Found />)
+  act(() => setNotesOn(true))
 
   // Fixed columns that add up to 100%, so a long cell moves no other column, in a table that asks
   // for no more room than the column has.
   expect(table().style.tableLayout).toBe('fixed')
   const widths = within(table()).getAllByRole('columnheader').map((h) => parseFloat(h.style.width))
-  expect(widths).toHaveLength(6)
+  expect(widths).toHaveLength(7)
   expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(100)
   expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(NARROWEST_COLUMN)
 })
@@ -634,8 +643,8 @@ test('wraps what is long in a cell instead of ending it in dots, and mutes exclu
   // An excluded row goes quiet.
   await user.selectOptions(showPicker(), 'Excluded (344)')
   expect(rowOf(PRINTER)).toHaveStyle({ color: 'var(--muted)' })
-  const [, hostname, ip, vendorModel, answeredTo, status] = cellsOf(rowOf(PRINTER))
-  for (const cell of [hostname, vendorModel, answeredTo, status]) {
+  const [, hostname, ip, vendor, model, answeredTo, status] = cellsOf(rowOf(PRINTER))
+  for (const cell of [hostname, vendor, model, answeredTo, status]) {
     expect(cell).toHaveStyle({ overflowWrap: 'anywhere' })
     expect(cell).not.toHaveStyle({ whiteSpace: 'nowrap' })
   }
@@ -644,7 +653,7 @@ test('wraps what is long in a cell instead of ending it in dots, and mutes exclu
   // An address has no place to break, so it keeps to one line. No cell is clipped, so that an
   // address a hair wider than its column runs into the padding of the cell beside it, not out of sight.
   expect(ip).toHaveStyle({ whiteSpace: 'nowrap' })
-  for (const cell of [hostname, ip, vendorModel, answeredTo, status]) {
+  for (const cell of [hostname, ip, vendor, model, answeredTo, status]) {
     expect(cell).not.toHaveStyle({ textOverflow: 'ellipsis' })
     expect(cell).not.toHaveStyle({ overflow: 'hidden' })
   }
@@ -727,7 +736,7 @@ test("Production's step 4 shows the core switches as Also monitored by Acme Reta
 
   // The 4 switches are monitored here and by the Lab, so they say so in amber, with their box, and
   // the row is not muted. Show has a choice for them, and the 2 routers an agent outside polls.
-  expect(statusOf(SW1)).toBe(`Also monitored by ${LAB_SETUP}`)
+  expectStatus(SW1, 'Monitored', `Also monitored by ${LAB_SETUP}`)
   expect(statusWords(SW1)).toHaveStyle({ color: 'var(--amber)' })
   expect(rowOf(SW1)).not.toHaveStyle({ color: 'var(--muted)' })
   expect(statusWords(ROUTER_1)).not.toHaveStyle({ color: 'var(--amber)' })
@@ -739,7 +748,7 @@ test("Production's step 4 shows the core switches as Also monitored by Acme Reta
   // The lab's own devices are Production's excluded: its IP exclusion from step 2 takes them, so
   // only the Lab monitors them and neither row warns.
   await enter(user, search(), 'NY-NYC-LAB')
-  expect(statusOf(LAB_1)).toBe('Excluded in step 2: 10.10.30.0/24')
+  expectStatus(LAB_1, 'Excluded', 'Excluded in step 2: 10.10.30.0/24')
   expect(statusWords(LAB_1)).not.toHaveStyle({ color: 'var(--amber)' })
 })
 
@@ -751,14 +760,14 @@ test('a shared device has its box and no Include, and excluding it here leaves t
   updateAccount((a) => pickSetup(a, 'setup-2'))
   render(<Found />)
 
-  expect(statusOf(SW1)).toBe(`Also monitored by ${PRODUCTION_SETUP}`)
+  expectStatus(SW1, 'Monitored', `Also monitored by ${PRODUCTION_SETUP}`)
   expect(box(SW1)).not.toBeChecked()
   expect(within(rowOf(SW1)).queryByRole('button', { name: /^Include / })).not.toBeInTheDocument()
 
   // Exclude it here: it is the Lab's to exclude, and Production's row and review are as they were.
   await user.click(box(SW1))
   await user.click(excludeButton())
-  expect(statusOf(SW1)).toBe('Excluded by you')
+  expectStatus(SW1, 'Excluded', 'Excluded by you')
   expect(statusWords(SW1)).not.toHaveStyle({ color: 'var(--amber)' })
   expect(getState().review.excluded).toEqual(['dev-9'])
   expect(getAccount().setups[0]).toBe(production)
@@ -766,7 +775,7 @@ test('a shared device has its box and no Include, and excluding it here leaves t
 
   // Include brings it back, and both setups warn again.
   await user.click(includeButton(SW1))
-  expect(statusOf(SW1)).toBe(`Also monitored by ${PRODUCTION_SETUP}`)
+  expectStatus(SW1, 'Monitored', `Also monitored by ${PRODUCTION_SETUP}`)
   expect(box(SW1)).toBeInTheDocument()
 })
 
@@ -785,11 +794,12 @@ test("the Lab's step 4 shows its 68 devices as monitored, the 4 switches first",
   expect(screen.getByText('Showing 1–50 of 68')).toBeInTheDocument()
   const rows = bodyRows()
   expect(rows.slice(0, 4).map((row) => cellsOf(row)[1].textContent)).toEqual(SWITCHES)
-  expect(rows.slice(0, 4).map((row) => cellFromEnd(row).textContent)).toEqual(
+  expect(rows.slice(0, 4).map((row) => cellFromEnd(row).textContent)).toEqual(Array(4).fill('Monitored'))
+  expect(rows.slice(0, 4).map((row) => cellFromEnd(row).getAttribute('title'))).toEqual(
     Array(4).fill(`Also monitored by ${PRODUCTION_SETUP}`),
   )
   expect(cellsOf(rows[4]).slice(1).map((cell) => cell.textContent)).toEqual([
-    LAB_1, '10.10.30.1', 'Cisco Catalyst 9300-48P', 'SNMPv2c community 1', 'SNMP and ping',
+    LAB_1, '10.10.30.1', 'Cisco', 'Catalyst 9300-48P', 'SNMPv2c community 1', 'Monitored',
   ])
   expect(box(LAB_1)).not.toBeChecked()
 })
@@ -807,7 +817,8 @@ test("Show's Monitored by more than one agent lists them", async () => {
   expect(bodyRows().map((row) => cellsOf(row)[1].textContent)).toEqual([
     ...SWITCHES, ...OUTSIDE_ROUTERS,
   ])
-  expect(bodyRows().map((row) => cellFromEnd(row).textContent)).toEqual([
+  expect(bodyRows().map((row) => cellFromEnd(row).textContent)).toEqual(Array(6).fill('Monitored'))
+  expect(bodyRows().map((row) => cellFromEnd(row).getAttribute('title'))).toEqual([
     ...Array(4).fill(`Also monitored by ${LAB_SETUP}`), ...Array(2).fill(`Also monitored by ${OUTSIDE}`),
   ])
   expect(within(table()).getAllByRole('checkbox')).toHaveLength(6)
@@ -888,8 +899,8 @@ test('a change in the other setup shows at once, and the selection stays', async
   // monitored here.
   act(() => updateSetup('setup-1', (s) => excludeDevices(s, ['dev-9'])))
 
-  expect(statusOf(SW1)).toBe('SNMP and ping')
-  expect(statusOf(SW2)).toBe(`Also monitored by ${PRODUCTION_SETUP}`)
+  expectStatus(SW1, 'Monitored', 'SNMP and ping')
+  expectStatus(SW2, 'Monitored', `Also monitored by ${PRODUCTION_SETUP}`)
   expect(optionsOf(showPicker())).toEqual([
     'All (68)', 'Monitored (68)', 'Excluded (0)', 'Monitored by more than one agent (3)',
     'Answer only ping (0)',
@@ -931,7 +942,7 @@ test("a tick in another setup doesn't build the table again", () => {
 // The devices that answer only ping are listed under their own choice of Show: they have no hostname, so
 // the cell is the muted "–" as the credential's and the cluster's are (the row keeps the address as its
 // hostname, for the search and the rules), and no vendor or model, which is "–" too. They say they answer
-// ping and not SNMP above "Not monitored", and none is monitored until the customer chooses it. Each has a
+// ping and not SNMP in their Answered to cell, and say "Not monitored", and none is monitored until the customer chooses it. Each has a
 // box, to be chosen in a selection, and a button to choose it.
 test('Answer only ping lists the 542 devices that answer only ping, not monitored', async () => {
   const user = userEvent.setup()
@@ -946,11 +957,13 @@ test('Answer only ping lists the 542 devices that answer only ping, not monitore
   expect(cells.slice(1, 5).map((cell) => cell.textContent)).toEqual(['–', first.ip, '–', '–'])
   expect(cells[1].firstElementChild).toHaveStyle({ color: 'var(--muted)' })
   expect(cells[3].firstElementChild).toHaveStyle({ color: 'var(--muted)' })
+  expect(cells[4].firstElementChild).toHaveStyle({ color: 'var(--muted)' })
   // The row is still found by its address, which is its hostname, and the box is named by it.
   expect(first.hostname).toBe(first.ip)
-  // The words, top to bottom, then the button that chooses the device.
-  expect(cells[5].firstElementChild).toHaveTextContent('Answers ping, not SNMP')
-  expect(cells[5].querySelector('span')).toHaveTextContent('Not monitored')
+  // What it answers to, then its status and the button that chooses the device.
+  expect(cells[5]).toHaveTextContent('Answers ping, not SNMP')
+  expect(cells[6].querySelector('span')).toHaveTextContent('Not monitored')
+  expect(cells[6]).toHaveAttribute('title', 'Not monitored')
   expect(within(row).getByRole('checkbox', { name: `Select ${first.ip}` })).not.toBeChecked()
   expect(within(row).getByRole('button', { name: 'Monitor with ping only' })).toBeInTheDocument()
   expect(within(row).queryByRole('button', { name: /^Include / })).not.toBeInTheDocument()
@@ -970,7 +983,7 @@ test('a device moved to ping only is monitored, with its box and SNMP again, and
   updateState((s) => ({ ...s, review: { ...s.review, pingOnly: [id] } }))
   render(<Found />)
 
-  expect(statusOf(ROUTER_1)).toBe('Ping only · moved by you')
+  expectStatus(ROUTER_1, 'Monitored', 'Ping only · moved by you')
   expect(box(ROUTER_1)).not.toBeChecked()
   expect(screen.queryByRole('button', { name: `Include ${ROUTER_1}` })).not.toBeInTheDocument()
   expect(within(rowOf(ROUTER_1)).getByRole('button', { name: 'SNMP again' })).toBeInTheDocument()
@@ -999,7 +1012,9 @@ test('selected devices move to ping only, and SNMP again moves one back', async 
   const rtr = rowOf(ROUTER_1)
   await user.click(within(rtr).getByRole('checkbox'))
   await user.click(pingOnlyButton('Ping only 1 selected'))
-  expect(within(rtr).getByText('Ping only · moved by you')).toBeInTheDocument()
+  // Its status is still Monitored, and its Answered to cell says it is ping only, under the credential.
+  expectStatus(ROUTER_1, 'Monitored', 'Ping only · moved by you')
+  expect(cellsOf(rtr)[5]).toHaveTextContent('SNMPv3 user nr-pollerPing only')
   expect(getState().review.pingOnly).toEqual(['dev-1'])
   // The selection is gone with the move, and a moved device is still one of the monitored.
   expect(box(ROUTER_1)).not.toBeChecked()
@@ -1007,7 +1022,8 @@ test('selected devices move to ping only, and SNMP again moves one back', async 
   expect(optionsOf(showPicker())[1]).toBe('Monitored (9,870)')
 
   await user.click(within(rtr).getByRole('button', { name: 'SNMP again' }))
-  expect(within(rtr).getByText('SNMP and ping')).toBeInTheDocument()
+  expectStatus(ROUTER_1, 'Monitored', 'SNMP and ping')
+  expect(cellsOf(rtr)[5]).toHaveTextContent(/^SNMPv3 user nr-poller$/)
   expect(within(rtr).queryByRole('button', { name: 'SNMP again' })).not.toBeInTheDocument()
   expect(getState().review.pingOnly).toEqual([])
 })
@@ -1056,9 +1072,9 @@ test('a device that answers only ping is chosen from its row, or in a selection 
   // From its own row: it is monitored with ping only now, and it stays in the list and in Monitored.
   await user.click(within(responderRow(first.ip)).getByRole('button', { name: 'Monitor with ping only' }))
   expect(getState().review.pingOnly).toEqual([first.id])
-  expect(cellFromEnd(responderRow(first.ip)).querySelector('span')).toHaveTextContent(
-    'Ping only · added by you',
-  )
+  expect(cellFromEnd(responderRow(first.ip)).querySelector('span')).toHaveTextContent('Monitored')
+  expect(cellFromEnd(responderRow(first.ip))).toHaveAttribute('title', 'Ping only · added by you')
+  expect(cellFromEnd(responderRow(first.ip), 2)).toHaveTextContent('Answers ping, not SNMP')
   // Its one button now takes it back.
   expect(within(responderRow(first.ip)).getAllByRole('button').map((b) => b.textContent))
     .toEqual(["Don't monitor"])
@@ -1099,7 +1115,7 @@ test("a device chosen from those that answer only ping has Don't monitor, which 
   // devices to monitor are as they were. The focus is on its box, as the button that had it is gone.
   await user.click(within(row()).getByRole('button', { name: "Don't monitor" }))
   expect(getState().review.pingOnly).toEqual([])
-  expect(cellFromEnd(row()).firstElementChild).toHaveTextContent('Answers ping, not SNMP')
+  expect(cellFromEnd(row(), 2)).toHaveTextContent('Answers ping, not SNMP')
   expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Not monitored')
   expect(within(row()).getByRole('button', { name: 'Monitor with ping only' })).toBeInTheDocument()
   expect(within(row()).queryByRole('button', { name: "Don't monitor" })).not.toBeInTheDocument()
@@ -1116,11 +1132,11 @@ test('a device another setup monitors too can be moved to ping only and keeps it
   await user.click(box(SW1))
   await user.click(pingOnlyButton('Ping only 1 selected'))
   // "Also monitored by …" is what the row says, as it did, and the move can still be taken back.
-  expect(statusOf(SW1)).toBe(`Also monitored by ${LAB_SETUP}`)
+  expectStatus(SW1, 'Monitored', `Also monitored by ${LAB_SETUP}`)
   expect(getState().review.pingOnly).toEqual(['dev-9'])
   await user.click(within(rowOf(SW1)).getByRole('button', { name: 'SNMP again' }))
   expect(getState().review.pingOnly).toEqual([])
-  expect(statusOf(SW1)).toBe(`Also monitored by ${LAB_SETUP}`)
+  expectStatus(SW1, 'Monitored', `Also monitored by ${LAB_SETUP}`)
   expect(within(rowOf(SW1)).queryByRole('button', { name: 'SNMP again' })).not.toBeInTheDocument()
 })
 
@@ -1149,14 +1165,15 @@ test('a setup with clusters has a Cluster column before Status, and a table that
   updateState(startDiscovery)
   updateState(skipDiscovery)
   render(<Found />)
+  act(() => setNotesOn(true))
 
   const headers = within(table()).getAllByRole('columnheader')
   expect(headers.map((header) => header.textContent)).toEqual([
-    'Select', 'Hostname', 'IP', 'Vendor and model', 'Answered to', 'Cluster', 'Status',
+    'Select', 'Hostname', 'IP', 'Vendor', 'Model', 'Answered to', 'Cluster', 'Status',
   ])
   expect(cellsOf(rowOf(ROUTER_1)).map((cell) => cell.textContent)).toEqual([
-    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'SNMPv3 user nr-poller', 'Headquarters',
-    'SNMP and ping',
+    '', ROUTER_1, '10.10.24.1', 'Cisco', 'ISR4451-X', 'SNMPv3 user nr-poller', 'Headquarters',
+    'Monitored',
   ])
   // A device outside every cluster has a dash, as a device with no credential does.
   await enter(user, search(), 'TX-DAL-DC01-SW1')
@@ -1179,16 +1196,15 @@ test('Include brings back a device that answers only ping and a rule excludes, t
   const row = () => responderRow(first.ip)
 
   // Excluded: muted, no box, and the words of the rule, with the count of Excluded one more.
-  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent(
-    `Excluded by rule: hostname contains ${first.ip}`,
-  )
+  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Excluded')
+  expect(cellFromEnd(row())).toHaveAttribute('title', `Excluded by rule: hostname contains ${first.ip}`)
   expect(optionsOf(showPicker())[2]).toBe('Excluded (345)')
   expect(within(row()).queryByRole('checkbox')).not.toBeInTheDocument()
 
   // Include: it is not excluded now, with its box, the focus on it, and Excluded as it was.
   await user.click(includeButton(first.ip))
   expect(getState().review.included).toEqual([first.id])
-  expect(cellFromEnd(row()).firstElementChild).toHaveTextContent('Answers ping, not SNMP')
+  expect(cellFromEnd(row(), 2)).toHaveTextContent('Answers ping, not SNMP')
   expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Not monitored')
   expect(optionsOf(showPicker())[2]).toBe('Excluded (344)')
   expect(box(first.ip)).toHaveFocus()
@@ -1196,7 +1212,8 @@ test('Include brings back a device that answers only ping and a rule excludes, t
 
   // And it is chosen like any other, a rule typed later leaving it alone.
   await user.click(within(row()).getByRole('button', { name: 'Monitor with ping only' }))
-  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Ping only · added by you')
+  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Monitored')
+  expect(cellFromEnd(row())).toHaveAttribute('title', 'Ping only · added by you')
   expect(optionsOf(showPicker())[1]).toBe('Monitored (9,871)')
 })
 
@@ -1211,7 +1228,8 @@ test('a device that answers only ping, chosen then excluded, is monitored again 
   expect(optionsOf(showPicker())[1]).toBe('Monitored (9,870)')
 
   await user.click(includeButton(first.ip))
-  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Ping only · added by you')
+  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Monitored')
+  expect(cellFromEnd(row())).toHaveAttribute('title', 'Ping only · added by you')
   expect(within(row()).getByRole('button', { name: "Don't monitor" })).toBeInTheDocument()
   expect(optionsOf(showPicker())[1]).toBe('Monitored (9,871)')
 })
@@ -1232,15 +1250,16 @@ test('every status with a button lets it wrap under the words, an excluded row\'
   expect(cellFromEnd(rowOf(ROUTER_1)).querySelector('div')).not.toHaveStyle({ flexWrap: 'wrap' })
 })
 
-test("an address in a status stays on one line, and the status reads the same", async () => {
+test("Status says one word, and the reason, with the address as typed, is the cell's tooltip", async () => {
   const user = userEvent.setup()
   discovered()
   addLab()
   render(<Found />)
 
   await enter(user, search(), LAB_1)
-  expect(statusOf(LAB_1)).toBe('Excluded in step 2: 10.10.30.0/24')
-  expect(within(statusWords(LAB_1)).getByText('10.10.30.0/24')).toHaveStyle({ whiteSpace: 'nowrap' })
+  expectStatus(LAB_1, 'Excluded', 'Excluded in step 2: 10.10.30.0/24')
+  expect(cellFromEnd(rowOf(LAB_1))).not.toHaveTextContent('10.10.30.0/24')
+  expect(cellFromEnd(rowOf(LAB_1))).toHaveTextContent(/^Excluded\s*Include$/)
 })
 
 test('the buttons that move a device are described by it: its hostname, else its address', async () => {
@@ -1302,73 +1321,75 @@ test.each([[true, false], [true, true], [false, false], [false, true]])(
     act(() => setNotesOn(notesOn))
 
     const widths = within(table()).getAllByRole('columnheader').map((h) => parseFloat(h.style.width))
-    expect(widths).toHaveLength(clusters ? 7 : 6)
+    expect(widths).toHaveLength(clusters ? 8 : 7)
     expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(100)
-    // Status is the widest of the columns with the notes off, and a column of its own size with them on.
-    // With the notes on and clusters the table is tight, and Status has its words' room (19%) and a little more.
-    expect(widths[widths.length - 1]).toBeGreaterThan(notesOn ? (clusters ? 19 : 20) : 22)
+    // Status has its words and a button beside them or under them, so it is never one of the narrowest.
+    expect(widths[widths.length - 1]).toBeGreaterThanOrEqual(14)
   },
 )
 
-// With the notes on, the step's column is 581px wide at a 1280px window (633px at 1366px), and a table
-// with a Cluster column has seven columns to fit in it. Each column needs the width of the longest word a
-// value can have, since a word is broken only when it does not fit, plus the cell's own padding. The words
-// are as the browser measured them at 13px, the table's font before the cluster column took the room:
-// IP its longest address (10.64.28.204), Hostname the Lab's "lab_camera_02", Vendor and model the APC
-// model "SMT1500RM2U", Answered to the first part of "snmp/acme-retail-v3", Cluster "Stores" and Status
-// "Communications" (in "Excluded by rule: MAC vendor Axis Communications").
-const COLUMN_AT_1280 = 581
+// With the notes on, the step's column is 581px wide at a 1280px window (633px at 1366px), and with them off
+// 990px (1038px); a table with a Cluster column has eight columns with the box's to fit. Each column needs
+// the width of the longest word a value can have, since a word is broken only when it does not fit, plus the
+// cell's own padding. The words are as the browser measured them at 13px: IP its longest address
+// (10.64.28.204), Hostname the Lab's "lab_camera_02", Vendor "Cradlepoint", Model "SMT1500RM2U" in
+// "Smart-UPS SMT1500RM2U", Answered to the first part of "snmp/acme-retail-v3", Cluster "Stores" and Status
+// "Monitored". Status needs 68px at least for the longest word of its buttons ("Monitor", with the button's
+// own room), whatever the table's font.
 const LONGEST_WORD_AT_13PX: Record<string, number> = {
-  Hostname: 92.6, IP: 79.7, 'Vendor and model': 94.8, 'Answered to': 76.2, Cluster: 39.1, Status: 101,
+  Hostname: 92.6, IP: 79.7, Vendor: 70.4, Model: 94.8, 'Answered to': 76.2, Cluster: 39.1, Status: 61.6,
+}
+const BUTTON_WORD = 68
+
+// A table's columns each have room for their longest word whole in `column` px, and the table asks for no
+// more than that, so it does not scroll sideways.
+function expectRoomForLongestWords(column: number) {
+  const scale = parseFloat(table().style.fontSize) / 13
+  const sidePadding = parseFloat(cellsOf(bodyRows()[0])[1].style.paddingLeft) * 2
+  for (const header of within(table()).getAllByRole('columnheader').slice(1)) {
+    const name = header.textContent ?? ''
+    const word = name === 'Status'
+      ? Math.max(LONGEST_WORD_AT_13PX[name] * scale, BUTTON_WORD)
+      : LONGEST_WORD_AT_13PX[name] * scale
+    const room = (parseFloat(header.style.width) / 100) * column
+    expect(room, `${name}'s room`).toBeGreaterThanOrEqual(word + sidePadding)
+  }
+  expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(column)
 }
 
-test('with the notes on and clusters, every column holds its longest word whole at 1280px', () => {
+function discoveredWith(clusters: boolean) {
   updateState(startSetup)
   updateState(connectInRegion)
   updateState(filledSample)
-  updateState((s) => withCluster(s, testCluster('hq', 'Headquarters', '10.10.24.0/24')))
+  if (clusters) updateState((s) => withCluster(s, testCluster('hq', 'Headquarters', '10.10.24.0/24')))
   updateState(startDiscovery)
   updateState(skipDiscovery)
-  render(<Found />)
-  act(() => setNotesOn(true))
+}
 
-  // The words scale with the table's font, and a cell keeps its padding on both sides.
-  const scale = parseFloat(table().style.fontSize) / 13
-  const sidePadding = parseFloat(cellsOf(bodyRows()[0])[1].style.paddingLeft) * 2
-  const headers = within(table()).getAllByRole('columnheader')
-  for (const header of headers.slice(1)) {
-    const name = header.textContent ?? ''
-    const room = (parseFloat(header.style.width) / 100) * COLUMN_AT_1280
-    expect(room, `${name}'s room`).toBeGreaterThanOrEqual(LONGEST_WORD_AT_13PX[name] * scale + sidePadding)
-  }
-  // The table asks for no more than the column has, so it does not scroll sideways.
-  expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(COLUMN_AT_1280)
+// "snmp/acme-" in the credential "SNMPv3 secret snmp/acme-retail-v3" broke in the middle at 1280px once when
+// Answered to had 88px, and the seven columns with a Cluster column asked for more than the step had.
+test.each([
+  [true, false, 581], [true, false, 633], [true, true, 581], [true, true, 633],
+  [false, false, 990], [false, false, 1038], [false, true, 990], [false, true, 1038],
+])('with the notes %s and clusters %s, every column holds its longest word whole in %spx', (notesOn, clusters, column) => {
+  discoveredWith(clusters)
+  render(<Found />)
+  act(() => setNotesOn(notesOn))
+  expect(within(table()).getAllByRole('columnheader')).toHaveLength(clusters ? 8 : 7)
+  expectRoomForLongestWords(column)
 })
 
-// The same for a setup with no clusters, whose table has six columns at 13px: "snmp/acme-" in the
-// credential "SNMPv3 secret snmp/acme-retail-v3" broke in the middle at 1280px when Answered to had 88px.
-test('with the notes on and no clusters, every column holds its longest word whole at 1280px', () => {
-  discovered()
+// The text and its padding follow the room: 13px with the notes off, 12px with them on, and 11px with them
+// on and a Cluster column, the table the step has least room for.
+test.each([
+  [false, false, '13px', '6px 10px'], [false, true, '13px', '6px 10px'],
+  [true, false, '12px', '6px 6px'], [true, true, '11px', '6px 5px'],
+])('with the notes %s and clusters %s the table has a font of %s and cells padded %s', (notesOn, clusters, font, padding) => {
+  discoveredWith(clusters)
   render(<Found />)
-  act(() => setNotesOn(true))
+  act(() => setNotesOn(notesOn))
 
-  const scale = parseFloat(table().style.fontSize) / 13
-  const sidePadding = parseFloat(cellsOf(bodyRows()[0])[1].style.paddingLeft) * 2
-  const headers = within(table()).getAllByRole('columnheader')
-  expect(headers).toHaveLength(6)
-  for (const header of headers.slice(1)) {
-    const name = header.textContent ?? ''
-    const room = (parseFloat(header.style.width) / 100) * COLUMN_AT_1280
-    expect(room, `${name}'s room`).toBeGreaterThanOrEqual(LONGEST_WORD_AT_13PX[name] * scale + sidePadding)
-  }
-  expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(COLUMN_AT_1280)
-})
-
-test('a table with no Cluster column keeps the font and padding it had', () => {
-  discovered()
-  render(<Found />)
-  act(() => setNotesOn(true))
-
-  expect(table()).toHaveStyle({ fontSize: '13px' })
-  expect(cellsOf(bodyRows()[0])[1]).toHaveStyle({ padding: '6px 10px' })
+  expect(table()).toHaveStyle({ fontSize: font })
+  expect(cellsOf(bodyRows()[0])[1]).toHaveStyle({ padding })
+  expect(within(table()).getAllByRole('columnheader')[1]).toHaveStyle({ padding })
 })

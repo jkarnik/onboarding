@@ -39,11 +39,15 @@ export type ExcludeShow = 'all' | 'monitored' | 'excluded' | 'shared' | 'ping-on
 // when its profile has SNMP off, 'ping-added' when it answers only ping and the customer chose it, and
 // 'not-monitored' when it answers only ping and nobody did; every other device is 'monitored'. `alsoBy`
 // is who else monitors a device that is monitored here, "Acme Retail – Lab" or "an agent outside your
-// setups", and null for any other row. `statusText` is what the Status column says: "SNMP and ping",
-// "Excluded by rule: hostname contains printer", "Excluded in step 2: 10.10.30.0/24", "Excluded by
-// you", "Also monitored by Acme Retail – Lab", "Ping only · moved by you", "Ping only · its profile has
-// SNMP off", "Ping only · added by you" or "Not monitored". `vendorModel` is the vendor and the model
-// in one column, like "Cisco ISR4451-X". `answeredTo` is the credential the device answered to ("SNMPv3
+// setups", and null for any other row. `statusWord` is all the Status column says: "Monitored" for a
+// device monitored here however it is (over SNMP and ping, with ping only, or with another agent too),
+// "Excluded" for one a rule, step 2 or the customer excludes, and "Not monitored" for a device that answers
+// only ping and nobody chose, which is neither. `statusText` is the reason behind the word, which the
+// table shows as the cell's tooltip: "SNMP and ping", "Excluded by rule: hostname contains printer",
+// "Excluded in step 2: 10.10.30.0/24", "Excluded by you", "Also monitored by Acme Retail – Lab", "Ping
+// only · moved by you", "Ping only · its profile has SNMP off", "Ping only · added by you" or "Not
+// monitored". `vendor` and `model` are the device's own, like "Cisco" and "ISR4451-X", a column each, and
+// both empty for a device that answers only ping. `answeredTo` is the credential the device answered to ("SNMPv3
 // user nr-poller", "SNMPv2c community 2": never a community string), null when it answers none and
 // for a device that answers only ping. `cluster` is the name of the cluster whose ranges hold its
 // address, null in none. `answersPing` is whether it answers ping (see deviceStatus.ts).
@@ -51,14 +55,27 @@ export interface ExcludeRow {
   id: string
   hostname: string
   ip: string
-  vendorModel: string
+  vendor: string
+  model: string
   kind: 'snmp' | 'ping-responder'
   status: 'monitored' | 'rule' | 'you' | 'ping-you' | 'ping-profile' | 'ping-added' | 'not-monitored'
+  statusWord: StatusWord
   statusText: string
   alsoBy: string | null
   answeredTo: string | null
   cluster: string | null
   answersPing: boolean
+}
+
+// The word the Status column says: Monitored or Excluded, and for a device that answers only ping and
+// nobody chose, which is neither, "Not monitored".
+export type StatusWord = 'Monitored' | 'Excluded' | 'Not monitored'
+
+// The word for a status: the two that exclude say Excluded, an unchosen device that answers only ping says
+// that it is not monitored, and every other, ping only included, says Monitored.
+function statusWordOf(status: ExcludeRow['status']): StatusWord {
+  if (status === 'rule' || status === 'you') return 'Excluded'
+  return status === 'not-monitored' ? 'Not monitored' : 'Monitored'
 }
 
 // Asked with no map, nothing is shared.
@@ -149,15 +166,21 @@ function answeredToOf(s: NetworkAgentState, device: Readonly<Device>): string | 
   return credential === undefined ? null : answeredToLabel(answered, credential)
 }
 
+// A status with the word the column says for it.
+function withWord<T extends Pick<ExcludeRow, 'status'>>(parts: T): T & Pick<ExcludeRow, 'statusWord'> {
+  return { ...parts, statusWord: statusWordOf(parts.status) }
+}
+
 // The row of one device found.
 function rowOf(s: NetworkAgentState, device: Readonly<Device>, alsoBy: AlsoBy): ExcludeRow {
   return {
     id: device.id,
     hostname: device.hostname,
     ip: device.ip,
-    vendorModel: `${device.vendor} ${device.model}`,
+    vendor: device.vendor,
+    model: device.model,
     kind: 'snmp',
-    ...statusOf(s, device, device, alsoBy),
+    ...withWord(statusOf(s, device, device, alsoBy)),
     answeredTo: answeredToOf(s, device),
     cluster: deviceCluster(device, s)?.name ?? null,
     answersPing: answersPing(device, s),
@@ -172,9 +195,10 @@ function responderRowOf(s: NetworkAgentState, responder: Readonly<PingResponder>
     id: responder.id,
     hostname: responder.ip,
     ip: responder.ip,
-    vendorModel: '',
+    vendor: '',
+    model: '',
     kind: 'ping-responder',
-    ...statusOf(s, subject, null, alsoBy),
+    ...withWord(statusOf(s, subject, null, alsoBy)),
     answeredTo: null,
     cluster: deviceCluster(responder, s)?.name ?? null,
     answersPing: answersPing(subject, s),
@@ -210,14 +234,14 @@ function countsOf(rows: readonly ExcludeRow[]): Record<ExcludeShow, number> {
 }
 
 // Whether a search finds a row: its text, already trimmed and in lower case, is in the hostname,
-// the IP address, or the vendor and model of the row, in any case. Each column is looked at on its
-// own, so a search never runs from the end of one column into the start of the next, and the status
-// is not looked at.
+// the IP address, or the vendor and model of the row, in any case. The vendor and the model are searched
+// as one text, as they read together ("cisco isr4451"), and the three are looked at on their own, so a
+// search never runs from the end of one into the start of the next, and the status is not looked at.
 function searchFinds(row: ExcludeRow, needle: string): boolean {
   return (
     row.hostname.toLowerCase().includes(needle) ||
     row.ip.toLowerCase().includes(needle) ||
-    row.vendorModel.toLowerCase().includes(needle)
+    `${row.vendor} ${row.model}`.toLowerCase().includes(needle)
   )
 }
 
@@ -383,6 +407,18 @@ export function movedIds(
   alsoBy: AlsoBy = NOT_SHARED,
 ): ReadonlySet<string> {
   return tableOf(s, alsoBy).moved
+}
+
+// The ids of the devices monitored with ping only that nobody excludes: those the customer moved, those
+// whose profile has SNMP off and those that answer only ping and were chosen. The rows that say "Ping
+// only" in their Answered to cell. As with `movedIds`, it is asked of the devices and not of the words of
+// the row, which may say "Also monitored by …" in their place. Worked out once for the state and the map of
+// shared devices, and shared, so it is read-only.
+export function pingOnlyIds(
+  s: NetworkAgentState,
+  alsoBy: AlsoBy = NOT_SHARED,
+): ReadonlySet<string> {
+  return tableOf(s, alsoBy).pingOnly
 }
 
 // The ids of the devices that answer only ping and that the customer chose to monitor with ping only, and
