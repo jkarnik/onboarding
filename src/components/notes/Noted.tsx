@@ -56,6 +56,11 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 // layout also decides whether the card shows under the element at all. Notes off: no pin and no
 // card, and nothing else about the screen changes.
 //
+// `withNote={false}` is for a block that has to be on the page before its note applies, such as a live
+// region, which a screen reader announces only if it was there before the words: the box and the
+// content stay, laid out as with the notes off and with no pin, card or number, and the note comes in the
+// same box when `withNote` turns true, with the content not mounted anew.
+//
 // The pin takes no clicks, but it does cover the box's top right corner. A control that sits there
 // is better noted `inline`, so that its pin stands beside it and not over it.
 //
@@ -82,13 +87,15 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 // - A Noted inside a Modal shows only its pin on a wide page, because its card goes to the page's
 //   rail, behind the dialog. It gets its card under the element if the dialog has a `NotesLayout`
 //   of its own.
-export function Noted({ note, inline = false, stacked = false, children }: {
+export function Noted({ note, inline = false, stacked = false, withNote = true, children }: {
   note: Note
   inline?: boolean
   stacked?: boolean
+  withNote?: boolean
   children: ReactNode
 }) {
-  const on = useNotesOn()
+  // A block with no note yet is as if the notes were off for it alone.
+  const on = useNotesOn() && withNote
   const layout = useNotesLayout()
   const id = useId()
   const box = useRef<HTMLElement | null>(null)

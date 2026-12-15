@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialAccount } from '../data/initialState'
 import {
@@ -40,12 +41,12 @@ const elsewhere = () => screen.getByTestId('elsewhere')
 // the visit comes with: step 2 passes { focus: 'monitor' } when its button opens the summary.
 function renderPage(arrival?: unknown) {
   return render(
-    <MemoryRouter initialEntries={[{ pathname: SETUP_SUMMARY_PATH, state: arrival }]}>
+    <TestRouter initialEntries={[{ pathname: SETUP_SUMMARY_PATH, state: arrival }]}>
       <Routes>
         <Route path={SETUP_SUMMARY_PATH} element={<SetupSummaryPage />} />
         <Route path="*" element={<Elsewhere />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -467,12 +468,12 @@ test('a visit made by navigating here with the state, as step 2 does, moves the 
   const user = userEvent.setup()
   updateState(() => running())
   render(
-    <MemoryRouter initialEntries={['/network-agent/setup/monitor']}>
+    <TestRouter initialEntries={['/network-agent/setup/monitor']}>
       <Routes>
         <Route path={SETUP_SUMMARY_PATH} element={<SetupSummaryPage />} />
         <Route path="*" element={<StepTwo />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
   expect(screen.queryByRole('heading', { name: 'Setup summary' })).not.toBeInTheDocument()
 

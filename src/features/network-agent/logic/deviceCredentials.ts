@@ -240,8 +240,8 @@ function listedCredential(s: NetworkAgentState, owner: string | null, id: string
 // matches the baseline kept, as discovery found its devices (answersToCredential in discovery.ts).
 // The credential may be gone from step 2 since, so it is named from its match, a community by its
 // place in the baseline's list and a user by its name, unless step 2 still lists it kept in a secret
-// manager, which names it by its secret as answeredToLabel does. Null when the device accepted none, and for a
-// baseline that kept no matches or none at all (a save made before they were kept).
+// manager, which names it by its secret as answeredToLabel does. Null when the device accepted none,
+// and for a baseline that kept no matches or none at all (a save made before they were kept).
 export function answerAtBaseline(device: Device, s: NetworkAgentState): Answer | null {
   const { baseline } = s.golive
   const matches = baseline?.credentialMatches

@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import {
-  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
-} from '../data/networkAgentStore'
+import { getState, initialState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
+import { reload } from '../testing'
 import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } from '../types'
 import type { SnmpCredential } from './credentials'
 import {
@@ -535,7 +534,7 @@ test.each<[string, string, string]>([
   expect(profileNameOf(found[0], s.drafts)).toBe(profileName)
 })
 
-// The profile name of the device found at this address, as step 4's rows show it.
+// The profile name of the device found at this address, as profileNameOf gives it.
 function profileNameAt(s: NetworkAgentState, ip: string): string {
   const device = foundDevices(s).find((d) => d.ip === ip)
   if (device === undefined) throw new Error(`no device found at ${ip}`)
@@ -878,16 +877,6 @@ test("a model outside the scan doesn't hold the banner back", () => {
     'Discovery finished: 7,440 devices found · 7,190 answer SNMP · 250 answer ping only. 2 device models are getting profiles drafted automatically',
   )
 })
-
-// A reload: what the store saved is read again, as the store does when the page opens. Resetting
-// first drops the copy the store keeps in memory, so the next read is a real load of the string.
-function reload(): NetworkAgentState {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
-  resetNetworkAgent()
-  getState()
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  return getState()
-}
 
 test('a reload part of the way through keeps the tick, and discovery carries on from it', () => {
   updateState(startSetup)

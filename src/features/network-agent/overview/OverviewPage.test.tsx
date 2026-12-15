@@ -1,9 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import {
-  MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams,
-} from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateSetup, updateState,
@@ -41,7 +40,7 @@ function StepStub() {
 
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <TestRouter initialEntries={[path]}>
       <Routes>
         <Route path="/network-agent" element={<OverviewPage />} />
         <Route path="/network-agent/setup/:step" element={<StepStub />} />
@@ -52,7 +51,7 @@ function renderAt(path: string) {
       </Routes>
       <Where />
       <BrowserBack />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

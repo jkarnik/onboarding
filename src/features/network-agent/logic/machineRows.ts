@@ -161,9 +161,12 @@ export interface FleetMachineRow {
 // What the share of a machine says while its work is paused for its own upgrade.
 export const PAUSED_FOR_UPGRADE = 'paused for its upgrade'
 
-// What the row of a machine that holds no role says: a machine the setup has not given a role yet, as
-// a saved fleet can have, or a cluster's failed machine whose place the failover machine stands in at,
-// or another of the cluster's machines has taken.
+// What the row of a machine that holds no role says: a cluster's machine left over, beyond what its
+// cluster needs, which waits with no role until the cluster needs it (settleRoles, roles.ts); a
+// cluster's failed machine whose place another machine of the cluster has taken, which ends the
+// takeover and leaves it in no role (handBack, roles.ts); or a machine that the roles of a saved fleet
+// do not list. A cluster's failed machine whose place the failover machine still stands in at is not
+// one of these: it reads its role through roleHeldBy.
 const NO_ROLE = 'No role yet'
 const NO_SHARE = 'none'
 
@@ -174,9 +177,10 @@ const NO_FIGURES = {
 }
 
 // The role a machine holds, or for a cluster's machine that has failed and whose place the failover
-// machine stands in at (clusterStandIns, roles.ts), the role it had there: such a machine waits offline in
-// no role, as a cluster's machine never takes failover. Null for a machine that has none, which only a
-// saved fleet can have.
+// machine stands in at (clusterStandIns, roles.ts), the role it had there: such a machine waits
+// offline in no role, as a cluster's machine never takes failover. Null for a machine that has none: a
+// cluster's machine left over beyond what the cluster needs, or one that the roles of a saved fleet
+// do not list.
 function roleHeldBy(s: NetworkAgentState, name: string): MachineRole | null {
   const held = roleOf(s, name)
   if (held !== null) return held.role

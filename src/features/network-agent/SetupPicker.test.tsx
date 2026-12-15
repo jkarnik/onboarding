@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom'
+import { useLocation, useNavigationType } from 'react-router-dom'
+import { TestRouter } from '../../test/router'
 import { NotesLayout } from '../../components/notes/NotesLayout'
 import { getAccount, getState, updateAccount } from './data/networkAgentStore'
 import { pickSetup, renameSetup, startNewSetup } from './logic/setups'
@@ -19,17 +20,14 @@ function Where() {
 
 const where = () => screen.getByTestId('where').textContent
 
-// Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
-
 // The picker as a Network Agent page shows it, inside the notes layout the page has, on the Profiles
 // page. The pages that place it have their own tests, so the page itself is not drawn here.
 function renderPicker() {
   return render(
-    <MemoryRouter initialEntries={['/network-agent/profiles']} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={['/network-agent/profiles']}>
       <NotesLayout><SetupPicker /></NotesLayout>
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../test/router'
 import { setNotesOn } from '../../components/notes/notesStore'
 import { getState, updateState } from './data/networkAgentStore'
 import { SAMPLE_CREDENTIALS, SAMPLE_SECRET } from './data/sampleData'
@@ -49,7 +50,6 @@ beforeEach(() => {
   setNotesOn(false)
 })
 
-const FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
 const PROFILES = '/network-agent/profiles'
 const STEPS = SETUP_STEPS.map(({ key }) => key)
 // The draft whose pull request is #482, in use and not yet merged, so its screen has View pull request
@@ -60,7 +60,7 @@ const DRAFT = draftedProfilePath('ruckus-icx-8200-48pf', PROFILES)
 function open(state: NetworkAgentState, path: string) {
   updateState(() => state)
   return render(
-    <MemoryRouter initialEntries={[path]} future={FUTURE}>
+    <TestRouter initialEntries={[path]}>
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
         <Route path={SETUP_SUMMARY_PATH} element={<SetupSummaryPage />} />
@@ -69,7 +69,7 @@ function open(state: NetworkAgentState, path: string) {
         <Route path={OVERVIEW_PATH} element={<OverviewPage />} />
         <Route path={FLOW_PATH} element={<FlowPage />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

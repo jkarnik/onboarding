@@ -4,7 +4,7 @@ import { booleanOr, isOneOf, isRecord, tickCountOr } from './normalizeHelpers'
 import { DRAFT_MODELS } from './profiles'
 
 // The drafts part of the saved state: where each model with no profile is in the automatic profile
-// pipeline of step 5. The rules every normalizer follows are in normalize.ts.
+// pipeline of unrecognized devices. The rules every normalizer follows are in normalize.ts.
 
 // The values a saved stage may hold. The list is built from a record keyed by its type, so a stage
 // added to the type and left out of the record fails to compile. A list typed out by hand would

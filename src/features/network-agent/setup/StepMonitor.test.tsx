@@ -1,7 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
@@ -12,6 +13,7 @@ import { addCredential, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { trapsInForce } from '../logic/traps'
 import { connectInRegion, filledSample, liveOver, testCluster, withCluster } from '../logic/testStates'
+import { boxOfPin, pin } from '../testing'
 import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
 
@@ -397,19 +399,18 @@ const saveButton = () => screen.getByRole('button', { name: 'Save changes' })
 const discoverButton = () => screen.getByRole('button', { name: 'Discover the new ranges' })
 const discardButton = () => screen.getByRole('button', { name: 'Discard changes' })
 const noDiscard = () => expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument()
-
-// Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
+// The line a live footer gives under its buttons: the next row of the footer, after the box of its buttons.
+const lineUnder = (button: HTMLElement) => button.parentElement?.nextElementSibling
 
 // Step 2 of the sample demo with monitoring started and discovery done over its three /16 ranges, so
 // the answers on the screen are the ones in force and there is nothing to save yet.
 function renderLive(onContinue: () => void = () => {}, onBack: () => void = () => {}) {
   updateState(() => liveOver())
   return render(
-    <MemoryRouter initialEntries={[STEP_2]} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={[STEP_2]}>
       <StepMonitor onBack={onBack} onContinue={onContinue} />
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -537,7 +538,7 @@ test('after go live, the button follows the ranges as they are typed and taken o
 // With nothing that can be saved, Continue is held back as it is before go live, by the same reason: the
 // step can't be saved while it can't start a discovery. It is off with aria-disabled and not the disabled
 // attribute, because Discard changes hands the focus to this button and a disabled one can't hold it.
-test('after go live, a step 2 that cannot be saved holds Continue back with the reason beside it', async () => {
+test('after go live, a step 2 that cannot be saved holds Continue back with the reason under it', async () => {
   const user = userEvent.setup()
   renderLive()
 
@@ -547,7 +548,7 @@ test('after go live, a step 2 that cannot be saved holds Continue back with the 
   expect(isOff(continueButton())).toBe(true)
   expect(continueButton()).toHaveStyle({ opacity: '0.5' })
   expect(screen.getByText(NEED_TARGET)).toHaveStyle({ color: 'var(--muted)' })
-  expect(continueButton().nextElementSibling).toBe(screen.getByText(NEED_TARGET))
+  expect(lineUnder(continueButton())).toBe(screen.getByText(NEED_TARGET))
   expect(continueButton()).toHaveAccessibleDescription(NEED_TARGET)
 })
 
@@ -647,7 +648,7 @@ test('after go live, a changed volume is saved without a scan, and putting it ba
   await user.clear(flowBox())
   await enter(user, flowBox(), '15,000')
   expect(saveButton()).toBeEnabled()
-  // The line beside it names the change, from the volume saved to the one typed.
+  // The line under it names the change, from the volume saved to the one typed.
   expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Expected flow: 12,000 → 15,000 records a second.`)
 
   await user.clear(flowBox())
@@ -674,14 +675,16 @@ test('after go live a change is saved from the footer, with its line and Discard
   renderLive(onContinue)
   await REMOVE_RANGE(user)
 
-  // The footer: Back, then the main button in place of Continue, the line saying what pressing does, and
-  // Discard changes beside it.
+  // The footer is two rows: Back, then the main button in place of Continue with Discard changes beside
+  // it, and under those the line saying what pressing does, on the right.
   const footer = backButton().parentElement as HTMLElement
   expect(within(footer).getAllByRole('button')).toEqual([backButton(), saveButton(), discardButton()])
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
   const line = screen.getByText(`${APPLIES} Stops monitoring 10.200.0.0/16.`)
-  expect(saveButton().nextElementSibling).toBe(line)
-  expect(line.nextElementSibling).toBe(discardButton())
+  expect(saveButton().nextElementSibling).toBe(discardButton())
+  expect(saveButton().parentElement).toBe(discardButton().parentElement)
+  expect([...footer.children]).toEqual([backButton(), saveButton().parentElement, line])
+  expect(line).toHaveStyle({ flexBasis: '100%', textAlign: 'right' })
   expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Stops monitoring 10.200.0.0/16.`)
 
   await user.click(saveButton())
@@ -779,7 +782,7 @@ test('a community edit with a flow change shows both, and Discard puts the flow 
 })
 
 // Once live, the button that applies step 2's change is off while a credential in step 2 is unfinished, with
-// the reason beside it: applying would drop the credential, and the devices that answered to it would answer
+// the reason under it: applying would drop the credential, and the devices that answered to it would answer
 // to nothing. Start discovery's rule (one complete credential is enough) is not this one, so its words are not.
 const UNFINISHED = 'Finish or remove the unfinished SNMP credential.'
 const UNFINISHED_MANY = 'Finish or remove the unfinished SNMP credentials.'
@@ -791,7 +794,7 @@ test('Save changes is off, with its reason, while one credential is unfinished b
 
   await user.clear(communityBox())
   expect(isOff(saveButton())).toBe(true)
-  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  expect(lineUnder(saveButton())).toBe(screen.getByText(UNFINISHED))
   expect(screen.queryByText(NEED_CREDENTIAL)).not.toBeInTheDocument()
   const before = getState()
   await user.click(saveButton())
@@ -812,10 +815,10 @@ test('with two credentials unfinished the reason says credentials, and goes once
   await addEmptyCommunity(user)
 
   expect(isOff(saveButton())).toBe(true)
-  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED_MANY))
+  expect(lineUnder(saveButton())).toBe(screen.getByText(UNFINISHED_MANY))
 
   await user.click(screen.getByRole('button', { name: 'Remove SNMPv2c community 3' }))
-  expect(saveButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  expect(lineUnder(saveButton())).toBe(screen.getByText(UNFINISHED))
   await enter(user, communityBox(), 'acme-rw-4Tn8')
   expect(isOff(saveButton())).toBe(false)
   expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument()
@@ -829,7 +832,7 @@ test('Discover the new ranges has the same gate and reason as Save changes', asy
   await addEmptyCommunity(user)
 
   expect(isOff(discoverButton())).toBe(true)
-  expect(discoverButton().nextElementSibling).toBe(screen.getByText(UNFINISHED))
+  expect(lineUnder(discoverButton())).toBe(screen.getByText(UNFINISHED))
   const before = getState()
   await user.click(discoverButton())
   expect(getState()).toBe(before)
@@ -899,7 +902,7 @@ test('a step 2 that cannot be saved can still be dropped, and the focus lands on
   const main = continueButton()
 
   expect(isOff(main)).toBe(true)
-  expect(main.nextElementSibling).toBe(screen.getByText(NEED_TARGET))
+  expect(lineUnder(main)).toBe(screen.getByText(NEED_TARGET))
   await user.click(discardButton())
 
   expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
@@ -939,22 +942,22 @@ test('before the first discovery there is no Discard changes and no line about w
   expect(screen.queryByText(/Applies at once/)).not.toBeInTheDocument()
 })
 
-// What pressing does: while the button is on, the words beside it are one quiet line saying so.
+// What pressing does: while the button is on, the words under it are one quiet line saying so.
 const mainButton = () => screen.getByRole('button', { name: /^(Save changes|Discover the new ranges)$/ })
 
 test.each([
   ['a range is added', ADD_RANGE, `Scans ${NEW_RANGE}.`],
   ['a range is taken out', REMOVE_RANGE, 'Stops monitoring 10.200.0.0/16.'],
   ['syslog is turned off', SYSLOG_OFF, 'Stops collecting syslog.'],
-])('when %s, the line beside the button says what pressing does', async (_change, change, words) => {
+])('when %s, the line under the buttons says what pressing does', async (_change, change, words) => {
   const user = userEvent.setup()
   renderLive()
   await change(user)
 
   const line = screen.getByText(`${APPLIES} ${words}`)
-  // Quiet, right after the button, which points to it.
-  expect(line).toHaveStyle({ color: 'var(--muted)', fontSize: '13px' })
-  expect(mainButton().nextElementSibling).toBe(line)
+  // Quiet, under the buttons and on the right, and the button points to it.
+  expect(line).toHaveStyle({ color: 'var(--muted)', fontSize: '13px', textAlign: 'right' })
+  expect(lineUnder(mainButton())).toBe(line)
   expect(mainButton()).toHaveAccessibleDescription(`${APPLIES} ${words}`)
 })
 
@@ -1001,10 +1004,10 @@ function renderDiscovered(onContinue: () => void = () => {}) {
   updateState(startDiscovery)
   updateState(skipDiscovery)
   return render(
-    <MemoryRouter initialEntries={[STEP_2]} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={[STEP_2]}>
       <StepMonitor onBack={() => {}} onContinue={onContinue} />
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -1189,9 +1192,6 @@ function renderNoted() {
   )
 }
 
-const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
-const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
@@ -1263,4 +1263,38 @@ test('notes off takes the four notes away and leaves step 2 as it was', async ()
   expect(box).toHaveValue('10.10.5.0/24')
   expect(rulesCard()).toBeInTheDocument()
   expect(screen.getByRole('group', { name: TRAPS_QUESTION })).toBeInTheDocument()
+})
+
+// The margin under an element, in px. None set reads as 0.
+const spaceBelow = (el: HTMLElement) => parseFloat(getComputedStyle(el).marginBottom) || 0
+
+// A note's card follows what it notes inside the note's box, so a margin on the last section in the box would
+// sit between the section and its card (20px off, where a card sits 8px under what it notes, as the volumes'
+// does). The 20px under the box is on a box outside the note instead, which puts it after the card. The two
+// ranges cards share a box, so the 20px between them stays inside it, on the first.
+test('the space under the ranges and the credentials is outside their notes, and notes off keeps it', () => {
+  renderStep()
+  const panel = (name: string) =>
+    screen.getByRole('heading', { level: 3, name }).closest('section') as HTMLElement
+  const targets = panel('IP ranges and individual IPs')
+  const exclusions = panel('Exclude IP ranges (optional)')
+  const credentials = panel('SNMP credentials to try, in order')
+  const rangesNote = exclusions.parentElement as HTMLElement
+  const credentialsNote = credentials.parentElement as HTMLElement
+
+  expect(targets.parentElement).toBe(rangesNote)
+  expect(within(rangesNote).getByRole('note', { name: /^Note \d+: Never scan and IP exclusions$/ })).toBeInTheDocument()
+  expect(within(credentialsNote).getByRole('note', { name: /^Note \d+: SNMP credentials$/ })).toBeInTheDocument()
+  for (const [last, note] of [[exclusions, rangesNote], [credentials, credentialsNote]]) {
+    expect(spaceBelow(last)).toBe(0)
+    expect(spaceBelow(note)).toBe(0)
+    expect(spaceBelow(note.parentElement as HTMLElement)).toBe(20)
+  }
+  expect(spaceBelow(targets)).toBe(20)
+
+  // Notes off take the pins and the cards away, and the space stays where it was.
+  act(() => setNotesOn(false))
+  expect(spaceBelow(targets)).toBe(20)
+  expect(spaceBelow(rangesNote.parentElement as HTMLElement)).toBe(20)
+  expect(spaceBelow(credentialsNote.parentElement as HTMLElement)).toBe(20)
 })

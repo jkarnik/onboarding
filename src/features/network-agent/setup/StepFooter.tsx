@@ -31,6 +31,21 @@ const ONWARD_NOTED: CSSProperties = { ...ONWARD, alignItems: 'baseline' }
 // in step 2.
 const MESSAGE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
+// The same words as a row of their own under the buttons, for a step whose words can run long: the whole
+// width of the footer, so they wrap there and not in the room beside Back, and their text on the right,
+// under Continue's side.
+const MESSAGE_BELOW: CSSProperties = { ...MESSAGE, flexBasis: '100%', textAlign: 'right' }
+
+// The row for that: Back and the buttons share one row where they fit, with at least 4 px between them, and
+// where they don't the footer wraps into three clean rows: Back, the buttons pushed to the right, and the
+// line. In step 2 with the notes on, Back to setup summary (201 px), the gap and the two buttons (372 px) need
+// 577 px. The section is 583 px at a 1280 px screen and 635 px at 1366; a classic 17 px scrollbar takes 10 px
+// of that (573 px and 625 px). So the two rows hold from about 1270 px of screen with overlay scrollbars and
+// from about 1286 px with classic ones, and at 1280 px with a classic scrollbar the buttons go under Back.
+// Fitting there too would take narrower buttons or other words, and the shared Button has no narrower size.
+const { gap: FOOTER_GAP, ...FOOTER_FRAME } = FOOTER
+const FOOTER_LINE_BELOW: CSSProperties = { ...FOOTER_FRAME, rowGap: FOOTER_GAP, columnGap: 4 }
+
 // What the Back button says. The page chooses it and the steps don't know of it: once monitoring has
 // started, Back returns to the setup summary and not to the step before, and a button that goes somewhere
 // other than back one step says where. A footer with no page around it says plain "Back".
@@ -57,6 +72,10 @@ interface Props {
   // Continue, as step 2 does once the first discovery is done: Discard changes takes itself off the page,
   // and the focus with it, at a moment when Continue may be off.
   holdFocus?: boolean
+  // Put the words beside Continue (the reason or the note) on a row under the buttons, right-aligned, in
+  // place of beside them. Step 2 once live asks for it: with Continue and Discard changes on one row, the
+  // line under them keeps the footer to two rows. A step that pins a note on Continue does not use it.
+  lineBelow?: boolean
 }
 
 // Back and Continue for every setup step, so each step ends the same way. Back is never held back.
@@ -68,12 +87,16 @@ interface Props {
 // so a step that hands it the focus finds it by what it is and not by where it stands.
 export function StepFooter({
   onBack, onContinue, continueLabel = 'Continue', reason, note, continueNote, extra, holdFocus = false,
+  lineBelow = false,
 }: Props) {
   const messageId = useId()
   const backLabel = useContext(BackLabelContext)
   const message = reason || note
   const off = Boolean(reason)
   const noted = Boolean(onContinue && continueNote)
+  const words = message && (
+    <span id={messageId} style={lineBelow ? MESSAGE_BELOW : MESSAGE}>{message}</span>
+  )
   const button = (
     <Button
       data-continue=""
@@ -87,19 +110,20 @@ export function StepFooter({
   )
 
   return (
-    <div style={noted ? FOOTER_NOTED : FOOTER}>
+    <div style={noted ? FOOTER_NOTED : lineBelow ? FOOTER_LINE_BELOW : FOOTER}>
       <Button variant="ghost" onClick={onBack}>{backLabel}</Button>
       {(onContinue || extra) && (
         <div style={noted ? ONWARD_NOTED : ONWARD}>
           {onContinue && (
             <>
               {continueNote ? <Noted note={continueNote} inline>{button}</Noted> : button}
-              {message && <span id={messageId} style={MESSAGE}>{message}</span>}
+              {!lineBelow && words}
             </>
           )}
           {extra}
         </div>
       )}
+      {onContinue && lineBelow && words}
     </div>
   )
 }

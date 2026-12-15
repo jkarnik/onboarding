@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { NETWORK_AGENT_KEY, getAccount, getState } from '../data/networkAgentStore'
 import { initialState } from '../data/initialState'
 import { SAMPLE_EXCLUSION_RULES } from '../data/sampleData'
@@ -12,7 +12,6 @@ import { StepMonitor } from './StepMonitor'
 
 beforeEach(() => localStorage.clear())
 
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
 const COUNT_LINE = '9,870 to monitor · 344 excluded'
 const ALSO_EXCLUDED = 'Also excluded: 64 devices in 10.10.30.0/24, set in step 2.'
 
@@ -46,9 +45,9 @@ test('a save from before 2026-11-30, with every kind of rule made in step 2, loa
 
   // Step 2's card lists the range alone, with what it removes.
   const monitor = render(
-    <MemoryRouter initialEntries={['/network-agent/setup/monitor']} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={['/network-agent/setup/monitor']}>
       <StepMonitor onBack={() => {}} onContinue={() => {}} />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   expect(linesOf(cardOf('Exclude IP ranges (optional)'))).toEqual([
     'IP range 10.10.30.0/24 · removes 64 devices',

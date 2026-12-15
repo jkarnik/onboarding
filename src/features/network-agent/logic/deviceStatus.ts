@@ -20,11 +20,11 @@ import { inTargets, ipToNumber, parseTargets } from './targets'
 // told apart the same way, by its id. Further down, a device's status for the Overview: online,
 // offline, or unknown while the machine that polls it has failed (deviceStatus), which devices
 // each machine polls (devicesPolledBy) and which devices each device problem of the Overview is about
-// (deviceProblemLists). That part reads the roles, the plan and the devices
-// monitored, so this file now imports the logic of the feature and not only types: it may import
-// nothing that imports it back. It is imported by excludeRows.ts (the setup screens), failover.ts and
-// fleetAlerts.ts (the banners and alerts), the Overview's devices line and the Demo's controls. Last come the Demo's two device events (takeDevicesOffline, stopSnmpOnDevices), which write
-// the lists above. Every function here is pure.
+// (deviceProblemLists). That part reads the roles, the plan and the devices monitored, so this file now
+// imports the logic of the feature and not only types: it may import nothing that imports it back. It
+// is imported by excludeRows.ts (the setup screens), failover.ts and fleetAlerts.ts (the banners and
+// alerts), the Overview's devices line and the Demo's controls. Last come the Demo's two device events
+// (takeDevicesOffline, stopSnmpOnDevices), which write the lists above. Every function here is pure.
 
 // The two firewalls of the first data center that never answer ping, by hostname.
 export const NO_PING_HOSTNAMES: readonly string[] = ['TX-DAL-DC01-FW1', 'TX-DAL-DC01-FW2']

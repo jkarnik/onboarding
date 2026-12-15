@@ -875,7 +875,11 @@ test("the Demo's devices wait for monitoring to start and for a cluster that has
 // that refuse it are still a problem: the same one, in the same words, as while it waits (07, Task
 // 9-iii). Data center's setup, live, has the failover machine, -24; its first cluster machine and the
 // setup's first SNMP polling machine each fail. A failed setup machine waits offline in the failover
-// list and isn't polling, so it is not the address the problem names.
+// list and isn't polling, so it is not the address the problem names. The words differ with the place
+// the machine stands in at (C11, below): at a cluster's place it stands in, as while it waits; at a
+// setup machine's place it took over.
+const TOOK_OVER = "which took over a failed machine's place"
+
 test('the devices that refuse the failover machine stay a problem while it stands in for a failed machine', () => {
   const waiting = refuseFailoverSample(dcLive())
   const [before] = refusing(waiting)
@@ -888,9 +892,58 @@ test('the devices that refuse the failover machine stay a problem while it stand
     const up = (machine: string) => standing.machines.find((m) => m.name === machine)?.status === 'connected'
     expect(standing.recovery.takeovers.map(({ by }) => by), name).toEqual([nameOf(24)])
     expect(standing.fleet.roles.failover.filter(up), name).toEqual([])
-    expect(refusing(standing), name).toEqual([before])
-    expect(problems(standing).filter(({ accessList }) => accessList), name).toEqual([before])
+    // The same devices, listed the same way, whichever place it stands in at.
+    expect(refusing(standing), name).toEqual([
+      { ...before, text: expect.stringMatching(/^12 devices in Data center don't accept SNMP/) },
+    ])
+    expect(problems(standing).filter(({ accessList }) => accessList), name).toEqual(refusing(standing))
   }
+})
+
+// C11 (07's phase end, m1): "stands in" is said of a failover machine that waits or stands in at a
+// cluster's place. A machine that took a failed setup machine's place took over, and the problem says so.
+test("a failover machine that stands in at a cluster's place or waits keeps the problem's words", () => {
+  const waiting = refuseFailoverSample(dcLive())
+  const [before] = refusing(waiting)
+  expect(before.text).toBe(
+    `12 devices in Data center don't accept SNMP from the failover machine (10.21.0.24). ` +
+    'Add it to their access lists, or they go unpolled while it stands in.')
+  const standing = refuseFailoverSample(failMachine(dcLive(), clusterMachines(waiting, 'data-center')[0]))
+  const [takeover] = standing.recovery.takeovers
+  expect(placeClusters(standing, takeover.role, takeover.slot)).toEqual(['data-center'])
+  expect(refusing(standing)).toEqual([before])
+})
+
+test("a failover machine that took over a failed setup machine's place says it took over", () => {
+  const dc = dcLive()
+  const failed = dc.fleet.roles.snmp[0]
+  const s = refuseFailoverSample(failMachine(dc, failed))
+  expect(s.recovery.takeovers).toMatchObject([{ failed, by: nameOf(24), role: 'snmp', slot: 0 }])
+  expect(placeClusters(s, 'snmp', 0)).toEqual([])
+  expect(refusing(s).map(({ text }) => text)).toEqual([
+    `12 devices in Data center don't accept SNMP from the failover machine (10.21.0.24), ${TOOK_OVER}. ` +
+    "Add it to their access lists, or it can't poll them.",
+  ])
+})
+
+test('one device that refuses a machine that took over is said in the singular', () => {
+  const s0 = failMachine(dcLive(), dcLive().fleet.roles.snmp[0])
+  const [device0] = loadsInCluster(s0, 'data-center').filter(({ mode }) => mode === 'snmp')
+  const s = withEvents(s0, { refuseFailover: [device0.device.id] })
+  expect(refusing(s).map(({ text }) => text)).toEqual([
+    `1 device in Data center doesn't accept SNMP from the failover machine (10.21.0.24), ${TOOK_OVER}. ` +
+    "Add the machine to its access list, or the machine can't poll it.",
+  ])
+})
+
+test("with no cluster in force the machine that took over is said without a place", () => {
+  // The presenter's fleet: -23 is its failover machine, and -01 polls SNMP at a setup place.
+  const s = refuseFailoverSample(failMachine(startedFleet(), ONE))
+  expect(s.recovery.takeovers).toMatchObject([{ failed: ONE, by: FAILOVER }])
+  expect(refusing(s).map(({ text }) => text)).toEqual([
+    `${REFUSING} devices don't accept SNMP from the failover machine (10.21.0.23), ${TOOK_OVER}. ` +
+    "Add it to their access lists, or it can't poll them.",
+  ])
 })
 
 // A cluster removed after go live (spec §4, "Editing later", 09 Task 2): the machines named only for

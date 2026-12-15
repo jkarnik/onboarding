@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { updateState } from '../data/networkAgentStore'
 import { startSetup } from '../logic/setup'
 import { BackToSetupLink } from './BackToSetupLink'
@@ -11,9 +11,9 @@ beforeEach(() => localStorage.clear())
 // empty container is a link that is not shown.
 function renderLink() {
   return render(
-    <MemoryRouter>
+    <TestRouter>
       <BackToSetupLink />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

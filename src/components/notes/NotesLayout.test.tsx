@@ -5,6 +5,7 @@ import { Noted } from './Noted'
 import { NotesLayout } from './NotesLayout'
 import { NotesSwitch } from './NotesSwitch'
 import { setNotesOn } from './notesStore'
+import { widthOf } from './testing'
 import type { Note } from './types'
 
 beforeEach(() => localStorage.clear())
@@ -66,14 +67,6 @@ function cardNames(rail: HTMLElement): Array<string | null> {
 // inside it.
 function slotOf(card: string): HTMLElement {
   return screen.getByRole('note', { name: card }).parentElement!
-}
-
-// What `getBoundingClientRect` says of an element that is `width` px wide. jsdom does no layout, so
-// without this every element is 0 wide, and a layout that can't measure itself counts as wide.
-function widthOf(width: number): DOMRect {
-  return {
-    width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON: () => ({}),
-  }
 }
 
 // The ResizeObserver that jsdom lacks. It keeps its callback so that a test can say "this was just
@@ -790,4 +783,33 @@ test('flipping inline on a mounted block keeps its note on the new box', () => {
   vi.spyOn(box, 'getBoundingClientRect').mockReturnValue(rectAt(200))
   act(() => { window.dispatchEvent(new Event('resize')) })
   expect(slotOf('Note 2: Second').style.top).toBe('200px')
+})
+
+// A block that has to be on the page before its note applies (step 1's waiting line is in a live region,
+// which a screen reader announces only if the region was there before the words): `withNote={false}` keeps
+// the block and its box, with no pin, no card and no number, and the note comes when it turns true, in the
+// same box and with the same content, which is not mounted anew.
+test('a block that is not yet noted stays on the page without its note, then takes it in place', () => {
+  const Late = ({ withNote }: { withNote: boolean }) => (
+    <NotesLayout>
+      <Noted note={FIRST} withNote={withNote}><p>First block</p></Noted>
+      <Noted note={SECOND}><p>Second block</p></Noted>
+    </NotesLayout>
+  )
+  const { rerender } = render(<Late withNote={false} />)
+  const block = screen.getByText('First block')
+  const box = boxOf('First block')
+
+  // The box takes no room, as with the notes off, and the second block is the first note on the page.
+  expect(box).toHaveStyle({ display: 'contents' })
+  expect(within(box).queryByRole('img')).not.toBeInTheDocument()
+  expect(cardNames(getRail())).toEqual(['Note 1: Second'])
+
+  rerender(<Late withNote />)
+
+  expect(screen.getByText('First block')).toBe(block)
+  expect(boxOf('First block')).toBe(box)
+  expect(box).toHaveStyle({ position: 'relative' })
+  expect(within(box).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
 })

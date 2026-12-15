@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateState } from '../data/networkAgentStore'
 import { draftedProfilePath } from '../logic/draftedProfile'
@@ -22,8 +23,6 @@ beforeEach(() => {
 const R = 'ruckus-icx-8200-48pf'
 const DISCOVER_BACK = '/network-agent/setup/discover?model=ruckus-icx-8200-48pf'
 const SAVED = 'Saved to your account'
-// The router's v7 behaviour, which keeps its warnings out of the test output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
 const IN_REVIEW = 'Raised automatically · public profile library · #482 · In review'
 const NOT_YET_RAISED = 'A pull request is raised automatically once the draft is in use.'
 
@@ -60,7 +59,7 @@ function EditorStandIn() {
 // stood in for.
 function renderAt(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={[path]}>
       <Routes>
         <Route path="/network-agent/profiles/:profileId/draft" element={<DraftedProfilePage />} />
         <Route path="/network-agent/profiles/:profileId/edit" element={<EditorStandIn />} />
@@ -68,7 +67,7 @@ function renderAt(path: string) {
         <Route path="/network-agent/setup/:step" element={<p>A setup step</p>} />
       </Routes>
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

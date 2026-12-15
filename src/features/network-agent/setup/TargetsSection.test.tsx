@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { setNeverScanText, setTargetsText, startDiscoveryProblem } from '../logic/monitor'
@@ -327,9 +327,9 @@ test('after discovery, with the line showing, Continue is on', async () => {
   updateState(skipDiscovery)
   addLab('10.10.30.0/24')
   render(
-    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <TestRouter>
       <StepMonitor onBack={() => {}} onContinue={onContinue} />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 
   expect(getState().discovery.status).toBe('done')

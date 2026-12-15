@@ -11,6 +11,7 @@ import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
 import { alsoMonitoredBy } from '../logic/sharedDevices'
 import { connectInRegion, filledSample, labLive, liveOver } from '../logic/testStates'
+import { boxOfPin, pin } from '../testing'
 import { StepExclude } from './StepExclude'
 
 // Notes are on until someone turns them off, and their cards say some of the words the other tests look for,
@@ -398,9 +399,6 @@ function renderNoted() {
   )
 }
 
-const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
-const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 // The box a `Noted` puts round an inline element (a button): the pin is directly in it.
 const inlineBoxOfPin = (n: number) => pin(n)!.parentElement!
 const cardNames = () =>

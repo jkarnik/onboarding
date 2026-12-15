@@ -1,9 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
-import {
-  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
-} from '../data/networkAgentStore'
+import { NETWORK_AGENT_KEY, getState, initialState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
+import { reload } from '../testing'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
@@ -312,16 +311,6 @@ test('the ticker runs the drafts after discovery, in the same tick that finds a 
   expect(s.drafts[RUCKUS]).toEqual(progress('waiting')) // the state it was given is left as it was
 })
 
-// A reload: what the store saved is read again, as the store does when the page opens. Resetting
-// first drops the copy the store keeps in memory, so the next read is a real load of the string.
-function reload(): NetworkAgentState {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
-  resetNetworkAgent()
-  getState()
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  return getState()
-}
-
 test('a reload keeps the stage each model is at, and the pipeline carries on from there', () => {
   updateState(startSetup)
   updateState(filledSample)
@@ -451,7 +440,7 @@ test('the Demo merges only models the current scan found', () => {
   expect(stagesOf(full)).toEqual(FIRST_DONE)
 
   // A narrower re-scan of 10.10.0.0/16 has run to its end. It leaves the drafts as they were, but the
-  // devices it found are of one new model only, so step 5 shows one card.
+  // devices it found are of one new model only, so there is one new device type (newDeviceTypes).
   const rescan = skipDiscovery(startDiscovery(setTargetsText(full, '10.10.0.0/16')))
   expect(rescan.discovery.status).toBe('done')
   expect(rescan.drafts).toBe(full.drafts)
@@ -582,8 +571,8 @@ test('the other three models are left as they were by the event', () => {
   expect(stagesOf(after)).toEqual(['monitoring', 'monitoring', 'monitoring', 'monitoring'])
 })
 
-// The draft is built while the customer decides, but step 5 shows a model's card only for a device that
-// is found, and a device the customer has not added, or has ignored, is not found.
+// The draft is built while the customer decides, but newDeviceTypes counts a model only for a device
+// that is found, and a device the customer has not added, or has ignored, is not found.
 test('a Linkwave router is a new device type to step 5 only once the customer has added it', () => {
   const finished = ticks(eventStarted(), 12)
   expect(finished.drafts[LINKWAVE].stage).toBe('monitoring')

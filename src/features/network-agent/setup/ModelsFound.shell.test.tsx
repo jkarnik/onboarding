@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import App from '../../../App'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateState } from '../data/networkAgentStore'
@@ -15,7 +15,6 @@ beforeEach(() => {
 // The spy on scrollIntoView goes back to the setup's stub.
 afterEach(() => vi.restoreAllMocks())
 
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
 const NORTHLINK = 'northlink-lte-200'
 
 // Back to Discover, through the real shell: AppShell puts <main> back at the top whenever the path
@@ -27,9 +26,9 @@ test('Back to Discover scrolls the reopened row into view after the shell resets
   updateState(() => ({ ...discovered(), currentStep: 'discover' }))
   const back = `/network-agent/setup/discover?model=${NORTHLINK}`
   render(
-    <MemoryRouter initialEntries={[draftedProfilePath(NORTHLINK, back)]} future={ROUTER_FUTURE}>
+    <TestRouter initialEntries={[draftedProfilePath(NORTHLINK, back)]}>
       <App />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   // What happens to <main>'s scroll and to the row, in order, from the click on.
   const log: string[] = []

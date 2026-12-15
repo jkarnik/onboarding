@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../test/router'
 import type { DemoSection } from '../../app/types'
 import { DemoControls } from '../../components/DemoControls/DemoControls'
 import { ACME_SITES } from '../../sample/acmeRetail'
@@ -341,16 +341,17 @@ function afterTicks(ticks: number): NetworkAgentState {
 }
 
 // Which of the three drafts have merged, in the order of the catalog, as the saved demo has it. (The
-// screen that showed each model's pull request went with step 5's list of models; what a merge does to
-// a draft's row in the table of profiles is the table's tests' to show.)
+// screen that showed each model's pull request went with the Unrecognized devices step, which an older
+// version had between Review and customize and Go live; what a merge does to a draft's row in the
+// table of profiles is the table's tests' to show.)
 const merged = () => [RUCKUS, LTE, PDU].map((id) => getState().drafts[id].merged)
 
 test('the merge control is disabled until a draft is monitoring, then merges them in turn', async () => {
   const user = userEvent.setup()
   render(
-    <MemoryRouter>
+    <TestRouter>
       <NetworkAgentDemoControls />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   // An empty demo has no draft to merge.
   expect(mergeButton()).toBeDisabled()
@@ -658,10 +659,10 @@ test('trigger a scheduled discovery waits for monitoring, then brings the alert 
   const user = userEvent.setup()
   updateState(() => discoveredState)
   render(
-    <MemoryRouter>
+    <TestRouter>
       <NetworkAgentDemoControls />
       <ScheduledAlert />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   // Discovery is done, but monitoring has not started, so there is no schedule to run.
   expect(triggerButton()).toBeDisabled()

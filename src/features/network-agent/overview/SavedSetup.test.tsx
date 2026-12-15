@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { NETWORK_AGENT_KEY, getState, updateState } from '../data/networkAgentStore'
 import { mergeDraftPr } from '../logic/drafts'
 import { addExclusionRule } from '../logic/exclusions'
 import { failMachine } from '../logic/failover'
@@ -14,6 +14,7 @@ import { addScheduled, triggerScheduledDiscovery } from '../logic/scheduled'
 import { advance } from '../logic/simulation'
 import { DC_IDS, HQ_IDS, LINKWAVE_IDS, running } from '../logic/testStates'
 import type { CustomizedProfile } from '../types'
+import { reload } from '../testing'
 import { SavedSetup } from './SavedSetup'
 
 beforeEach(() => localStorage.clear())
@@ -61,17 +62,6 @@ const versions = () =>
     .map((line) => line.textContent)
 
 const supportSwitch = () => screen.getByRole('checkbox', { name: SWITCH })
-
-// A reload: what the store saved is read again, as it is when the page opens. Resetting first drops
-// the copy the store keeps in memory, so the next read is a real load of the saved string. This is
-// the helper of the same name in setup/StepDiscover.test.tsx.
-function reload() {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
-  resetNetworkAgent()
-  getState()
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  return getState()
-}
 
 test('says the setup is saved in the New Relic account, and what it holds', () => {
   updateState(() => running())

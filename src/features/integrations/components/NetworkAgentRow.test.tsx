@@ -1,7 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import {
   getAccount, getState, initialState, updateAccount, updateState, useNetworkAgentAccount,
 } from '../../network-agent/data/networkAgentStore'
@@ -37,10 +38,10 @@ function renderRow(state: NetworkAgentState, onDelete: () => void = vi.fn()) {
   const agent = agentIntegration(state)
   if (agent === null) throw new Error('an empty setup has no row')
   return render(
-    <MemoryRouter>
+    <TestRouter>
       <NetworkAgentRow agent={{ ...agent, setupId: state.id }} onDelete={onDelete} />
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -136,10 +137,10 @@ test("the Demo's Fail turns the row red until the replacement has joined", async
   const user = userEvent.setup()
   updateState(() => running())
   render(
-    <MemoryRouter>
+    <TestRouter>
       <LiveRow />
       <NetworkAgentDemoControls />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   expect(screen.getByText('Running')).toHaveStyle({ color: 'var(--green)' })
 
@@ -218,10 +219,10 @@ function renderRowOf(index: 0 | 1) {
   updateAccount((a) => ({ ...a, pickedId: 'setup-1' }))
   const row = agentIntegrations(getAccount())[index]
   render(
-    <MemoryRouter>
+    <TestRouter>
       <NetworkAgentRow agent={row} onDelete={vi.fn()} />
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   return row
 }
@@ -251,10 +252,10 @@ test('Edit on a live setup that is not the picked one picks it and opens its set
   updateState(() => live())
   updateAccount(startNewSetup) // the Lab is picked now, and Production is the one that is not
   render(
-    <MemoryRouter>
+    <TestRouter>
       <NetworkAgentRow agent={agentIntegrations(getAccount())[0]} onDelete={vi.fn()} />
       <Where />
-    </MemoryRouter>,
+    </TestRouter>,
   )
   expect(getAccount().pickedId).toBe('setup-2')
 

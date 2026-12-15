@@ -283,7 +283,7 @@ export interface ReviewState {
   pingOnly: string[]
 }
 
-// Where one device model with no profile is in the automatic pipeline that gives it one (step 5).
+// Where one device model with no profile is in the automatic pipeline that gives it one.
 // `waiting` is until discovery finds one of its devices. Then come `walk` (pulling an SNMP walk from
 // one of them), `draft` (drafting a profile from the walk with the SNMP profile creation skill) and
 // `monitoring` (monitoring with the draft while its pull request is open), where it stays.

@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { addRule, deleteRule, nmStore } from '../../network-management/data/networkManagementStore'
 import type { NewRule } from '../../network-management/types'
 import {
@@ -28,12 +29,12 @@ const ALERT_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
 // The page at its address, with a stand-in for the overview beside it, which has tests of its own.
 function renderPage() {
   return render(
-    <MemoryRouter initialEntries={['/network-agent/new-devices']}>
+    <TestRouter initialEntries={['/network-agent/new-devices']}>
       <Routes>
         <Route path="/network-agent" element={<p>The overview</p>} />
         <Route path="/network-agent/new-devices" element={<NewDevicesPage />} />
       </Routes>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -517,8 +518,8 @@ test.each(['Add all', 'Ignore all'])('after %s, the focus moves to Back to overv
   expect(backLink()).toHaveFocus()
 })
 
-// The notice of step 5 as it reads for one model whose pull request is open (see noticeText), and the
-// model the page shows lines for.
+// The notice of the unrecognized devices as it reads for one model whose pull request is open (see
+// noticeText), and the model the page shows lines for.
 const NOTICE_FIRST =
   '1 device model had no profile, so we built a profile from an SNMP walk and opened a pull request ' +
   'to the New Relic profile repo. Until it merges, its draft profile is stored in your New Relic account.'

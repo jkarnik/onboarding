@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
@@ -21,6 +21,12 @@ import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
 import { TargetsSection } from './TargetsSection'
 
+// The 20px under the cards of ranges and exclusions and of credentials is on a box outside their notes, as
+// the volumes' is (FlowSyslogSection), and not on the last card inside. A note's card follows what it notes
+// inside the note's box, so a margin on that card would keep the note's card 20px off, where a card sits 8px
+// under what it notes. The ranges card keeps its own 20px above the exclusions card: they share one box.
+const SPACE: CSSProperties = { margin: '0 0 20px' }
+
 // What the footer's main button says once the first discovery is done, by what pressing it would do: once
 // live, and in setup, where a change that scans nothing new is applied on the way on to step 3.
 const LIVE_LABEL: Record<LiveMonitorAction, string> = {
@@ -33,26 +39,27 @@ const SETUP_LABEL: Record<LiveMonitorAction, string> = { ...LIVE_LABEL, save: 'C
 // The footer once the first discovery is done, where step 2 is saved and not started over, before go live
 // as after. Its main button is worded by what pressing it would do (liveMonitorAction): "Discover the new
 // ranges" when ranges or addresses were added, which are scanned on their own at once, then once live "Save
-// changes" for any other change, and plain "Continue" to step 3 when there is nothing to save. Beside it,
-// quiet, is what pressing does or why it is off, and the button points to it. On, once live, that is a line
-// saying the change applies at once and what changes (liveSaveLine); before go live nothing runs yet for it
-// to apply to, so there is none. Off, it is the problem Start discovery would show, because a step 2 that
-// can't be saved can't be gone on from either; and once live, the buttons that apply a change ("Save changes"
-// and "Discover the new ranges") are off too while any credential is unfinished, with the reason that says to
-// finish or remove it (unfinishedCredentialProblem), though Start discovery would let one stand beside a
-// complete one. Once live, pressing a button that saves applies the change to the running agents and opens the
-// setup summary, not step 3, telling it the save came from What to monitor
-// so it can move the focus there. Before go live any change that scans nothing new reads "Continue", and
-// either label applies the change and opens step 3, which shows the scan of what was added. It never starts
-// a discovery, so what was found stays found. "Discard changes" stands beside it whenever dropping would change
-// step 2, which includes a step 2 that can't be saved, and puts step 2 back to the answers saved last
-// (discardLiveMonitor). A credential can't be put back, since the saved answers keep no secrets, so an edit of
-// one, or a move of one to or from a secret manager, waits for the main button and shows no Discard changes
-// of its own: a button that changed nothing would read as broken. Dropping the change takes that button off the page, and the focus with it, so the
-// focus moves to the main button. That button can be off at that moment, which is why the footer is told to
-// hold the focus (aria-disabled and not disabled: a disabled button can't hold it). It is the same button
-// whatever its label, so the focus stays on it when the label turns to Continue. This is its own component
-// because only it needs the router, which the footer of a setup whose first discovery is not done does not.
+// changes" for any other change, and plain "Continue" to step 3 when there is nothing to save. Under the
+// buttons, quiet and on the right, is what pressing does or why it is off, and the button points to it. On,
+// once live, that is a line saying the change applies at once and what changes (liveSaveLine); before go live
+// nothing runs yet for it to apply to, so there is none. Off, it is the problem Start discovery would show,
+// because a step 2 that can't be saved can't be gone on from either; and once live, the buttons that apply a
+// change ("Save changes" and "Discover the new ranges") are off too while any credential is unfinished, with
+// the reason that says to finish or remove it (unfinishedCredentialProblem), though Start discovery would let
+// one stand beside a complete one. Once live, pressing a button that saves applies the change to the running
+// agents and opens the setup summary, not step 3, telling it the save came from What to monitor so it can move
+// the focus there. Before go live any change that scans nothing new reads "Continue", and either label applies
+// the change and opens step 3, which shows the scan of what was added. It never starts a discovery, so what
+// was found stays found. "Discard changes" stands beside it whenever dropping would change step 2, which
+// includes a step 2 that can't be saved, and puts step 2 back to the answers saved last (discardLiveMonitor).
+// A credential can't be put back, since the saved answers keep no secrets, so an edit of one, or a move of one
+// to or from a secret manager, waits for the main button and shows no Discard changes of its own: a button
+// that changed nothing would read as broken. Dropping the change takes that button off the page, and the focus
+// with it, so the focus moves to the main button. That button can be off at that moment, which is why the
+// footer is told to hold the focus (aria-disabled and not disabled: a disabled button can't hold it). It is
+// the same button whatever its label, so the focus stays on it when the label turns to Continue. This is its
+// own component because only it needs the router, which the footer of a setup whose first discovery is not
+// done does not.
 function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: string | null }) {
   const state = useNetworkAgent()
   const navigate = useNavigate()
@@ -91,6 +98,7 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
       reason={reason}
       note={liveSaveLine(state)}
       holdFocus
+      lineBelow
       extra={canDiscard && <Button variant="ghost" onClick={discard}>Discard changes</Button>}
     />
   )
@@ -160,13 +168,17 @@ export function StepMonitor({ onBack, onContinue }: StepProps) {
         Discovery needs the ranges to scan and the credentials to try, and the volume of any flow or syslog you
         collect.
       </p>
-      <Noted note={SETUP_NOTES.monitorExclusions}>
-        <TargetsSection />
-        <IpExclusions />
-      </Noted>
-      <Noted note={SETUP_NOTES.monitorCredentials}>
-        <CredentialsSection />
-      </Noted>
+      <div style={SPACE}>
+        <Noted note={SETUP_NOTES.monitorExclusions}>
+          <TargetsSection />
+          <IpExclusions />
+        </Noted>
+      </div>
+      <div style={SPACE}>
+        <Noted note={SETUP_NOTES.monitorCredentials}>
+          <CredentialsSection />
+        </Noted>
+      </div>
       <FlowSyslogSection />
       {state.mode === 'advanced' && <ClustersSection onOpen={openCluster} />}
       {saves ? (

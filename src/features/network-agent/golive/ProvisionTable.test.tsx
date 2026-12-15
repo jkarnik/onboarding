@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, startDiscovery } from '../logic/discovery'
 import { setSyslog } from '../logic/monitor'
@@ -10,19 +10,15 @@ import { ProvisionTable } from './ProvisionTable'
 
 beforeEach(() => localStorage.clear())
 
-// Switching on the router's two coming behaviors keeps its warnings about them out of the test
-// output.
-const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
-
 // The table on its own, under a router for the link below the sentences. The demo is saved as
 // `state` first: the tests use the presenter's sample with discovery done, which finds 9,870
 // devices and expects 12,000 flow records and 3,000 syslog messages a second.
 function renderWith(state: NetworkAgentState) {
   updateState(() => state)
   return render(
-    <MemoryRouter future={ROUTER_FUTURE}>
+    <TestRouter>
       <ProvisionTable />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 

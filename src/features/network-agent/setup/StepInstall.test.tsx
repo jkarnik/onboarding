@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { TestRouter } from '../../../test/router'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialAccount } from '../data/initialState'
-import {
-  NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateState,
-} from '../data/networkAgentStore'
+import { getState, updateAccount, updateState } from '../data/networkAgentStore'
 import {
   ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, PROXY_EXAMPLE, installCommand,
 } from '../data/sampleData'
@@ -23,22 +21,14 @@ import { advance } from '../logic/simulation'
 import { SETUP_SUMMARY_PATH, setSetupMode, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
 import { connectInRegion, running } from '../logic/testStates'
+import { boxOfPin, pin, reload, restoreClipboard, setClipboard } from '../testing'
 import { REGION_LOCKED, REGION_NEEDED, REGISTRY_NEEDED, StepInstall } from './StepInstall'
 
 beforeEach(() => localStorage.clear())
 
-// userEvent.setup() puts a clipboard stub on navigator, and the tests that refuse the copy swap in their
-// own. Each test ends by putting navigator back the way it started: jsdom has no clipboard.
-const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-
-function setClipboard(clipboard: unknown) {
-  Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true })
-}
-
-afterEach(() => {
-  if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
-  else Reflect.deleteProperty(navigator, 'clipboard')
-})
+// The tests that refuse the copy swap in their own clipboard (`setClipboard`). Each test ends by putting
+// navigator back the way it started.
+afterEach(restoreClipboard)
 
 const WAITING = 'Waiting for the agent to connect…'
 // What the footer says beside Continue while it is off. The first is not the panel's line above: it
@@ -65,9 +55,9 @@ function pickRegion() {
 function renderStep(onContinue: () => void = () => {}, onBack: () => void = () => {}) {
   pickRegion()
   return render(
-    <MemoryRouter>
+    <TestRouter>
       <StepInstall onBack={onBack} onContinue={onContinue} />
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
@@ -76,17 +66,14 @@ function renderStep(onContinue: () => void = () => {}, onBack: () => void = () =
 function renderNoted() {
   pickRegion()
   return render(
-    <MemoryRouter>
+    <TestRouter>
       <NotesLayout>
         <StepInstall onBack={() => {}} onContinue={() => {}} />
       </NotesLayout>
-    </MemoryRouter>,
+    </TestRouter>,
   )
 }
 
-const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
-// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
-const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 // The cards, found by their labels ("Note 1: Copy") and not by a role, which is not what these tests are about.
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
@@ -103,17 +90,6 @@ function tick(n: number) {
   act(() => {
     for (let i = 0; i < n; i++) updateState(advance)
   })
-}
-
-// A reload: what the store saved is read again, as it is when the page opens. Resetting first drops
-// the copy the store keeps in memory, so the next read is a real load of the saved string. This is
-// StepDiscover.test.tsx's helper of the same name.
-function reload() {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
-  resetNetworkAgent()
-  getState()
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  return getState()
 }
 
 const continueButton = () => screen.getByRole('button', { name: 'Continue' })
@@ -284,7 +260,8 @@ test('nothing waits for the agent before Copy', async () => {
   updateState(startSetup)
   renderStep()
 
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  // The status region is there but holds nothing.
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
   expect(screen.queryByText(SUMMARY)).not.toBeInTheDocument()
   expect(checksHeading()).not.toBeInTheDocument()
@@ -294,7 +271,7 @@ test('nothing waits for the agent before Copy', async () => {
 
   tick(CONNECT_AFTER_TICKS * 2)
 
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
   expect(getState().machines).toEqual([])
 
   await user.click(copyButton())
@@ -324,7 +301,35 @@ test('the agent connects the ticks after Copy have passed, then the card replace
   expect(screen.getByText(SUMMARY)).toBeInTheDocument()
   expect(checksHeading()).toBeInTheDocument()
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  // The region stays, empty, for the next time the agent is waited for.
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
+})
+
+// A screen reader announces a status region's change only when the region was on the page before the words
+// arrived, so the waiting line is one region that is there, empty, from the start: Copy puts the words in
+// that same element and the agent's connection takes them out again. Empty, it takes no room.
+test('the waiting line fills a status region that was on the page before Copy', async () => {
+  const user = userEvent.setup()
+  updateState(startSetup)
+  renderStep()
+  const region = screen.getByRole('status')
+
+  expect(region).toBeEmptyDOMElement()
+  expect(region).toHaveStyle({ margin: '0px' })
+
+  await user.click(copyButton())
+
+  expect(region).toBeInTheDocument()
+  expect(screen.getByRole('status')).toBe(region)
+  expect(region).toHaveTextContent(WAITING)
+  expect(region).toHaveStyle({ margin: '20px 0 0' })
+
+  tick(CONNECT_AFTER_TICKS)
+
+  expect(region).toBeInTheDocument()
+  expect(screen.getByRole('status')).toBe(region)
+  expect(region).toBeEmptyDOMElement()
+  expect(region).toHaveStyle({ margin: '0px' })
 })
 
 test('Copy is remembered', async () => {
@@ -357,6 +362,7 @@ test('a connected machine shows the panel without Copy', () => {
   expect(screen.getByText(SUMMARY)).toBeInTheDocument()
   expect(checksHeading()).toBeInTheDocument()
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
 })
 
 // A browser can refuse the clipboard, or have none (a page served over plain http has none). Copy was
@@ -540,13 +546,14 @@ test('step 1 pins its notes, the Copy button and the connection panel among them
   expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 })
 
-// There is no connection panel before the press, so there is nothing for its note to be pinned to: it is
-// not mounted, and the notes above the Copy button, the Copy note too, are all there are.
+// The connection panel is on the page before the press, for the waiting line's region to be there, but it
+// shows nothing yet for its note to be pinned to: the note is not there, and the notes above the Copy
+// button, the Copy note too, are all there are.
 test('before Copy the connection note is not there', () => {
   updateState(startSetup)
   renderNoted()
 
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
   expect(pinOf('Copy')).toBeInTheDocument()
   expect(cardTitles()).toEqual(SIMPLE_NOTES)
 })
@@ -563,8 +570,10 @@ test('the connection note stays on the panel from the waiting line to the last c
 
   tick(CONNECT_AFTER_TICKS)
 
-  // The same box holds the note, with the machine card where the waiting line was and the checks under it.
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  // The same box holds the note, with the machine card where the waiting line was and the checks under it,
+  // and the waiting line's region, empty, at its top.
+  expect(panel).toContainElement(screen.getByRole('status'))
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
   expect(boxOf('Waiting to connect')).toBe(panel)
   expect(panel).toContainElement(screen.getByText(SUMMARY))
   expect(panel).toContainElement(screen.getByRole('heading', { level: 3, name: 'Preflight checks' }))
