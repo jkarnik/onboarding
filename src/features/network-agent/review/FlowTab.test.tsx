@@ -471,3 +471,33 @@ test("leaves the toggle at the page's font size", () => {
   }
   expect(sizes.filter((size) => size !== '')).toEqual([])
 })
+
+// A card is 992px wide at a 1280px window (1078px at 1366px), 966px inside its padding and border. jsdom
+// does no layout, so the test adds up the columns from the style: each column needs what its longest value
+// is wide at 13px, as the browser measured the sample's, and the line has to fit those with the gaps. The
+// vendor and model went on "Palo Alto Networks PA-3220" at 1280px when the others held more room than they
+// needed, and the IP column holds an interface's role too ("WAN uplink 2", wider than any address).
+const INSIDE_CARD_AT_1280 = 966
+const LONGEST_AT_13PX = {
+  box: 87.3, hostname: 143.9, ip: 81.2, vendorModel: 171.8, sends: 277.4, button: 146.5,
+}
+
+test('every column of a card holds its longest value at 1280px, and the line still fits', () => {
+  discovered()
+  render(<FlowTab />)
+
+  const line = card(ROUTER).firstElementChild as HTMLElement
+  const { gridTemplateColumns, columnGap } = line.style
+  const tracks = gridTemplateColumns.match(/minmax\([^)]*\)|[\d.]+px/g) ?? []
+  expect(tracks).toHaveLength(6)
+  const min = (track: string) => parseFloat(track.replace('minmax(', ''))
+  const [box, hostname, ip, vendorModel, sends, button] = tracks.map(min)
+  expect(box).toBeGreaterThanOrEqual(LONGEST_AT_13PX.box)
+  expect(hostname).toBeGreaterThanOrEqual(LONGEST_AT_13PX.hostname)
+  expect(ip).toBeGreaterThanOrEqual(LONGEST_AT_13PX.ip)
+  expect(vendorModel).toBeGreaterThanOrEqual(LONGEST_AT_13PX.vendorModel)
+  expect(sends).toBeGreaterThanOrEqual(LONGEST_AT_13PX.sends)
+  expect(button).toBeGreaterThanOrEqual(LONGEST_AT_13PX.button)
+  expect(box + hostname + ip + vendorModel + sends + button + 5 * parseFloat(columnGap))
+    .toBeLessThanOrEqual(INSIDE_CARD_AT_1280)
+})

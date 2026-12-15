@@ -33,8 +33,9 @@ const SAVING: CSSProperties = { margin: '0 0 4px', fontWeight: 700 }
 const KEPT: CSSProperties = { margin: '0 0 16px', color: 'var(--muted)', fontSize: 13 }
 
 // A card narrower than this would squeeze its values into dots, so the list scrolls sideways
-// instead, as the table of devices does.
-const CARD_MIN_WIDTH = 980
+// instead, as the table of devices does. Its line needs 964px of room inside the card's padding and
+// border (see COLUMNS), so 990px.
+const CARD_MIN_WIDTH = 990
 
 const CARDS: CSSProperties = { display: 'grid', rowGap: 8, overflowX: 'auto' }
 
@@ -47,18 +48,23 @@ const CARD: CSSProperties = {
 }
 
 // The columns of a card's first line: the box with its label, the hostname, the IP, the vendor and
-// model, how many interfaces and how much flow, and the button. A column shrinks before it pushes
-// the next one over, but the hostname, the IP and the volume keep the room their longest values
-// need, the volume 288px for a line like "6 interfaces · 442 GB of 478 GB a month kept". On a
-// narrow card the vendor and model gives way first. The button is the page's size and has 156px.
+// model, how many interfaces and how much flow, and the button. Each column that holds words keeps
+// the room its longest value needs at 13px, as the browser measured the sample's: the hostname 144px
+// ("TX-DAL-STR405-RTR1"), the IP 81px (its widest is an interface's role, "WAN uplink 2", under it; an
+// address is 70px), the vendor and model 172px ("Palo Alto Networks PA-3220") and the volume 277px for
+// a line like "6 interfaces · 466 GB of 478 GB a month kept". What is left over is shared by the
+// fractions. A card is 992px wide at a 1280px window, 966px inside its padding, so the line has no room
+// to spare: the columns add up to 924px and the five gaps to 40px. With 12px gaps and the room the
+// others had, the vendor and model could not hold its longest name. The box has the 87px of "Keep flow"
+// and its checkbox, and the button, the page's size, 147px.
 // Each interface under it is a line of the same columns, so its name stands under the hostname, its
 // role under the IP and its volume under the card's.
 const COLUMNS =
-  '100px minmax(150px, 1.3fr) minmax(86px, 0.7fr) minmax(0, 1.5fr) minmax(288px, 2.2fr) 156px'
+  '90px minmax(146px, 1.3fr) minmax(84px, 0.7fr) minmax(174px, 1.5fr) minmax(280px, 2.2fr) 150px'
 const VOLUME_COLUMN = 5
 
 const LINE: CSSProperties = {
-  display: 'grid', gridTemplateColumns: COLUMNS, columnGap: 12, alignItems: 'center',
+  display: 'grid', gridTemplateColumns: COLUMNS, columnGap: 8, alignItems: 'center',
 }
 
 // A device or interface whose flow is all dropped goes quiet, as an ignored device does in the
