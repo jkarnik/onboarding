@@ -404,7 +404,7 @@ test('Ignore all ignores every device still waiting: all 14 rows read "Ignored" 
   expect(getState().review.excluded).toEqual(SCHEDULED_DEVICE_IDS)
   expect(foundDevices(getState())).toHaveLength(found + 14)
   expect(excludeShowCounts(getState())).toEqual({
-    all: found + 14 + 542, monitored: 9870, excluded: 286 + 14, shared: 0, 'ping-only': 542,
+    all: found + 14 + 542, monitored: 9870, excluded: 286 + 14 + 542, shared: 0, 'ping-only': 542,
   })
   expect(collectorPlan(getState()).devices).toBe(planned)
 })

@@ -378,7 +378,7 @@ describe("Add Acme Retail's exclusion rules", () => {
     const user = userEvent.setup()
     updateState(() => discoveredAt('exclude'))
     renderStepFour()
-    expect(countLine('10,150 to monitor · 6 excluded')).toBeInTheDocument()
+    expect(countLine('10,150 to monitor · 548 excluded')).toBeInTheDocument()
 
     await user.click(button(ADD))
 
@@ -388,7 +388,7 @@ describe("Add Acme Retail's exclusion rules", () => {
     ])
     expect(screen.getByText('Hostname contains printer · removes 38 devices')).toBeInTheDocument()
     expect(screen.getByText('MAC vendor Axis Communications · removes 242 devices')).toBeInTheDocument()
-    expect(countLine('9,870 to monitor · 286 excluded')).toBeInTheDocument()
+    expect(countLine('9,870 to monitor · 828 excluded')).toBeInTheDocument()
     // Nothing is left to add.
     expect(button(ADD)).toBeDisabled()
   })
