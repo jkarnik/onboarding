@@ -8,6 +8,7 @@ import type { NewRule } from '../../network-management/types'
 import {
   getState, initialState, resetNetworkAgent, updateAccount, updateState,
 } from '../data/networkAgentStore'
+import { SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import {
   EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, extraScanView, foundDevices,
@@ -403,7 +404,7 @@ test('Ignore all ignores every device still waiting: all 14 rows read "Ignored" 
   expect(getState().review.excluded).toEqual(SCHEDULED_DEVICE_IDS)
   expect(foundDevices(getState())).toHaveLength(found + 14)
   expect(excludeShowCounts(getState())).toEqual({
-    all: found + 14 + 542, monitored: 9870, excluded: 344 + 14, shared: 0, 'ping-only': 542,
+    all: found + 14 + 542, monitored: 9870, excluded: 280 + 14, shared: 0, 'ping-only': 542,
   })
   expect(collectorPlan(getState()).devices).toBe(planned)
 })
@@ -697,7 +698,9 @@ const SCANNING = "Added to What to monitor. It's being scanned now."
 // Production, live with traps answered Yes, after the Demo's Send traps, in an account with the Lab. The
 // Lab monitors the fourth sender, a device of its own range, so only the three outside the sample are listed.
 // The Yes is saved (Save changes), as the answer in force after the first discovery is the saved one.
-const sentProduction = () => sendTraps(applyLiveMonitor(setTraps(liveOver(), true)))
+// Production never scans the lab, as the sample has it, so with the Lab gone nothing monitors its device.
+const sentProduction = () =>
+  sendTraps(applyLiveMonitor(setTraps(liveOver(SAMPLE_TARGETS_TEXT, SAMPLE_NEVER_SCAN), true)))
 const afterSendTraps = () => updateAccount(() => accountOf(sentProduction(), labLive()))
 
 const sendersTable = () => screen.getByRole('table', { name: 'Not monitored yet' })

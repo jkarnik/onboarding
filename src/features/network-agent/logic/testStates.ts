@@ -1,6 +1,6 @@
 import { initialState } from '../data/networkAgentStore'
 import {
-  FIRST_MACHINE, LAB_TARGETS_TEXT, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT,
+  FIRST_MACHINE, LAB_TARGETS_TEXT, SAMPLE_EXCLUSION_RULES, SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type {
@@ -99,13 +99,13 @@ export const MONITORING_STARTED = {
 
 // The presenter's whole sample as a save from before 2026-11-30 holds it: the fill of step 2
 // (fillSampleMonitor) with the setup's own clusters and cluster counter put back and traps off, which
-// is all the fill of that day set, then the review slice set to the three rules of the sample
-// (SAMPLE_EXCLUSION_RULES), rule-1 to rule-3, with the rule counter past them. The fill now also gives
+// is all the fill of that day set, then the review slice set to the two rules of the sample
+// (SAMPLE_EXCLUSION_RULES), rule-1 and rule-2, with the rule counter past them. The fill now also gives
 // an advanced setup Acme's four clusters and turns traps on, and the Demo's button adds step 4's two
 // rules, but those saves hold neither the clusters nor traps on. Tests that need the whole sample build
-// it with this and not with the fill, so what they expect (344 devices excluded, 9,870 monitored, no
-// clusters, rule-4 as the next id) holds whatever the fill sets, and a test that wants a cluster or
-// traps adds them itself. Outside setup, and for a second setup, whose Lab sample has neither the
+// it with this and not with the fill, so what they expect (280 devices excluded of the 10,150 found,
+// 9,870 monitored, no clusters, rule-3 as the next id) holds whatever the fill sets, and a test that
+// wants a cluster or traps adds them itself. Outside setup, and for a second setup, whose Lab sample has neither the
 // clusters nor the three rules, it is exactly what the fill gives. The tests of the fill itself call
 // fillSampleMonitor.
 export function filledSample(s: NetworkAgentState): NetworkAgentState {
@@ -129,9 +129,13 @@ export function filledSample(s: NetworkAgentState): NetworkAgentState {
 }
 
 // A demo whose monitoring has started and whose first discovery has run to its end over the given
-// ranges, less the never-scan list: the sample's three /16 ranges unless others are given. Its
+// ranges, less the never-scan list: the sample's three /16 ranges, with the sample's Never scan (the lab's
+// /24), unless others are given, and other ranges with no never-scan list unless one is given. Its
 // baseline is the snapshot of that discovery, as the real start keeps it.
-export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''): NetworkAgentState {
+export function liveOver(
+  targetsText = SAMPLE_TARGETS_TEXT,
+  neverScanText = targetsText === SAMPLE_TARGETS_TEXT ? SAMPLE_NEVER_SCAN : '',
+): NetworkAgentState {
   const ready = filledSample(startSetup(initialState()))
   const configured = setNeverScanText(setTargetsText(ready, targetsText), neverScanText)
   const discovered = skipDiscovery(startDiscovery(configured))
@@ -151,13 +155,13 @@ export function connectInRegion(s: NetworkAgentState): NetworkAgentState {
 }
 
 // A cluster with the id, name and ranges it is given and every other field at its default: no number
-// (0, which withCluster gives it), no Never scan or exclusion lines, the setup's credentials and none
+// (0, which withCluster gives it), no Never scan lines, the setup's credentials and none
 // of its own, and no flow or syslog of its own. `more` lays other fields over it.
 export function testCluster(
   id: string, name: string, targetsText: string, more: Partial<Cluster> = {},
 ): Cluster {
   return {
-    id, name, seq: 0, targetsText, neverScanText: '', excludeText: '', credentials: 'setup',
+    id, name, seq: 0, targetsText, neverScanText: '', credentials: 'setup',
     ownCredentials: [], nextCredentialSeq: 1, flow: false, flowRate: '', syslog: false,
     syslogRate: '', ...more,
   }
@@ -488,7 +492,7 @@ export const customizedOf = (metrics: number, customMetrics: number): Customized
   customMetrics,
 })
 
-// The sample journey up to the press of Start monitoring: installed, step 2, discovery, the three
+// The sample journey up to the press of Start monitoring: installed, step 2, discovery, the two
 // rules that filledSample builds, a Polycom rule, the Ruckus ICX switches customized and the Ruckus
 // 8200's pull request merged.
 export function readyToStart(): NetworkAgentState {
@@ -497,8 +501,8 @@ export function readyToStart(): NetworkAgentState {
   return mergeDraftPr(customized, 'ruckus-icx-8200-48pf')
 }
 
-// The state with the three rules that filledSample builds taken away, as a customer would take them
-// away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests that
+// The state with the two rules that filledSample builds taken away, as a customer would take them
+// away. The rule counter stays past them, so a rule added next is rule-3. It is for the tests that
 // need a customer who has made no rule, and every device found monitored, such as the ones that word
 // "1 exclusion rule".
 export function withoutRules(s: NetworkAgentState): NetworkAgentState {
@@ -506,7 +510,7 @@ export function withoutRules(s: NetworkAgentState): NetworkAgentState {
 }
 
 // The sample's second setup, the Lab: live over its two ranges (LAB_TARGETS_TEXT) with no rule, so it
-// monitors the 64 lab devices Production excludes and, like Production, HQ01's 4 core switches: 68
+// monitors the 64 lab devices Production never scans and, like Production, HQ01's 4 core switches: 68
 // devices. It is the second setup of an account, added after Production.
 export const labLive = (): NetworkAgentState => ({
   ...withoutRules(liveOver(LAB_TARGETS_TEXT)), id: 'setup-2', name: 'Acme Retail – Lab',
@@ -535,24 +539,23 @@ export const DATA_CENTER_ONLY = [
 ]
 export const HQ_ONLY = ['cisco-isr-4000', 'eaton-9px', 'cisco-ip-phone-8800']
 
-// What the history says of the three exclusion rules that filledSample builds once the discovery has
-// run, in the order of the list: a version each, named for the devices it removes (the printers, the
-// cameras, and the lab's devices of several kinds).
+// What the history says of the two exclusion rules that filledSample builds once the discovery has
+// run, in the order of the list: a version each, named for the devices it removes (the printers and
+// the cameras).
 export const SAMPLE_RULE_VERSIONS = [
   'Excluded printers with hostnames containing printer',
   'Excluded cameras by MAC vendor Axis Communications',
-  'Excluded devices by IP range 10.10.30.0/24',
 ]
 
 // The 14 devices of the scheduled discovery.
 export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
-// install, step 2, the discovery, the three rules that filledSample builds, a Polycom rule, a
+// install, step 2, the discovery, the two rules that filledSample builds, a Polycom rule, a
 // customized profile, the pull requests of the three models the discovery finds, the start, two more
 // machines (each press of Add a machine is recorded, so each is a version), the 14 devices of a
-// scheduled discovery added and the upgrade done. That is 16 versions, all dated: the newest is
-// "Upgraded to 2.4.1", saved 2 days ago, and the oldest 17 days ago.
+// scheduled discovery added and the upgrade done. That is 15 versions, all dated: the newest is
+// "Upgraded to 2.4.1", saved 2 days ago, and the oldest 16 days ago.
 export function fullJourney(): NetworkAgentState {
   const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')
   return recorded(

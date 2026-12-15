@@ -317,23 +317,22 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
   },
   monitorExclusions: {
     id: 'monitorExclusions',
-    title: 'Never scan and IP exclusions',
+    title: 'Never scan',
     kind: 'behaviour',
     parts: [
       {
         label: 'What happens',
         text:
-          'Never scan means no packets at all go to those addresses. An excluded range\'s ' +
-          'devices are found by discovery, then left unmonitored, and each range shows how ' +
-          'many it caught. Rules by MAC vendor or hostname wait for step 4, since they match ' +
-          'what discovery learns about each device.',
+          'Never scan means no packets at all go to those addresses, so discovery never finds ' +
+          'the devices in them. Excluding what discovery does find, by MAC vendor, hostname or ' +
+          'one device at a time, waits for step 4, since those match what discovery learns ' +
+          'about each device.',
       },
       {
         label: 'Backend',
         text:
-          'The never-scan list is applied before any probe is sent. IP exclusions are saved ' +
-          'with the setup and applied to every device discovery finds in those ranges, now ' +
-          'and in later discoveries.',
+          'The never-scan list is applied before any probe is sent, now and in later ' +
+          'discoveries.',
       },
     ],
   },
@@ -394,9 +393,8 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          'A cluster groups the ranges of a site or a team, with its own credentials, Never scan ' +
-          'list and IP exclusions if it needs them, and its flow and syslog on machines of its ' +
-          'own. Its devices are polled only by the machines set up for it in step 6, named in ' +
+          'A cluster groups the ranges of a site or a team, with its own credentials and Never ' +
+          'scan list if it needs them, and its flow and syslog on machines of its own. Its devices are polled only by the machines set up for it in step 6, named in ' +
           "their command. Clusters can't overlap.",
       },
       {
@@ -430,22 +428,21 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
   },
   monitorClusterLists: {
     id: 'monitorClusterLists',
-    title: "A cluster's Never scan and IP exclusions",
+    title: "A cluster's Never scan",
     kind: 'behaviour',
     parts: [
       {
         label: 'What happens',
         text:
-          "They cover only this cluster's ranges and add to the setup's, which cover every " +
-          "range, this cluster's included. Never scan sends no packets at all; an excluded " +
-          "range's devices are found, then left unmonitored.",
+          "It covers only this cluster's ranges and adds to the setup's, which covers every " +
+          "range, this cluster's included. Never scan sends no packets at all, so its devices " +
+          'are never found.',
       },
       {
         label: 'Backend',
         text:
-          "Discovery skips the setup's Never scan list and the cluster's own. The IP exclusions " +
-          "are saved with the setup and applied to the cluster's devices, in this discovery and " +
-          "later ones. Step 4's rules by MAC vendor or hostname apply to every device, " +
+          "Discovery skips the setup's Never scan list and the cluster's own, now and in later " +
+          "discoveries. Step 4's rules by MAC vendor or hostname apply to every device, " +
           "clusters' included.",
       },
     ],

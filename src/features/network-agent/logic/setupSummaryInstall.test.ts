@@ -67,13 +67,13 @@ const WEST = (): Cluster =>
 const DATA_CENTER = (): Cluster =>
   testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
     credentials: 'own', ownCredentials: [SAMPLE_CREDENTIALS[1]],
-    neverScanText: '10.10.8.61-10.10.8.110', excludeText: '10.10.19.0/27',
+    neverScanText: '10.10.8.61-10.10.8.110\n10.10.19.0/27',
     flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
   })
 
 const DATA_CENTER_LINE =
   'Cluster Data center: 10.10.0.0/20, 10.10.16.0/21 · its own credentials · ' +
-  'Never scan: 10.10.8.61-10.10.8.110 · IP exclusions: 10.10.19.0/27 · ' +
+  'Never scan: 10.10.8.61-10.10.8.110, 10.10.19.0/27 · ' +
   'Flow on its own machines: 4,000 records a second · Syslog on its own machines: 800 messages a second'
 
 // Step 1 changes them once the setup is live (the proxy, the registry), so the section links to it.

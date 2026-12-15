@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { getState, initialState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
-import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import { SAMPLE_CREDENTIALS, SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import { reload } from '../testing'
 import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } from '../types'
@@ -83,7 +83,7 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
     ticks: 0,
     snapshot: {
       targetsText: SAMPLE_TARGETS_TEXT,
-      neverScanText: '',
+      neverScanText: SAMPLE_NEVER_SCAN,
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
@@ -119,12 +119,12 @@ test('the snapshot keeps each cluster\'s number and answers, and only the ids of
   const own = [{ id: 'data-center-cred-1', version: 'v2c' as const, community: '' },
     { id: 'data-center-cred-2', version: 'v2c' as const, community: 'dc-ro' }]
   const dc = testCluster('data-center', 'Data center', '10.10.0.0/20', { neverScanText: '10.10.9.0/24',
-    excludeText: '10.10.12.0/24', credentials: 'own', ownCredentials: own, nextCredentialSeq: 3, flow: true, flowRate: '4,000' })
+    credentials: 'own', ownCredentials: own, nextCredentialSeq: 3, flow: true, flowRate: '4,000' })
   const s = withCluster(withCluster(filledSample(startSetup(initialState())), dc), testCluster('lab', 'Lab', '10.10.30.0/24'))
   expect(snapshotOfStep2(s).clusters).toEqual([
-    { id: 'data-center', seq: 1, targetsText: '10.10.0.0/20', neverScanText: '10.10.9.0/24', excludeText: '10.10.12.0/24',
+    { id: 'data-center', seq: 1, targetsText: '10.10.0.0/20', neverScanText: '10.10.9.0/24',
       credentialIds: ['data-center-cred-2'], flow: true, flowRate: '4,000', syslog: false, syslogRate: '' },
-    { id: 'lab', seq: 2, targetsText: '10.10.30.0/24', neverScanText: '', excludeText: '', credentialIds: null,
+    { id: 'lab', seq: 2, targetsText: '10.10.30.0/24', neverScanText: '', credentialIds: null,
       flow: false, flowRate: '', syslog: false, syslogRate: '' },
   ])
   expect(snapshotOfStep2(filledSample(startSetup(initialState()))).clusters).toEqual([])
@@ -204,7 +204,8 @@ test.each([
     setTargetsText(s, '10.200.0.0/16\n10.10.0.0/16\n10.64.0.0/16')],
   ['a blank line is left at the end of the ranges', (s: NetworkAgentState) =>
     setTargetsText(s, `${SAMPLE_TARGETS_TEXT}\n`)],
-  ['there are spaces in the never-scan box', (s: NetworkAgentState) => setNeverScanText(s, '  ')],
+  ['there are spaces and a blank line around the never-scan box\'s entry', (s: NetworkAgentState) =>
+    setNeverScanText(s, `  ${SAMPLE_NEVER_SCAN}  \n`)],
 ])('starting again after only %s leaves the discovery alone', (_what, edit) => {
   const running = tick(started(), 12)
 
@@ -367,9 +368,15 @@ test('the ticker runs a tick of discovery along with the install step', () => {
 
 // The view: every number and line the Discover screen shows, worked out from the snapshot and the
 // tick. The sample's three /16 ranges hold the whole inventory, in inventory order, except
-// 10.200.0.0/16, which holds no device. The sample's exclusion rules take devices out of monitoring
-// and not out of what is found, so the counts here are those of the 10,214 devices found.
-const SAMPLE_DEVICES = 10214
+// 10.200.0.0/16, which holds no device. The sample's Never scan list is the lab's 10.10.30.0/24, whose
+// 64 devices are never found, so the inventory's 10,214 devices make 10,150 found. The sample's
+// exclusion rules take devices out of monitoring and not out of what is found, so the counts here are
+// those of the 10,150 devices found, over the 196,352 addresses the scan reaches (196,608 less the lab's 256).
+const SAMPLE_DEVICES = 10150
+// What the whole inventory holds: the sample's devices and the lab's 64 that its Never scan list keeps
+// from being found. A scan whose Never scan box is not the sample's (set to another range, or the ranges
+// of a test of its own) finds the lab too.
+const INVENTORY_DEVICES = 10214
 
 test('the view is empty before discovery starts', () => {
   expect(discoveryView(sampleReady())).toEqual({
@@ -386,7 +393,7 @@ test('the view is empty before discovery starts', () => {
   })
 })
 
-test('the sample at the end: 10,214 devices found and 10,096 identified', () => {
+test('the sample at the end: 10,150 devices found and 10,032 identified', () => {
   const view = discoveryView(tick(started(), 60))
 
   expect(view).toMatchObject({
@@ -394,13 +401,13 @@ test('the sample at the end: 10,214 devices found and 10,096 identified', () => 
     timeLeft: 'Finished',
     found: SAMPLE_DEVICES,
     snmpReachable: SAMPLE_DEVICES,
-    identified: 10096, // the 118 devices of the three models with no profile are not
-    responding: 10756, // 542 more answer a ping than answer SNMP
-    ipCount: 196608,
-    ipsScanned: 196608,
+    identified: 10032, // the 118 devices of the three models with no profile are not
+    responding: 10692, // 542 more answer a ping than answer SNMP
+    ipCount: 196352,
+    ipsScanned: 196352,
     // `tick` makes the discovery's ticks and no more, so no draft has started yet.
     summary:
-      'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically',
+      'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically',
   })
   // Nothing arrives before go live, so step 3 counts no flow or syslog senders.
   expect(view).not.toHaveProperty('senders')
@@ -434,25 +441,26 @@ test('a scan of new ranges finds its 255 devices once it has ended', () => {
 test('the sample at the start has scanned and found nothing yet', () => {
   expect(discoveryView(started())).toMatchObject({
     fraction: 0, found: 0, ipsScanned: 0, responding: 0, snmpReachable: 0, identified: 0,
-    ipCount: 196608,
+    ipCount: 196352, // the sample's 196,608 addresses less the lab's 256, which are never scanned
   })
 })
 
 test('half way through the sample, half of everything is found', () => {
   const view = discoveryView(tick(started(), 30))
-  // The first 5,107 devices in inventory order; some of them are of the three unrecognized models.
-  const found = buildInventory().slice(0, 5107)
+  // The first 5,075 devices found, in inventory order (the lab's are never found); some of them are of
+  // the three unrecognized models.
+  const found = buildInventory().filter(({ ip }) => !ip.startsWith('10.10.30.')).slice(0, 5075)
   const unrecognized = found.filter((device) => device.draftModelId !== null).length
 
   expect(unrecognized).toBe(70) // pins the inventory's order: 70 of the 118 come before the half way mark
   expect(view).toMatchObject({
     fraction: 0.5,
-    found: 5107,
-    ipsScanned: 98304,
-    snmpReachable: 5107,
-    responding: 5378, // 5,107 found and 271 more that answer a ping
-    identified: 5107 - unrecognized,
-    ipCount: 196608,
+    found: 5075,
+    ipsScanned: 98176,
+    snmpReachable: 5075,
+    responding: 5346, // 5,075 found and 271 more that answer a ping
+    identified: 5075 - unrecognized,
+    ipCount: 196352,
   })
 })
 
@@ -472,8 +480,11 @@ test('the counts only grow, tick by tick, and stay whole numbers', () => {
   }
 })
 
-// The time left is the shown duration (90 minutes for the sample) less what the ticks have used,
-// rounded to the minute, and "Less than a minute left" once under a minute.
+// The time left is the shown duration (90 minutes for the three /16 ranges, 196,608 addresses) less what
+// the ticks have used, rounded to the minute, and "Less than a minute left" once under a minute. The
+// sample's Never scan takes the lab's 256 addresses off, so its shown duration is a little under 90
+// minutes (89.88): these check the rounding on the whole three ranges.
+const wholeRanges = () => startDiscovery(setNeverScanText(sampleReady(), ''))
 test.each<[number, string]>([
   [0, 'About 1 h 30 min left'],
   [12, 'About 1 h 12 min left'],
@@ -482,8 +493,15 @@ test.each<[number, string]>([
   [58, 'About 3 min left'],
   [59, 'About 2 min left'], // 1.5 minutes
   [60, 'Finished'],
-])('the sample at tick %i says "%s"', (n, timeLeft) => {
-  expect(discoveryView(tick(started(), n)).timeLeft).toBe(timeLeft)
+])('the three /16 ranges at tick %i say "%s"', (n, timeLeft) => {
+  expect(discoveryView(tick(wholeRanges(), n)).timeLeft).toBe(timeLeft)
+})
+
+test('the sample, which never scans the lab, is shown as 89.88 minutes and rounds to the minute', () => {
+  expect(discoveryView(started()).timeLeft).toBe('About 1 h 30 min left') // 89.88
+  expect(discoveryView(tick(started(), 45)).timeLeft).toBe('About 22 min left') // 22.47
+  expect(discoveryView(tick(started(), 59)).timeLeft).toBe('About 1 min left') // 1.50, just under
+  expect(discoveryView(tick(started(), 60)).timeLeft).toBe('Finished')
 })
 
 test('a scan shown as exactly two hours says "About 2 h left"', () => {
@@ -753,16 +771,16 @@ test('a target that the never-scan list takes off whole is not scanned, so it is
   expect(endOf(startDiscovery(setNeverScanText(sample, '10.200.0.0/17'))).separateNetworks).toHaveLength(1)
 })
 
-// The sample's never-scan box is empty. With the stores' /16 in it, the 7,190 devices in that range
+// With the stores' /16 in the never-scan box, in place of the sample's lab, the 7,190 devices in that range
 // (the stores' 6,950 and their 240 cameras) are out of scope: not found, not listed, not counted and
-// not waiting for a draft profile.
+// not waiting for a draft profile. The lab is no longer on the list, so its 64 devices are found.
 test('never-scan takes devices out of scope', () => {
   const sample = setNeverScanText(sampleReady(), '10.64.0.0/16')
   const done = skipDiscovery(startDiscovery(sample))
   const view = discoveryView(done)
 
   // 3,024: the HQ and the two data centres, 2,920, and the HQ's 38 printers, 2 cameras and lab of 64.
-  expect(view.found).toBe(SAMPLE_DEVICES - 7190)
+  expect(view.found).toBe(INVENTORY_DEVICES - 7190)
   expect(foundDevices(done).filter((device) => device.ip.startsWith('10.64.'))).toEqual([])
   // The drafts are all still waiting, so only the start of the banner is the same at every stage.
   expect(view.summary).toMatch(/^Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only/)
@@ -787,7 +805,7 @@ test('once discovery is done the summary gives the devices found and the device 
   // Before it is done, drafts that are monitoring change nothing.
   expect(discoveryView(allMonitoring(tick(started(), 59))).summary).toBe('')
   expect(discoveryView(allMonitoring(skipDiscovery(started()))).summary).toBe(
-    'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically',
+    'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically',
   )
 })
 
@@ -795,7 +813,8 @@ test('once discovery is done the summary gives the devices found and the device 
 // models and the data centres one (the PDUs), and the HQ none.
 test.each<[string, string, string]>([
   ['the stores', '10.64.0.0/16', 'Discovery finished: 7,440 devices found · 7,190 answer SNMP · 250 answer ping only. 2 device models got profiles drafted automatically'],
-  ['the HQ and data centres', '10.10.0.0/16', 'Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model got a profile drafted automatically'],
+  // The sample's Never scan list keeps the lab's 64 devices (10.10.30.0/24) out of these.
+  ['the HQ and data centres', '10.10.0.0/16', 'Discovery finished: 3,252 devices found · 2,960 answer SNMP · 292 answer ping only. 1 device model got a profile drafted automatically'],
   ['the HQ', '10.10.24.0/22', 'Discovery finished: 778 devices found · 680 answer SNMP · 98 answer ping only'],
   ['one device', '10.10.24.1', 'Discovery finished: 1 device found'],
   ['no device', '10.200.0.0/16', 'Discovery finished: 0 devices found'],
@@ -811,7 +830,7 @@ test('a scan that meets no new device type has nothing to wait for', () => {
 test('says the models are getting profiles drafted until their drafts monitor', () => {
   const done = skipDiscovery(started())
   const summaryOf = (s: NetworkAgentState) => discoveryView(s).summary
-  const getting = 'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically'
+  const getting = 'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically'
 
   expect(summaryOf(done)).toBe(getting) // right after the skip, all three drafts are waiting
 
@@ -824,7 +843,7 @@ test('says the models are getting profiles drafted until their drafts monitor', 
   }
 
   expect(summaryOf(allMonitoring(done))).toBe(
-    'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically',
+    'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically',
   )
 })
 
@@ -845,17 +864,17 @@ test('a short scan waits for its one model', () => {
   expect(finished.discovery.ticks).toBe(20)
   expect(finished.drafts[pdu].stage).not.toBe('monitoring')
   expect(discoveryView(finished).summary).toBe(
-    'Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model is getting a profile drafted automatically',
+    'Discovery finished: 3,252 devices found · 2,960 answer SNMP · 292 answer ping only. 1 device model is getting a profile drafted automatically',
   )
 
   // The line changes on the tick the draft reaches monitoring, not before.
   const lastTickBefore = advanceUntil(finished, (s) => advance(s).drafts[pdu].stage === 'monitoring')
   expect(lastTickBefore.drafts[pdu].stage).not.toBe('monitoring')
   expect(discoveryView(lastTickBefore).summary).toBe(
-    'Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model is getting a profile drafted automatically',
+    'Discovery finished: 3,252 devices found · 2,960 answer SNMP · 292 answer ping only. 1 device model is getting a profile drafted automatically',
   )
   expect(discoveryView(advance(lastTickBefore)).summary).toBe(
-    'Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model got a profile drafted automatically',
+    'Discovery finished: 3,252 devices found · 2,960 answer SNMP · 292 answer ping only. 1 device model got a profile drafted automatically',
   )
 })
 
@@ -905,7 +924,7 @@ test('a reload after discovery is done keeps it done', () => {
   expect(reload().discovery).toMatchObject({ status: 'done', ticks: 60 })
   // A skip makes no tick of the drafts, so they are still waiting.
   expect(discoveryView(getState()).summary).toBe(
-    'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically',
+    'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically',
   )
 })
 
@@ -934,7 +953,7 @@ test('only the progress is saved, not the devices found', () => {
 
   expect(saved).not.toContain('NY-NYC-HQ01') // no hostnames
   expect(saved).not.toContain('Cisco') // no models
-  expect(saved.length).toBeLessThan(450) // a few hundred characters, where the devices would be megabytes
+  expect(saved.length).toBeLessThan(500) // a few hundred characters, where the devices would be megabytes
 })
 
 test('foundDevices lists the devices found so far, in the order they were found', () => {
@@ -942,11 +961,14 @@ test('foundDevices lists the devices found so far, in the order they were found'
   expect(foundDevices(sampleReady())).toEqual([])
   expect(foundDevices(started())).toEqual([])
 
+  // The sample's Never scan list is the lab, so the devices found are the inventory's less the lab's 64.
+  const notLab = inventory.filter(({ ip }) => !ip.startsWith('10.10.30.'))
   const half = foundDevices(tick(started(), 30))
-  expect(half).toHaveLength(5107)
-  expect(half[0]).toBe(inventory[0])
-  expect(half[5106]).toBe(inventory[5106])
-  expect(foundDevices(skipDiscovery(started()))).toHaveLength(10214)
+  expect(half).toHaveLength(5075)
+  expect(half[0]).toBe(notLab[0])
+  expect(half[5074]).toBe(notLab[5074])
+  expect(foundDevices(skipDiscovery(started()))).toHaveLength(SAMPLE_DEVICES)
+  expect(foundDevices(skipDiscovery(started())).every((device, i) => device === notLab[i])).toBe(true)
 
   // With only the stores in scope, every device found is a store device, and all 7,190 of them are.
   const stores = foundDevices(skipDiscovery(scanOf('10.64.0.0/16')))
@@ -955,7 +977,7 @@ test('foundDevices lists the devices found so far, in the order they were found'
 })
 
 // The devices a scheduled discovery finds. Monitoring has started, the first discovery has run to its
-// end over the sample's ranges and found the 10,214 devices of the inventory (`liveOver()`), and the
+// end over the sample's ranges and found the 10,150 devices outside its Never scan list (`liveOver()`), and the
 // scheduled discovery has found its 14 new devices (`eventFound()`). Until the customer decides about
 // one, it is only in the review list and not among the devices found.
 
@@ -963,7 +985,7 @@ test('devices the event found and nobody has decided about are not among the dev
   const found = foundDevices(eventFound())
   const inventory = buildInventory()
 
-  expect(found).toHaveLength(10214)
+  expect(found).toHaveLength(10150)
   expect(found.every((device, i) => device === inventory[i])).toBe(true)
 })
 
@@ -972,10 +994,10 @@ test('an added device joins the devices found after those of discovery, in the o
   // Decided in the opposite order to the data: the order they were found in is the data's.
   const found = foundDevices(decided(eventFound(), { 'dev-9883': 'added', 'dev-9881': 'added' }))
 
-  expect(found).toHaveLength(10216)
-  expect(found.slice(0, 10214).every((device, i) => device === inventory[i])).toBe(true)
-  expect(idsOf(found.slice(10214))).toEqual(['dev-9881', 'dev-9883'])
-  expect(found[10214]).toBe(SCHEDULED_DEVICES[10]) // the device of the data, not a copy
+  expect(found).toHaveLength(10152)
+  expect(found.slice(0, 10150).every((device, i) => device === inventory[i])).toBe(true)
+  expect(idsOf(found.slice(10150))).toEqual(['dev-9881', 'dev-9883'])
+  expect(found[10150]).toBe(SCHEDULED_DEVICES[10]) // the device of the data, not a copy
 })
 
 // Ignoring excludes the device (see ignoreScheduled in scheduled.ts), and an excluded device is a device
@@ -984,24 +1006,24 @@ test('an added device joins the devices found after those of discovery, in the o
 test('an ignored device joins the devices found like an added one, and one with no decision does not', () => {
   const found = foundDevices(decided(eventFound(), { 'dev-9872': 'ignored', 'dev-9871': 'added' }))
 
-  expect(found).toHaveLength(10216)
-  expect(idsOf(found.slice(10214))).toEqual(['dev-9871', 'dev-9872'])
-  expect(found[10215]).toBe(SCHEDULED_DEVICES[1]) // the device of the data, not a copy
+  expect(found).toHaveLength(10152)
+  expect(idsOf(found.slice(10150))).toEqual(['dev-9871', 'dev-9872'])
+  expect(found[10151]).toBe(SCHEDULED_DEVICES[1]) // the device of the data, not a copy
 })
 
 test('all 14 added make 10,228 devices found, the 14 last and in the order of the data', () => {
   const all = Object.fromEntries(SCHEDULED_DEVICE_IDS.map((id) => [id, 'added' as const]))
   const found = foundDevices(decided(eventFound(), all))
 
-  expect(found).toHaveLength(10228)
-  expect(idsOf(found.slice(10214))).toEqual(SCHEDULED_DEVICE_IDS)
+  expect(found).toHaveLength(10164)
+  expect(idsOf(found.slice(10150))).toEqual(SCHEDULED_DEVICE_IDS)
 })
 
 // A decision is about a device the event has found, so one in a state where it has not happened, or
 // where there is no discovery to have found it in, adds nothing.
 test('a decision counts only once the event has found the devices, inside a discovery', () => {
   const notYet = decided(liveOver(), { 'dev-9871': 'added' })
-  expect(foundDevices(notYet)).toHaveLength(10214)
+  expect(foundDevices(notYet)).toHaveLength(10150)
 
   const idle = decided({ ...initialState(), scheduled: { ...initialState().scheduled, found: true } }, {
     'dev-9871': 'added',
@@ -1025,13 +1047,13 @@ test('a restarted discovery keeps the decisions, and the devices decided about a
   const underway = tick(restarted, 10)
   const found = foundDevices(underway)
   expect(found.length).toBeGreaterThan(3)
-  expect(found.length).toBeLessThan(10217)
+  expect(found.length).toBeLessThan(10153)
   expect(idsOf(found.slice(-3))).toEqual(['dev-9871', 'dev-9872', 'dev-9883'])
   expect(new Set(idsOf(found)).size).toBe(found.length)
 
   const done = skipDiscovery(underway)
-  expect(foundDevices(done)).toHaveLength(10217)
-  expect(new Set(idsOf(foundDevices(done))).size).toBe(10217)
+  expect(foundDevices(done)).toHaveLength(10153)
+  expect(new Set(idsOf(foundDevices(done))).size).toBe(10153)
   expect(done.scheduled).toBe(s.scheduled)
   // The 11 devices nobody has decided about are still waiting in the list.
   const waiting = eventDevices(done).filter(({ id }) => done.scheduled.decisions[id] === undefined)
@@ -1046,8 +1068,8 @@ test('a discovery over ranges that do not hold the added devices leaves them out
   expect(stores.scheduled).toBe(s.scheduled) // but what was decided is kept
 
   const back = skipDiscovery(startDiscovery(setTargetsText(stores, SAMPLE_TARGETS_TEXT)))
-  expect(idsOf(foundDevices(back).slice(10214))).toEqual(['dev-9871', 'dev-9883'])
-  expect(foundDevices(back)).toHaveLength(10216)
+  expect(idsOf(foundDevices(back).slice(10150))).toEqual(['dev-9871', 'dev-9883'])
+  expect(foundDevices(back)).toHaveLength(10152)
 })
 
 // The Discover screen is about the first discovery: its numbers do not change when the customer adds
@@ -1056,7 +1078,7 @@ test('the Discover screen counts the devices of the first discovery only', () =>
   const added = decided(eventFound(), { 'dev-9871': 'added', 'dev-9883': 'added' })
 
   expect(discoveryView(added)).toEqual(discoveryView(liveOver()))
-  expect(discoveryView(added).found).toBe(10214)
+  expect(discoveryView(added).found).toBe(10150)
 })
 
 // The snapshot a discovery was started with.
@@ -1073,7 +1095,7 @@ test('snapshotDevices lists every device the discovery will find, before it has 
   const all = snapshotDevices(snapshotOf(running))
 
   expect(foundDevices(running)).toEqual([])
-  expect(all).toHaveLength(10214)
+  expect(all).toHaveLength(SAMPLE_DEVICES)
   // The devices found at any point are the first of them, and at the end they are all of them.
   const half = foundDevices(tick(running, 30))
   expect(idsOf(all.slice(0, half.length))).toEqual(idsOf(half))
@@ -1096,16 +1118,18 @@ test('snapshotDevices holds none of the devices a scheduled discovery found and 
   const all = Object.fromEntries(SCHEDULED_DEVICE_IDS.map((id) => [id, 'added' as const]))
   const added = decided(eventFound(), all)
 
-  expect(foundDevices(added)).toHaveLength(10228)
-  expect(snapshotDevices(snapshotOf(added))).toHaveLength(10214)
+  expect(foundDevices(added)).toHaveLength(10164)
+  expect(snapshotDevices(snapshotOf(added))).toHaveLength(10150)
 })
 
 // Discovery with each device's allowed credentials: a device is found only when one credential it is
 // tried with answers, which is its cluster's own list when it sits in a cluster with one, else the
 // setup's. A cluster's ranges are scanned with the main list's.
 const sample = () => filledSample(startSetup(initialState()))
-test('revision 2\'s sample still finds its 10,214 devices', () => {
-  expect(snapshotDevices(snapshotOfStep2(sample()))).toHaveLength(10214)
+test('the sample finds its 10,150 devices, and not the lab\'s 64 that it never scans', () => {
+  const found = snapshotDevices(snapshotOfStep2(sample()))
+  expect(found).toHaveLength(10150)
+  expect(found.some((device) => device.ip.startsWith('10.10.30.'))).toBe(false)
 })
 test('a device that accepts none of its credentials isn\'t found', () => {
   const s = sample()
@@ -1135,7 +1159,7 @@ test('widening a cluster inside the main list\'s ranges is a save: nothing new i
   expect(liveMonitorAction(widened)).toBe('save')
   const saved = applyLiveMonitor(widened)
   expect(saved.discovery.extraScan).toBeNull()
-  expect(foundDevices(saved)).toHaveLength(10214)
+  expect(foundDevices(saved)).toHaveLength(SAMPLE_DEVICES)
 })
 
 // Until Save, what the last discovery found is what a device answers to: a credential edited in place
@@ -1156,8 +1180,8 @@ test('a community string edited after the first discovery waits for Save and mov
   expect(answeredTo(store, done)).toMatchObject({ credentialId: 'cred-1', position: 1, cluster: null })
   expect(answeredTo(store, edited)).toEqual(answeredTo(store, done))
   expect(liveMonitorAction(edited)).toBe('save')
-  expect(snapshotDevices(edited.discovery.snapshot!)).toHaveLength(10214)
-  expect(foundDevices(edited)).toHaveLength(10214)
+  expect(snapshotDevices(edited.discovery.snapshot!)).toHaveLength(SAMPLE_DEVICES)
+  expect(foundDevices(edited)).toHaveLength(SAMPLE_DEVICES)
   // Saving it takes the edit into the discovery: nothing answers to the new string, so its devices go.
   const saved = applyLiveMonitor(edited)
   expect(answeredTo(store, saved)).toBeNull()
@@ -1238,18 +1262,18 @@ test('a cluster is matched by its id: one added or removed is a change to save, 
 })
 test('a cluster\'s ranges are scanned with the main list\'s: its addresses count, and a range nothing answers in is called out', () => {
   const view = discoveryView(discoveredWith(testCluster('dr', 'DR site', '10.220.0.0/22')))
-  expect(view.ipCount).toBe(196608 + 1024)
-  expect(view.found).toBe(10214)
+  expect(view.ipCount).toBe(196352 + 1024) // the sample's 196,608 less the lab's 256, which are never scanned
+  expect(view.found).toBe(SAMPLE_DEVICES)
   expect(view.separateNetworks.map(({ text }) => text)).toEqual(['10.200.0.0/16', '10.220.0.0/22'])
   // A cluster's range inside the main list's counts once.
-  expect(discoveryView(discoveredWith(testCluster('west', 'West', '10.64.0.0/22'))).ipCount).toBe(196608)
+  expect(discoveryView(discoveredWith(testCluster('west', 'West', '10.64.0.0/22'))).ipCount).toBe(196352)
 })
 test('a snapshot saved before it kept which devices a credential answers finds every device in its ranges', () => {
   const s = sample()
   const v2cOnly = snapshotOfStep2({ ...s, monitor: { ...s.monitor, credentials: [SAMPLE_CREDENTIALS[0]] } })
   const before = { ...v2cOnly, credentialMatches: undefined }
-  expect(snapshotDevices(before)).toHaveLength(10214)
-  expect(snapshotDevices(v2cOnly).length).toBeLessThan(10214)
+  expect(snapshotDevices(before)).toHaveLength(SAMPLE_DEVICES)
+  expect(snapshotDevices(v2cOnly).length).toBeLessThan(SAMPLE_DEVICES)
 })
 
 // Removing acts at once after the first discovery: a credential, a cluster or a cluster's own credential
@@ -1270,19 +1294,19 @@ test('a credential removed after the first discovery stops answering to its devi
   expect(answeredTo(store, removed)).toBeNull()
   // The stores and the head office's phones answered only to the community; the data centers and the
   // head office's routers answer to the user that is left. All of them are still found.
-  expect(foundDevices(done)).toHaveLength(10214)
+  expect(foundDevices(done)).toHaveLength(SAMPLE_DEVICES)
   expect(foundDevices(removed).map((d) => d.id)).toEqual(foundDevices(done).map((d) => d.id))
   expect(foundDevices(removed).some((d) => d.ip.startsWith('10.64.'))).toBe(true)
   expect(hostnames(removed)).toEqual(expect.arrayContaining(['TX-DAL-DC01-SW1', 'NY-NYC-HQ01-RTR1']))
-  expect(discoveryView(removed).found).toBe(10214)
+  expect(discoveryView(removed).found).toBe(SAMPLE_DEVICES)
   // The snapshot is still the last discovery's. Before go live, saving makes the list the discovery's
   // own, which only the devices that answer to the user find.
-  expect(snapshotDevices(removed.discovery.snapshot!)).toHaveLength(10214)
-  expect(foundDevices(applyLiveMonitor(removed)).length).toBeLessThan(10214)
+  expect(snapshotDevices(removed.discovery.snapshot!)).toHaveLength(SAMPLE_DEVICES)
+  expect(foundDevices(applyLiveMonitor(removed)).length).toBeLessThan(SAMPLE_DEVICES)
   expect(applyLiveMonitor(removed).discovery.snapshot!.foundWith).toBeUndefined()
   const discarded = discardLiveMonitor(removed)
   expect(discarded.monitor.credentials.map((c) => c.id)).toEqual(['cred-2'])
-  expect(foundDevices(discarded)).toHaveLength(10214)
+  expect(foundDevices(discarded)).toHaveLength(SAMPLE_DEVICES)
 })
 // After go live the devices the baseline found stay found, saved or not (spec §5: "None works: SNMP
 // polling of the device stops, though ping still says whether it's online"): a removed credential and
@@ -1291,7 +1315,7 @@ test('after go live a credential removed or replaced and saved leaves every devi
   const live = liveOver()
   const ids = idsOf(foundDevices(live))
   const phone = foundDevices(live).find((d) => d.hostname.includes('HQ01') && answeredTo(d, live)?.credentialId === 'cred-1')!
-  expect(ids).toHaveLength(10214)
+  expect(ids).toHaveLength(10150)
 
   const removed = removeCredential(live, 'cred-1')
   const replaced = replaceCredential(live, { id: 'cred-1', version: 'v2c', community: 'a-new-community' })
@@ -1300,23 +1324,23 @@ test('after go live a credential removed or replaced and saved leaves every devi
     const saved = applyLiveMonitor(edited)
     expect(liveMonitorAction(edited)).toBe('save')
     expect(idsOf(foundDevices(saved))).toEqual(ids)
-    expect(discoveryView(saved).found).toBe(10214)
+    expect(discoveryView(saved).found).toBe(10150)
     // The snapshot keeps the credential it no longer lists for the setup's list, so the devices that
     // accepted it are still in its own scope, and are tried with the list it has.
     expect(saved.discovery.snapshot!.foundWith).toEqual(['|acme-community'])
-    expect(snapshotDevices(saved.discovery.snapshot!)).toHaveLength(10214)
+    expect(snapshotDevices(saved.discovery.snapshot!)).toHaveLength(10150)
     expect(answeredTo(phone, saved)).toBeNull()
   }
   // A range the snapshot no longer scans takes its devices with it, the baseline's included.
   const narrowed = applyLiveMonitor(setTargetsText(removed, '10.10.0.0/16'))
-  expect(foundDevices(narrowed).length).toBeLessThan(10214)
+  expect(foundDevices(narrowed).length).toBeLessThan(10150)
   expect(foundDevices(narrowed).every((d) => d.ip.startsWith('10.10.'))).toBe(true)
 })
 test('a credential added after the first discovery waits for Save: it finds nothing before', () => {
   const done = discoveredWith()
   const onlyCommunity = skipDiscovery(startDiscovery(v2cOnly(sample())))
   const before = foundDevices(onlyCommunity)
-  expect(before.length).toBeLessThan(10214)
+  expect(before.length).toBeLessThan(SAMPLE_DEVICES)
   const added = { ...onlyCommunity, monitor: { ...onlyCommunity.monitor, credentials: [...onlyCommunity.monitor.credentials, SAMPLE_CREDENTIALS[1]] } }
   expect(foundDevices(added).map((d) => d.id)).toEqual(before.map((d) => d.id))
   expect(foundDevices(applyLiveMonitor(added))).toHaveLength(foundDevices(done).length)
@@ -1353,25 +1377,26 @@ test('a cluster\'s own credential removed after the first discovery stops answer
 })
 
 // A cluster's Never scan skips addresses of its own ranges only, where the setup's skips them wherever they
-// are. A cluster's IP exclusions, flow and syslog scan nothing: they are answers, taken in or saved.
+// are. A cluster's flow and syslog scan nothing: they are answers, taken in or saved.
 const dataCenter = (more: Partial<ReturnType<typeof testCluster>> = {}) =>
   testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', more)
 const found = (s: NetworkAgentState) => snapshotDevices(snapshotOfStep2(s))
 test('discovery skips a cluster\'s Never scan, only inside its own ranges, and the setup\'s everywhere', () => {
   const ups = (s: NetworkAgentState) => found(s).filter((d) => d.hostname.startsWith('TX-DAL-DC01-UPS')).length
-  expect(found(withCluster(sample(), dataCenter()))).toHaveLength(10214)
+  expect(found(withCluster(sample(), dataCenter()))).toHaveLength(SAMPLE_DEVICES)
   const skipped = withCluster(sample(), dataCenter({ neverScanText: '10.10.8.61-10.10.8.110\n10.64.1.0/24' }))
-  expect([found(skipped).length, ups(skipped)]).toEqual([10214 - 50, ups(sample()) - 50])
-  expect(found(setNeverScanText(withCluster(sample(), dataCenter()), '10.10.8.61-10.10.8.110'))).toHaveLength(10214 - 50)
+  expect([found(skipped).length, ups(skipped)]).toEqual([SAMPLE_DEVICES - 50, ups(sample()) - 50])
+  // The setup's own list is the lab alone in the sample, so this one takes it off and the lab is found.
+  expect(found(setNeverScanText(withCluster(sample(), dataCenter()), '10.10.8.61-10.10.8.110')))
+    .toHaveLength(INVENTORY_DEVICES - 50)
 })
 test('after the first discovery, a cluster\'s Never scan taken off is scanned, and added is saved', () => {
   const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter({ neverScanText: '10.10.8.61-10.10.8.110' }))))
   expect(liveMonitorAction(changeCluster(done, 'data-center', { neverScanText: '' }))).toBe('discover')
   expect(liveMonitorAction(changeCluster(done, 'data-center', { neverScanText: '10.10.8.0/24' }))).toBe('save')
 })
-test('a cluster\'s IP exclusions, flow and syslog are changes to save, never a scan', () => {
+test('a cluster\'s flow and syslog are changes to save, never a scan', () => {
   const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter())))
-  expect(liveMonitorAction(changeCluster(done, 'data-center', { excludeText: '10.10.19.0/27' }))).toBe('save')
   expect(liveMonitorAction(changeCluster(done, 'data-center', { flow: true, flowRate: '4,000' }))).toBe('save')
   expect(liveMonitorAction(changeCluster(done, 'data-center', { flowRate: '4,000' }))).toBe('none')
 })
@@ -1406,20 +1431,20 @@ test('a cluster\'s Never scan lines in another order, or a line twice, change no
 })
 test('a cluster\'s Never scan takes addresses off the count, and a cluster removed gives them back to the main list', () => {
   const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter({ neverScanText: '10.10.8.61-10.10.8.110' }))))
-  expect(discoveryView(done).ipCount).toBe(196608 - 50)
+  expect(discoveryView(done).ipCount).toBe(196352 - 50)
   const without = { ...done, monitor: { ...done.monitor, clusters: [] } }
   expect(liveMonitorAction(without)).toBe('discover')
   const scanning = applyLiveMonitor(without)
-  expect(foundDevices(scanning)).toHaveLength(10214 - 50)
+  expect(foundDevices(scanning)).toHaveLength(SAMPLE_DEVICES - 50)
   const ended = Array.from({ length: EXTRA_SCAN_TICKS }).reduce<NetworkAgentState>(advanceExtraScan, scanning)
-  expect(foundDevices(ended)).toHaveLength(10214)
+  expect(foundDevices(ended)).toHaveLength(SAMPLE_DEVICES)
 })
-test('a cluster\'s IP exclusions and flow answers, saved, move nothing found and scan nothing', () => {
+test('a cluster\'s flow and syslog answers, saved, move nothing found and scan nothing', () => {
   const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter())))
-  const saved = applyLiveMonitor(changeCluster(done, 'data-center', { excludeText: '10.10.19.0/27', syslog: true, syslogRate: '900' }))
+  const saved = applyLiveMonitor(changeCluster(done, 'data-center', { flow: true, flowRate: '4,000', syslog: true, syslogRate: '900' }))
   expect(saved.discovery.extraScan).toBeNull()
-  expect(saved.discovery.snapshot?.clusters?.[0]).toMatchObject({ excludeText: '10.10.19.0/27', syslog: true, syslogRate: '900' })
-  expect(foundDevices(saved)).toHaveLength(10214)
+  expect(saved.discovery.snapshot?.clusters?.[0]).toMatchObject({ flow: true, flowRate: '4,000', syslog: true, syslogRate: '900' })
+  expect(foundDevices(saved)).toHaveLength(SAMPLE_DEVICES)
   expect(liveMonitorAction(saved)).toBe('none')
 })
 
@@ -1434,7 +1459,7 @@ test('a snapshot keeps a credential in a secret manager as the sample\'s user, s
   const snapshot = snapshotOfStep2(kept(sample()))
   expect(snapshot.credentialIds).toEqual(['cred-1', 'cred-2'])
   expect(snapshot.credentialMatches).toEqual({ 'cred-1': 'acme-community', 'cred-2': 'nr-poller' })
-  expect(snapshotDevices(snapshot)).toHaveLength(10214)
+  expect(snapshotDevices(snapshot)).toHaveLength(SAMPLE_DEVICES)
   expect(snapshotOfStep2(kept(sample(), ' ')).credentialMatches).toEqual({ 'cred-1': 'acme-community' })
 })
 

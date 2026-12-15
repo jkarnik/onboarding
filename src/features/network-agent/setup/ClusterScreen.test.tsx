@@ -3,7 +3,6 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { getState, updateState } from '../data/networkAgentStore'
-import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { setFlow, setSyslog } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { filledSample, testCluster, withCluster } from '../logic/testStates'
@@ -85,12 +84,12 @@ test('an edit starts from the cluster as saved, and shows an overlap and cluster
   expect(screen.getByRole('button', { name: 'Save cluster' })).toBeEnabled()
 })
 
-test('once discovery is done, each IP exclusion says how many devices it takes', async () => {
-  updateState((s) => ({ ...skipDiscovery(startDiscovery(filledSample(startSetup(s)))), mode: 'advanced' as const }))
-  open()
-  await userEvent.type(box('IP ranges and single IPs'), '10.10.16.0/21')
-  await userEvent.type(box('Exclude IP ranges'), '10.10.19.0/27')
-  expect(screen.getByText('10.10.19.0/27 · removes 32 devices')).toBeInTheDocument()
+test('the screen has a Never scan box and no box of IP exclusions', () => {
+  advanced(); open()
+  expect(screen.getByRole('heading', { name: 'Never scan (optional)' })).toBeInTheDocument()
+  expect(box('Never scan')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: /Exclude IP ranges/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: /^Exclude IP ranges/ })).not.toBeInTheDocument()
 })
 
 test("a cluster's own Never scan says how many addresses of its own ranges it skips, and nothing while it is empty", async () => {
@@ -186,18 +185,17 @@ const openNoted = () => render(
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
-test("notes pin a cluster's Never scan and IP exclusions, credentials and flow and syslog", () => {
+test("notes pin a cluster's Never scan, credentials and flow and syslog", () => {
   advanced(); openNoted()
   expect(cardNames()).toEqual([
-    "Note 1: A cluster's Never scan and IP exclusions",
+    "Note 1: A cluster's Never scan",
     "Note 2: A cluster's credentials",
     "Note 3: A cluster's flow and syslog",
   ])
-  // The first is round both lists, which are one part of the screen.
+  // The first is round the Never scan list, which is one part of the screen.
   expect(boxOfPin(1)).toContainElement(screen.getByRole('heading', { name: 'Never scan (optional)' }))
-  expect(boxOfPin(1)).toContainElement(screen.getByRole('heading', { name: 'Exclude IP ranges (optional)' }))
   expect(boxOfPin(2)).toContainElement(screen.getByRole('group', { name: 'SNMP credentials for this cluster' }))
-  expect(boxOfPin(2)).not.toContainElement(screen.getByRole('heading', { name: 'Exclude IP ranges (optional)' }))
+  expect(boxOfPin(2)).not.toContainElement(screen.getByRole('heading', { name: 'Never scan (optional)' }))
   expect(boxOfPin(3)).toContainElement(screen.getByRole('group', { name: "Keep this cluster's flow on its own machines?" }))
   expect(boxOfPin(3)).toContainElement(screen.getByText(CLUSTER_VOLUME_LINE))
 })
@@ -205,7 +203,7 @@ test("notes pin a cluster's Never scan and IP exclusions, credentials and flow a
 test('there is no flow and syslog note where the setup collects neither', () => {
   advanced(); updateState((s) => setSyslog(setFlow(s, false), false)); openNoted()
   expect(cardNames()).toEqual([
-    "Note 1: A cluster's Never scan and IP exclusions",
+    "Note 1: A cluster's Never scan",
     "Note 2: A cluster's credentials",
   ])
   expect(pin(3)).toBeNull()

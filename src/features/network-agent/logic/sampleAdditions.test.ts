@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
-import { DATA_CENTER_NEVER_SCAN, POLLED_OUTSIDE_IDS, SAMPLE_CLUSTERS } from '../data/sampleData'
+import {
+  DATA_CENTER_NEVER_SCAN, POLLED_OUTSIDE_IDS, SAMPLE_CLUSTERS, SAMPLE_NEVER_SCAN,
+} from '../data/sampleData'
 import type { NetworkAgentAccount, NetworkAgentState, SetupMode } from '../types'
 import { clusterGroups, clusterPlans } from './clusterPlan'
 import { startRoles } from './containers'
@@ -8,9 +10,7 @@ import { answeredTo } from './deviceCredentials'
 import { answersPing } from './deviceStatus'
 import { foundDevices, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { excludeLineCounts, excludeRows } from './excludeRows'
-import {
-  addSampleExclusionRules, alsoExcludedLine, clusterExclusions, excludeCounts, moveToPingOnly, rulePreviews,
-} from './exclusions'
+import { addSampleExclusionRules, excludeCounts, moveToPingOnly, rulePreviews } from './exclusions'
 import { buildInventory } from './inventory'
 import { addEveryMachine, joinMachine } from './joining'
 import { COLLECTOR_LIMIT } from './load'
@@ -74,13 +74,19 @@ const fleet = byMode((mode) => settle(startRoles(settle(addEveryMachine(ruled(mo
 
 // ---- Simple ----
 
-test('simple: the fill alone excludes the lab (64) and monitors 10,150 of the 10,214 devices found', () => {
+test('simple: the fill alone never scans the lab (64), so it finds and monitors 10,150 of the 10,214 devices', () => {
   const s = discovered('simple')
 
-  expect(s.review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
-  expect(excludeCounts(s)).toEqual({ found: 10214, monitored: 10150, excluded: 64 })
-  expect(foundDevices(s)).toHaveLength(10214)
+  expect(s.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
+  expect(s.review.rules).toEqual([])
+  expect(excludeCounts(s)).toEqual({ found: 10150, monitored: 10150, excluded: 0 })
+  expect(foundDevices(s)).toHaveLength(10150)
   expect(monitoredDevices(s)).toBe(10150)
+  // The 64 are in the inventory, in 10.10.30.0/24, and none of them is found.
+  const lab = buildInventory().filter(({ ip }) => ip.startsWith('10.10.30.'))
+  expect(lab).toHaveLength(64)
+  const found = new Set(idsOf(foundDevices(s)))
+  expect(lab.filter(({ id }) => found.has(id))).toEqual([])
 }, SLOW)
 
 test("simple: Add Acme Retail's exclusion rules waits for step 4, then takes the printers (38) and Axis (242)", () => {
@@ -92,9 +98,9 @@ test("simple: Add Acme Retail's exclusion rules waits for step 4, then takes the
   const s = ruled('simple')
   expect(s.currentStep).toBe('exclude')
   expect(rulePreviews(s).map(({ rule, removes }) => [rule.value, removes])).toEqual([
-    ['10.10.30.0/24', 64], ['printer', 38], ['Axis Communications', 242],
+    ['printer', 38], ['Axis Communications', 242],
   ])
-  expect(excludeCounts(s)).toEqual({ found: 10214, monitored: 9870, excluded: 344 })
+  expect(excludeCounts(s)).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
   expect(monitoredDevices(s)).toBe(9870)
 }, SLOW)
 
@@ -138,9 +144,9 @@ test('simple: monitoring the 542 devices that answer only ping and moving 58 PDU
 
   // Step 4 still counts the 9,870 that answer SNMP, and the Ping only row has 600: the 542 and the
   // 58, which come off SNMP polling (9,870 less 58). Monitored is the 9,870 and the 542 together.
-  expect(excludeCounts(pinged)).toEqual({ found: 10214, monitored: 9870, excluded: 344 })
+  expect(excludeCounts(pinged)).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
   expect(monitoredDevices(pinged)).toBe(10412)
-  expect(excludeLineCounts(pinged)).toMatchObject({ monitored: 10412, excluded: 344, pingOnly: 600 })
+  expect(excludeLineCounts(pinged)).toMatchObject({ monitored: 10412, excluded: 280, pingOnly: 600 })
   const rows = provisionRows(pinged).map(({ role, load, machines }) => [role, load, machines])
   expect(rows).toEqual([
     ['snmp', '9,812 devices', '12'],
@@ -165,54 +171,50 @@ const inventoryIn = (text: string) => {
     return address !== null && inTargets(entries, address)
   })
 }
-// Data center's 82 devices that no monitoring reaches: the 50 UPS units its Never scan list keeps
-// discovery from, and the 32 PDUs its IP exclusion takes out.
+// Data center's 82 devices that no monitoring reaches, all on its Never scan list: the 50 UPS units
+// (10.10.8.61 to 10.10.8.110) and the 32 PDUs of 10.10.19.0/27.
+const [DC_UPS_LINE, DC_PDU_LINE] = DATA_CENTER_NEVER_SCAN.split('\n')
 const NEVER_SCANNED = (): ReturnType<typeof inventoryIn> => inventoryIn(DATA_CENTER_NEVER_SCAN)
-const DC_EXCLUDED = (): ReturnType<typeof inventoryIn> => inventoryIn(DATA_CENTER.excludeText)
 
-test("advanced: Data center's Never scan keeps its 50 UPS units from discovery, which finds 10,164 devices", () => {
+test("advanced: Data center's Never scan keeps its 50 UPS units and 32 PDUs from discovery, which finds 10,068 devices", () => {
   const s = discovered('advanced')
   const neverScanned = NEVER_SCANNED()
 
-  expect(neverScanned.map(({ hostname }) => hostname)).toEqual(
+  expect(inventoryIn(DC_UPS_LINE).map(({ hostname }) => hostname)).toEqual(
     Array.from({ length: 50 }, (_, i) => `TX-DAL-DC01-UPS${i + 1}`),
   )
-  expect(inventoryIn(DATA_CENTER.targetsText)).toHaveLength(2280)
-  expect(foundDevices(s)).toHaveLength(10164)
-  const found = new Set(idsOf(foundDevices(s)))
-  expect(neverScanned.filter(({ id }) => found.has(id))).toEqual([])
-  // The IP exclusions of step 2 are 96 of what it found: the lab's 64 and Data center's 32 PDUs.
-  expect(excludeCounts(s)).toEqual({ found: 10164, monitored: 10068, excluded: 96 })
-}, SLOW)
-
-test("advanced: 376 excluded, the 344 and Data center's 32 PDUs, and 9,788 monitored", () => {
-  const s = ruled('advanced')
-  const pdus = DC_EXCLUDED()
-
-  expect(pdus.map(({ hostname }) => hostname)).toEqual(
+  expect(inventoryIn(DC_PDU_LINE).map(({ hostname }) => hostname)).toEqual(
     Array.from({ length: 32 }, (_, i) => `NJ-SEC-DC02-PDU${278 + i}`),
   )
-  expect(excludeCounts(s)).toEqual({ found: 10164, monitored: 9788, excluded: 376 })
+  expect(neverScanned).toHaveLength(82)
+  expect(inventoryIn(DATA_CENTER.targetsText)).toHaveLength(2280)
+  // The lab's 64 are never scanned either (the setup's Never scan), so 10,214 less 64 and 82.
+  expect(foundDevices(s)).toHaveLength(10068)
+  const found = new Set(idsOf(foundDevices(s)))
+  expect(neverScanned.filter(({ id }) => found.has(id))).toEqual([])
+  expect(inventoryIn(SAMPLE_NEVER_SCAN).filter(({ id }) => found.has(id))).toEqual([])
+  // Nothing found is excluded before step 4's rules.
+  expect(excludeCounts(s)).toEqual({ found: 10068, monitored: 10068, excluded: 0 })
+}, SLOW)
+
+test('advanced: 280 excluded by the two rules, and 9,788 monitored', () => {
+  const s = ruled('advanced')
+
+  expect(excludeCounts(s)).toEqual({ found: 10068, monitored: 9788, excluded: 280 })
   expect(monitoredDevices(s)).toBe(9788)
-  // Step 4's line for what step 2 excluded: the lab's 64 and the 32 PDUs together, as 96.
-  expect(alsoExcludedLine(s)).toBe(
-    "Also excluded: 96 devices in 10.10.30.0/24 and Data center's 10.10.19.0/27, set in step 2.",
-  )
-  expect(clusterExclusions(s).devices).toBe(32)
   expect(rulePreviews(s).map(({ rule, removes }) => [rule.value, removes])).toEqual([
-    ['10.10.30.0/24', 64], ['printer', 38], ['Axis Communications', 242],
+    ['printer', 38], ['Axis Communications', 242],
   ])
-  const rows = excludeRows(s, '', 'excluded').filter(({ ip }) => pdus.some((pdu) => pdu.ip === ip))
-  expect(rows.map(({ statusText }) => statusText)).toEqual(
-    pdus.map(() => 'Excluded in step 2: 10.10.19.0/27 (Data center)'),
-  )
+  // The 82 devices Data center never scans are not found, so step 4 has no row for them.
+  const neverScanned = new Set(NEVER_SCANNED().map(({ ip }) => ip))
+  expect(excludeRows(s, '', 'all').filter(({ ip }) => neverScanned.has(ip))).toEqual([])
 }, SLOW)
 
 test('advanced: Data center 2,198 of its 2,280, Stores 6,718, Stores north 116, Stores south 116 and 640 in no cluster', () => {
   const s = ruled('advanced')
 
-  // 2,280 in Data center's ranges, less the 50 never scanned and the 32 PDUs; the two small stores
-  // are 232 between them, split evenly.
+  // 2,280 in Data center's ranges, less the 82 never scanned (the 50 UPS units and the 32 PDUs); the two
+  // small stores are 232 between them, split evenly.
   expect(clusterPlans(s).map(({ cluster, devices, load }) => [cluster.id, devices, load])).toEqual([
     ['data-center', 2198, 2198], ['stores', 6718, 6718], ['stores-north', 116, 116], ['stores-south', 116, 116],
   ])
@@ -362,7 +364,7 @@ const SWITCHES = ['dev-9', 'dev-10', 'dev-11', 'dev-12']
 
 test("advanced: none of Data center's 82 is a shared switch or a device polled from outside", () => {
   const s = ruled('advanced')
-  const eightyTwo = [...NEVER_SCANNED(), ...DC_EXCLUDED()]
+  const eightyTwo = NEVER_SCANNED()
   expect(eightyTwo).toHaveLength(82)
   const ids = new Set(idsOf(eightyTwo))
   expect([...SWITCHES, ...POLLED_OUTSIDE_IDS].filter((id) => ids.has(id))).toEqual([])

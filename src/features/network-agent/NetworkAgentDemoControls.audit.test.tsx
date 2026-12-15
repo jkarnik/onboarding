@@ -158,8 +158,8 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
   const syslogBox = () => screen.getByRole('textbox', { name: /^Expected syslog messages per second/ })
 
   // First setup, simple: revision 2's sample as it stands (revision 2 §9, §10; the additions' §12). Its
-  // IP exclusion and the two expected volumes are filled; the two rules of step 4 are not.
-  test('the first setup, simple: the ranges, the credentials, the IP exclusion and the two volumes', async () => {
+  // Never scan (the lab) and the two expected volumes are filled; the two rules of step 4 are not.
+  test('the first setup, simple: the ranges, the credentials, the Never scan list and the two volumes', async () => {
     const user = userEvent.setup()
     updateState(() => atStepTwo('simple'))
     renderStepTwo()
@@ -177,9 +177,12 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
     expect(monitor.credentials.map(({ version }) => version)).toEqual(['v2c', 'v3'])
     expect(monitor.credentials[1]).toMatchObject({ user: 'nr-poller' })
     expect(monitor.credentials[1]).not.toHaveProperty('secretName')
-    // Step 2's IP exclusion is a rule of its own, and it shows in step 2; step 4's are not made.
-    expect(review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
-    expect(screen.getByText(/IP range 10\.10\.30\.0\/24/)).toBeInTheDocument()
+    // Step 2's Never scan is the lab's /24, and it shows in step 2; there is no IP exclusion, and none of
+    // step 4's rules are made.
+    expect(monitor.neverScanText).toBe('10.10.30.0/24')
+    expect(screen.getByRole('textbox', { name: /^Never scan/ })).toHaveValue('10.10.30.0/24')
+    expect(screen.queryByRole('heading', { name: /Exclude IP ranges/ })).not.toBeInTheDocument()
+    expect(review.rules).toEqual([])
     // A simple setup has no clusters, and traps are on (the additions' §12).
     expect(monitor.clusters).toEqual([])
     expect(screen.queryByText('Clusters (optional)')).not.toBeInTheDocument()
@@ -198,7 +201,8 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
     const { monitor, review } = getState()
     expect(monitor.targetsText).toBe(RANGES)
     expect([monitor.flowRate, monitor.syslogRate]).toEqual(['12,000', '3,000'])
-    expect(review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
+    expect(monitor.neverScanText).toBe('10.10.30.0/24')
+    expect(review.rules).toEqual([])
     expect(monitor.credentials[1]).toEqual({ id: 'cred-2', version: 'v3', secretName: 'snmp/acme-retail-v3' })
     expect(monitor.secretManager.kind).toBe('aws')
     expect(screen.getByText('AWS Secrets Manager · snmp/acme-retail-v3')).toBeInTheDocument()
@@ -248,13 +252,14 @@ describe("Fill in Acme Retail's ranges and credentials", () => {
     const lab = getState()
     expect(lab.id).toBe('setup-2')
     // The lab's own range and the HQ's four core switches, the sample's credentials, no flow, no syslog,
-    // no IP exclusion, no clusters and no traps.
+    // nothing on Never scan, no clusters and no traps.
     expect(lab.monitor).toMatchObject({
       targetsText: '10.10.30.0/24\n10.10.24.9-10.10.24.12', flow: false, syslog: false, flowRate: '',
       syslogRate: '', clusters: [], traps: false,
     })
     expect(lab.monitor.credentials.map(({ version }) => version)).toEqual(['v2c', 'v3'])
-    expect(lab.review.rules.filter(({ kind }) => kind === 'range')).toEqual([])
+    expect(lab.monitor.neverScanText).toBe('')
+    expect(lab.review.rules).toEqual([])
     expect(targetsBox()).toHaveValue('10.10.30.0/24\n10.10.24.9-10.10.24.12')
     // It polls SNMP every 300 seconds.
     expect(lab.polling.defaults.snmp).toEqual({ on: true, seconds: 300 })
@@ -319,7 +324,8 @@ describe('Skip discovery to the end', () => {
     expect(getState().discovery.status).toBe('done')
     expect(progress()).toHaveAttribute('aria-valuenow', '100')
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only',
+      // The lab's 64 are never scanned, so 10,150 of the 10,214 SNMP devices answer, and the 542 that answer only ping are all found.
+      'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only',
     )
     expect(button('Continue')).toBeEnabled()
     expect(button('Continue to Exclude devices')).toBeEnabled()
@@ -352,7 +358,7 @@ describe("Add Acme Retail's exclusion rules", () => {
     }
     return s
   }
-  // The real fill, as the Fill in button gives it: Acme's IP exclusion and no rule of step 4.
+  // The real fill, as the Fill in button gives it: the lab on Never scan and no rule of step 4.
   const filledByFill = () => fillSampleMonitor(connectInRegion(startSetup(initialState())))
 
   const countLine = (text: string) =>
@@ -368,23 +374,22 @@ describe("Add Acme Retail's exclusion rules", () => {
   }
 
   // Spec: "offered in step 4: it adds the printer and camera rules there, since rules by MAC vendor or
-  // hostname are made only in step 4"; with the IP exclusion they leave the 9,870 of the sample.
+  // hostname are made only in step 4"; with the lab never scanned they leave the 9,870 of the sample.
   test('adds the printer and camera rules in step 4, and the sample still reaches 9,870 devices', async () => {
     const user = userEvent.setup()
     updateState(() => discoveredAt('exclude'))
     renderStepFour()
-    expect(countLine('10,150 to monitor · 64 excluded')).toBeInTheDocument()
+    expect(countLine('10,150 to monitor · 0 excluded')).toBeInTheDocument()
 
     await user.click(button(ADD))
 
     expect(getState().review.rules).toEqual([
-      { id: 'rule-1', kind: 'range', value: '10.10.30.0/24' },
-      { id: 'rule-2', kind: 'hostname', value: 'printer' },
-      { id: 'rule-3', kind: 'mac-vendor', value: 'Axis Communications' },
+      { id: 'rule-1', kind: 'hostname', value: 'printer' },
+      { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
     ])
     expect(screen.getByText('Hostname contains printer · removes 38 devices')).toBeInTheDocument()
     expect(screen.getByText('MAC vendor Axis Communications · removes 242 devices')).toBeInTheDocument()
-    expect(countLine('9,870 to monitor · 344 excluded')).toBeInTheDocument()
+    expect(countLine('9,870 to monitor · 280 excluded')).toBeInTheDocument()
     // Nothing is left to add.
     expect(button(ADD)).toBeDisabled()
   })

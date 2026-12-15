@@ -180,11 +180,11 @@ test('a tick saves nothing for what is decided by hand', () => {
 })
 
 test('taking a rule away leaves its exception, and the exception has no version for it', () => {
-  // The first device a rule excludes is a phone, which the Polycom rule (rule-4) takes.
+  // The first device a rule excludes is a phone, which the Polycom rule (rule-3) takes.
   const [ruled] = ruledIn(live)
-  expect(exclusionOf(live, ruled)).toMatchObject({ kind: 'rule', rule: { id: 'rule-4' } })
+  expect(exclusionOf(live, ruled)).toMatchObject({ kind: 'rule', rule: { id: 'rule-3' } })
   const exception = recorded(live, (s) => includeDevice(s, ruled.id))
-  const removed = recorded(exception, (s) => removeExclusionRule(s, 'rule-4'))
+  const removed = recorded(exception, (s) => removeExclusionRule(s, 'rule-3'))
 
   expect(removed.review.included).toEqual([ruled.id])
   expect(whats(removed).slice(before.length)).toEqual([

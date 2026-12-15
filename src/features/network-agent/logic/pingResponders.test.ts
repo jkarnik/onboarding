@@ -70,7 +70,8 @@ test("each sits in the site whose range holds its address, the HQ and data cente
 test('discovery counts them once done', () => {
   const done = sampleDone()
   expect(pingRespondersFound(done)).toHaveLength(542)
-  expect(discoveryView(done).responding).toBe(10214 + 542)
+  // The 10,150 devices found (the sample never scans the lab's 64 of the inventory's 10,214) and the 542.
+  expect(discoveryView(done).responding).toBe(10150 + 542)
 })
 
 test("none is in the Lab setup's ranges, and none joins the devices found or the list by model", () => {
@@ -79,7 +80,7 @@ test("none is in the Lab setup's ranges, and none joins the devices found or the
   const done = sampleDone()
   const ids = new Set(PING_RESPONDERS.map((r) => r.id))
   expect(foundDevices(done).some((d) => ids.has(d.id))).toBe(false)
-  expect(modelRows(done).reduce((n, row) => n + row.devices.length, 0)).toBe(10214)
+  expect(modelRows(done).reduce((n, row) => n + row.devices.length, 0)).toBe(10150)
 })
 
 // A second setup at step 1 is the Lab as the presenter adds it, and Fill in gives it the Lab's ranges.
@@ -97,7 +98,7 @@ test('they are found as discovery advances, an even share of the 542 each tick',
   const half = pingRespondersFound(tick(s, 30)) // 30 of the sample's 60 ticks
   expect(half).toHaveLength(271)
   expect(half).toEqual(PING_RESPONDERS.slice(0, 271)) // in address order, as devices are found in theirs
-  expect(discoveryView(tick(s, 30)).responding).toBe(5107 + 271)
+  expect(discoveryView(tick(s, 30)).responding).toBe(5075 + 271) // half of the 10,150 found, and half of the 542
   expect(pingRespondersFound(tick(s, 60))).toEqual(PING_RESPONDERS)
 })
 

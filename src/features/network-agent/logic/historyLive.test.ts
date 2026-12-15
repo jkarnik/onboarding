@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { SAMPLE_CREDENTIALS, SAMPLE_SECRET } from '../data/sampleData'
+import { SAMPLE_CREDENTIALS, SAMPLE_NEVER_SCAN, SAMPLE_SECRET } from '../data/sampleData'
 import type { Cluster, DiscoverySnapshot, NetworkAgentState } from '../types'
 import { newClusterDraft, removeCluster, renameCluster, saveCluster } from './clusterEdits'
 import { startRoles } from './containers'
@@ -32,7 +32,7 @@ import type { Change } from './testStates'
 // change here is made as step 2's button makes it, with step 2's setters and then applyLiveMonitor, and
 // goes through the recorder as the store does.
 
-// The sample as the app saves it from the press of Start monitoring: the log holds the ten versions
+// The sample as the app saves it from the press of Start monitoring: the log holds the nine versions
 // up to "Started monitoring", which is the newest.
 const started = (): NetworkAgentState => recorded(readyToStart(), startRoles)
 
@@ -51,7 +51,10 @@ const addRange = (line: string): Change => (s) =>
   setTargetsText(s, `${s.monitor.targetsText}\n${line}`)
 const dropRange = (line: string): Change => (s) =>
   setTargetsText(s, s.monitor.targetsText.split('\n').filter((each) => each.trim() !== line).join('\n'))
-const neverScan = (text: string): Change => (s) => setNeverScanText(s, text)
+// The setup's Never scan list: the lab the sample never scans (SAMPLE_NEVER_SCAN) stays on it, and the
+// lines of `text` are put with it, so an empty `text` is the list as monitoring started.
+const neverScan = (text: string): Change => (s) =>
+  setNeverScanText(s, [SAMPLE_NEVER_SCAN, text].filter((line) => line !== '').join('\n'))
 const syslog = (on: boolean): Change => (s) => setSyslog(s, on)
 const flow = (on: boolean): Change => (s) => setFlow(s, on)
 const addCommunity = (community: string): Change => (s) =>
@@ -90,10 +93,10 @@ test('a range added, syslog turned off and a range removed are three versions, t
     'Stopped monitoring 10.200.0.0/16',
   ])
   expect(setupHistory(edited).slice(-3).map(({ version, when }) => [version, when])).toEqual([
-    [11, 'today'], [12, 'today'], [13, 'today'],
+    [10, 'today'], [11, 'today'], [12, 'today'],
   ])
   // The versions before them keep their numbers, texts and days.
-  expect(setupHistory(edited).slice(0, 10)).toEqual(setupHistory(live))
+  expect(setupHistory(edited).slice(0, 9)).toEqual(setupHistory(live))
 })
 
 test('one save with several changes is ordered by meaning: ranges, listeners, credentials, never-scan', () => {
@@ -110,7 +113,7 @@ test('one save with several changes is ordered by meaning: ranges, listeners, cr
     'Changed the SNMP credentials',
     'Stopped scanning 10.64.60.0/24',
   ])
-  expect(saved.history.versions.slice(10).every(({ today }) => today)).toBe(true)
+  expect(saved.history.versions.slice(9).every(({ today }) => today)).toBe(true)
 })
 
 test('turning syslog back on keeps the version that stopped it and adds one that started it', () => {
@@ -120,7 +123,7 @@ test('turning syslog back on keeps the version that stopped it and adds one that
   expect(afterStart(off)).toEqual(['Stopped collecting syslog'])
   expect(afterStart(on)).toEqual(['Stopped collecting syslog', 'Started collecting syslog'])
   expect(on.history.versions.slice(0, off.history.versions.length)).toEqual(off.history.versions)
-  expect(newest(on)).toEqual({ version: 12, what: 'Started collecting syslog', when: 'today' })
+  expect(newest(on)).toEqual({ version: 11, what: 'Started collecting syslog', when: 'today' })
   // Off again: the baseline has it on, so the net difference has a syslog item again and the log goes on.
   expect(afterStart(recorded(on, save(syslog(false))))).toEqual([
     'Stopped collecting syslog', 'Started collecting syslog', 'Stopped collecting syslog',
@@ -150,7 +153,7 @@ test.each([
   const edited = recorded(started(), save(edit))
 
   expect(afterStart(edited)).toEqual([said])
-  expect(newest(edited)).toEqual({ version: 11, what: said, when: 'today' })
+  expect(newest(edited)).toEqual({ version: 10, what: said, when: 'today' })
 })
 
 test('a range added and taken out, or removed and put back, is a version each time', () => {
@@ -214,7 +217,7 @@ test.each<[string, Change]>([
   const edited = recorded(started(), save(edit))
 
   expect(afterStart(edited)).toEqual(['Changed the SNMP credentials'])
-  expect(newest(edited)).toEqual({ version: 11, what: 'Changed the SNMP credentials', when: 'today' })
+  expect(newest(edited)).toEqual({ version: 10, what: 'Changed the SNMP credentials', when: 'today' })
 })
 
 test('a credential that is not finished is not tried, so adding one is no version', () => {
@@ -254,9 +257,9 @@ test('a credential added and then removed is two versions of "Changed the SNMP c
   // The credentials are as monitoring started, and the second save is still a saved change.
   expect(removed.discovery.snapshot?.credentialIds).toEqual(started().discovery.snapshot?.credentialIds)
   expect(afterStart(removed)).toEqual(Array(2).fill('Changed the SNMP credentials'))
-  expect(removed.history.versions.slice(10)).toEqual([entry, entry])
+  expect(removed.history.versions.slice(9)).toEqual([entry, entry])
   expect(setupHistory(removed).slice(-2).map(({ version, when }) => [version, when])).toEqual([
-    [11, 'today'], [12, 'today'],
+    [10, 'today'], [11, 'today'],
   ])
   // And the same again: added once more, it is a version, and removed again, one more.
   const again = recorded(
@@ -319,7 +322,7 @@ test('each version is saved under the step liveEdits and its own key, today', ()
   ))
   const entry = (key: string, what: string) => ({ step: 'liveEdits', key, what, today: true })
 
-  expect(edited.history.versions.slice(10)).toEqual([
+  expect(edited.history.versions.slice(9)).toEqual([
     entry('range:10.20.0.0/16', "Added 10.20.0.0/16 to what's monitored"),
     entry('range:10.200.0.0/16', 'Stopped monitoring 10.200.0.0/16'),
     entry('syslog', 'Stopped collecting syslog'),
@@ -328,16 +331,16 @@ test('each version is saved under the step liveEdits and its own key, today', ()
   ])
 })
 
-test('after the full journey the edits are versions 17 and on, today, and version 16 keeps its day', () => {
+test('after the full journey the edits are versions 16 and on, today, and version 15 keeps its day', () => {
   const full = fullJourney()
   const edited = recorded(full, save(addRange('10.20.0.0/16')), save(syslog(false)))
 
   expect(setupHistory(edited).slice(-3)).toEqual([
-    { version: 16, what: 'Upgraded to 2.4.1', when: '2 days ago' },
-    { version: 17, what: "Added 10.20.0.0/16 to what's monitored", when: 'today' },
-    { version: 18, what: 'Stopped collecting syslog', when: 'today' },
+    { version: 15, what: 'Upgraded to 2.4.1', when: '2 days ago' },
+    { version: 16, what: "Added 10.20.0.0/16 to what's monitored", when: 'today' },
+    { version: 17, what: 'Stopped collecting syslog', when: 'today' },
   ])
-  expect(setupHistory(edited).slice(0, 16)).toEqual(setupHistory(full))
+  expect(setupHistory(edited).slice(0, 15)).toEqual(setupHistory(full))
 })
 
 // What the customer decided about the scheduled discovery's 14 devices is one version for good. What
@@ -350,8 +353,8 @@ test('after the event was decided, a range taken out and put back saves no secon
   const back = recorded(out, save(addRange('10.10.0.0/16')))
 
   expect(whats(full)).toContain('Added 14 devices')
-  expect(whats(out).slice(16)).toEqual(['Stopped monitoring 10.10.0.0/16'])
-  expect(whats(back).slice(16)).toEqual([
+  expect(whats(out).slice(15)).toEqual(['Stopped monitoring 10.10.0.0/16'])
+  expect(whats(back).slice(15)).toEqual([
     'Stopped monitoring 10.10.0.0/16', "Added 10.10.0.0/16 to what's monitored",
   ])
 })
@@ -362,10 +365,10 @@ test('and so is putting back only the range of data center 2, and then the whole
   const some = recorded(out, save(addRange('10.10.16.0/21')))
   const all = recorded(some, save(addRange('10.10.0.0/16')))
 
-  expect(whats(some).slice(16)).toEqual([
+  expect(whats(some).slice(15)).toEqual([
     'Stopped monitoring 10.10.0.0/16', "Added 10.10.16.0/21 to what's monitored",
   ])
-  expect(whats(all).slice(16, 18)).toEqual(whats(some).slice(16))
+  expect(whats(all).slice(15, 17)).toEqual(whats(some).slice(15))
   expect(whats(all).filter((what) => /^Added \d+ devices?$/.test(what))).toEqual(['Added 14 devices'])
 })
 
@@ -444,7 +447,8 @@ test('a live demo with no log starts it from the versions worked out, and the ed
   expect(old.history.versions).toEqual([])
   expect(whats(edited)).toEqual([
     'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
-    'Discovered 10,214 devices',
+    // The lab is on the sample's Never scan list, so it is never found.
+    'Discovered 10,150 devices',
     ...SAMPLE_RULE_VERSIONS,
     'Started monitoring',
     'Stopped collecting syslog',
@@ -473,7 +477,7 @@ test('simple after advanced is "Switched to a simple setup", and the same mode a
 
   expect(afterStart(simple)).toEqual(['Switched to an advanced setup', 'Switched to a simple setup'])
   expect(recorded(simple, (s) => setSetupMode(s, 'simple')).history).toBe(simple.history)
-  expect(newest(simple)).toEqual({ version: 12, what: 'Switched to a simple setup', when: 'today' })
+  expect(newest(simple)).toEqual({ version: 11, what: 'Switched to a simple setup', when: 'today' })
 })
 
 test('the proxy is set, changed and removed, each a version, and a space after it is none', () => {
@@ -538,7 +542,7 @@ test('traps turned on and off are versions made at Save changes, and none before
 
   expect(waiting.history).toBe(live.history)
   expect(afterStart(on)).toEqual(['Turned traps on'])
-  expect(newest(on)).toEqual({ version: 11, what: 'Turned traps on', when: 'today' })
+  expect(newest(on)).toEqual({ version: 10, what: 'Turned traps on', when: 'today' })
   expect(afterStart(off)).toEqual(['Turned traps on', 'Turned traps off'])
   // The same answer saved again is no change, and an answer put back before the save is none either.
   expect(recorded(on, save(traps(true))).history).toBe(on.history)
@@ -574,7 +578,7 @@ test('devices moved to ping only are one version, and moved back another, counte
 
   expect(afterStart(moved)).toEqual(['Moved 58 devices to ping only'])
   expect(afterStart(back)).toEqual(['Moved 58 devices to ping only', 'Moved 1 device back to SNMP'])
-  expect(newest(back)).toEqual({ version: 12, what: 'Moved 1 device back to SNMP', when: 'today' })
+  expect(newest(back)).toEqual({ version: 11, what: 'Moved 1 device back to SNMP', when: 'today' })
 })
 
 test('devices moved both ways in one change are told moved to ping only first, then back', () => {
@@ -619,7 +623,6 @@ test('the offline count comes after the polling defaults and before a profile\'s
 
 const DATA_CENTER_RANGES = '10.10.0.0/20\n10.10.16.0/21'
 const NEVER = '10.10.8.61-10.10.8.110'
-const EXCLUDED = '10.10.19.0/27'
 
 // An advanced setup with the cluster Data center, on its ranges and the setup's credentials, with
 // nothing of its own.
@@ -661,34 +664,32 @@ const after = (s: NetworkAgentState, from: NetworkAgentState): string[] =>
 
 const inDataCenter = (what: string): string => `${what} in the cluster Data center`
 
-test('Data center\'s Never scan and IP exclusion are one version each, then flow and syslog move onto its machines', () => {
+test('Data center\'s Never scan is one version, then flow and syslog move onto its machines', () => {
   const live = startedWithClusters(addDataCenter)
-  const lists = recorded(live, save(editCluster({ neverScanText: NEVER, excludeText: EXCLUDED })))
+  const lists = recorded(live, save(editCluster({ neverScanText: NEVER })))
   const on = recorded(lists, save(editCluster({
     flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
   })))
 
   expect(afterStart(live)).toEqual([])
-  expect(afterStart(lists)).toEqual([
-    inDataCenter(`Stopped scanning ${NEVER}`), inDataCenter(`Excluded ${EXCLUDED}`),
-  ])
+  expect(afterStart(lists)).toEqual([inDataCenter(`Stopped scanning ${NEVER}`)])
   expect(after(on, lists)).toEqual([
     "Moved Data center's flow onto its own machines", "Moved Data center's syslog onto its own machines",
   ])
-  expect(setupHistory(on).slice(-4).every(({ when }) => when === 'today')).toBe(true)
+  expect(setupHistory(on).slice(-3).every(({ when }) => when === 'today')).toBe(true)
 })
 
 test('a volume changed while it keeps the kind, a line taken off and the kind moved back are versions', () => {
   const on = recorded(startedWithClusters(addDataCenter), save(editCluster({
-    excludeText: EXCLUDED, flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
+    neverScanText: NEVER, flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
   })))
-  const flowUp = recorded(on, save(editCluster({ flowRate: '5,000', excludeText: '' })))
+  const flowUp = recorded(on, save(editCluster({ flowRate: '5,000', neverScanText: '' })))
   const flowOff = recorded(flowUp, save(editCluster({ flow: false })))
   const syslogUp = recorded(flowOff, save(editCluster({ syslogRate: '1,200' })))
   const syslogOff = recorded(syslogUp, save(editCluster({ syslog: false })))
 
   expect(after(flowUp, on)).toEqual([
-    inDataCenter(`Stopped excluding ${EXCLUDED}`),
+    inDataCenter(`Started scanning ${NEVER}`),
     'Expected flow in the cluster Data center: 4,000 → 5,000 records a second',
   ])
   expect(after(flowOff, flowUp)).toEqual(["Moved Data center's flow back to the setup's machines"])
@@ -713,7 +714,7 @@ test('a cluster added after go live is "Added the cluster" alone, and its lists 
 
 test('a cluster that comes with lists and flow is only "Added the cluster", and one that goes only "Removed"', () => {
   const kept: Partial<Cluster> = {
-    neverScanText: NEVER, excludeText: EXCLUDED, flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
+    neverScanText: NEVER, flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
   }
   const full: Change = (s) => saveCluster(advanced(s), {
     ...newClusterDraft(), name: 'Data center', targetsText: DATA_CENTER_RANGES, ...kept,
@@ -791,7 +792,7 @@ test('one save tells a cluster\'s versions in the order of its line, then anothe
   const saved = recorded(live, save(
     renameTo('west-stores', 'Pacific stores'),
     editCluster({
-      flow: true, flowRate: '4,000', syslog: true, syslogRate: '800', excludeText: EXCLUDED, neverScanText: NEVER,
+      flow: true, flowRate: '4,000', syslog: true, syslogRate: '800', neverScanText: NEVER,
     }),
     edited({ ...westOwn, targetsText: '10.20.0.0/16\n10.21.0.0/16' }),
   ))
@@ -801,7 +802,6 @@ test('one save tells a cluster\'s versions in the order of its line, then anothe
     "Changed Pacific stores' ranges",
     "Switched Pacific stores to its own credentials",
     inDataCenter(`Stopped scanning ${NEVER}`),
-    inDataCenter(`Excluded ${EXCLUDED}`),
     "Moved Data center's flow onto its own machines",
     "Moved Data center's syslog onto its own machines",
   ])
@@ -823,15 +823,15 @@ test('the line names a cluster\'s changes after the setup\'s own, in the present
   const live = startedWithClusters(addDataCenter)
 
   expect(lineAfter(live, SETUP_NEVER, editCluster({
-    excludeText: EXCLUDED, flow: true, flowRate: '4,000',
+    neverScanText: NEVER, flow: true, flowRate: '4,000',
   }))).toBe(
-    'Applies at once, with no restarts. Stops scanning 10.64.60.0/24; excludes 10.10.19.0/27 in the ' +
-    "cluster Data center; moves Data center's flow onto its own machines.",
+    'Applies at once, with no restarts. Stops scanning 10.64.60.0/24; stops scanning 10.10.8.61-10.10.8.110 ' +
+    "in the cluster Data center; moves Data center's flow onto its own machines.",
   )
   // The line is the versions' words: the save that follows records the same changes.
-  const saved = recorded(live, save(SETUP_NEVER, editCluster({ excludeText: EXCLUDED, flow: true, flowRate: '4,000' })))
+  const saved = recorded(live, save(SETUP_NEVER, editCluster({ neverScanText: NEVER, flow: true, flowRate: '4,000' })))
   expect(afterStart(saved)).toEqual([
-    'Stopped scanning 10.64.60.0/24', inDataCenter(`Excluded ${EXCLUDED}`),
+    'Stopped scanning 10.64.60.0/24', inDataCenter(`Stopped scanning ${NEVER}`),
     "Moved Data center's flow onto its own machines",
   ])
 })
@@ -867,14 +867,14 @@ test('a rename and a removal are in force at once, so the line has no word for t
 
 test('a save that changes only a cluster has its versions, and the line under the button names them', () => {
   const live = startedWithClusters(addDataCenter)
-  const change = editCluster({ excludeText: EXCLUDED, flow: true, flowRate: '4,000' })
+  const change = editCluster({ neverScanText: NEVER, flow: true, flowRate: '4,000' })
 
   expect(lineAfter(live, change)).toBe(
-    'Applies at once, with no restarts. Excludes 10.10.19.0/27 in the cluster Data center; ' +
+    'Applies at once, with no restarts. Stops scanning 10.10.8.61-10.10.8.110 in the cluster Data center; ' +
     "moves Data center's flow onto its own machines.",
   )
   expect(afterStart(recorded(live, save(change)))).toEqual([
-    inDataCenter(`Excluded ${EXCLUDED}`), "Moved Data center's flow onto its own machines",
+    inDataCenter(`Stopped scanning ${NEVER}`), "Moved Data center's flow onto its own machines",
   ])
 })
 
@@ -1025,7 +1025,6 @@ const SAVED_CHANGES: ReadonlyArray<readonly [string, Change]> = [
   ['a community of the setup, added', addCommunity('another-ro-5Tp2')],
   ['a cluster\'s ranges', edited({ targetsText: '10.20.0.0/16\n10.21.0.0/16' })],
   ['a cluster\'s never-scan list', edited({ neverScanText: NEVER })],
-  ['a cluster\'s IP exclusions', edited({ excludeText: EXCLUDED })],
   ['a cluster\'s flow', edited({ flow: true, flowRate: '4,000' })],
   ['a cluster\'s syslog', edited({ syslog: true, syslogRate: '800' })],
   ['a cluster\'s own credentials, edited in place', edited(rotated)],

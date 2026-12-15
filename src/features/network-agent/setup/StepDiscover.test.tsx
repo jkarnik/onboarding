@@ -32,9 +32,9 @@ const CONTINUE = 'Continue to Exclude devices'
 const STILL_RUNNING = 'Discovery is still running.'
 const START_FIRST = 'Start discovery in step 2 first.'
 const BUILDING_SUMMARY =
-  'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically'
+  'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically'
 const BUILT_SUMMARY =
-  'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically'
+  'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically'
 const NOTHING_FOUND = 'No devices answered in these ranges.'
 // The line under the list by model, by how many models found so far have no profile.
 const RAISED = 'a pull request to the public profile library is raised automatically.'
@@ -141,8 +141,8 @@ function advanceTo(ticks: number) {
 // with no profile and what happens to them. The line is plain text and not in the status region, so that its
 // count changing as models are found is not read out one by one.
 test('the list by model is under the progress panel, with its line', () => {
-  // The sample's first device with no profile is found on the 15th tick of 60, the second model on the 18th and
-  // the third on the 41st.
+  // The sample's first device with no profile is found on the 16th tick of 60, the second model on the 18th
+  // and the third on the 41st.
   discovering(14)
   renderStep()
   const line = () => screen.queryByText(/ no profile\./)
@@ -154,6 +154,8 @@ test('the list by model is under the progress panel, with its line', () => {
   expect(line()).not.toBeInTheDocument()
 
   advanceTo(15)
+  expect(line()).not.toBeInTheDocument()
+  advanceTo(16)
   expect(line()?.textContent).toBe(ONE_MODEL)
   advanceTo(17)
   expect(line()?.textContent).toBe(ONE_MODEL)
@@ -378,7 +380,9 @@ test('reopens half way through with half the counts', () => {
 
   expect(bar()).toHaveAttribute('aria-valuenow', '50')
   expect(screen.getByText('About 45 min left')).toBeInTheDocument()
-  expect(screen.getByText('98,304 of 196,608')).toBeInTheDocument()
+  // The sample's three /16 ranges are 196,608 addresses, less the 256 of the lab (10.10.30.0/24) on the Never
+  // scan list, which are not scanned.
+  expect(screen.getByText('98,176 of 196,352')).toBeInTheDocument()
   expect(within(screen.getByRole('status')).getByText(RUNNING_NOTE)).toBeInTheDocument()
 })
 
@@ -564,7 +568,10 @@ test('pins the progress, models and separate-network notes', () => {
   expect(boxOfPin(2)).toContainElement(bar())
   expect(boxOfPin(2)).not.toContainElement(calloutOf('10.200.0.0/16'))
   expect(boxOfPin(2)).not.toContainElement(listOfModels())
-  // The first model with no profile is found on the same tick, and its line is in the models note's block.
+  expect(screen.queryByText(ONE_MODEL)).not.toBeInTheDocument()
+
+  // The first model with no profile is found a tick later, and its line is in the models note's block.
+  advanceTo(16)
   expect(boxOfPin(3)).toContainElement(listOfModels())
   expect(boxOfPin(3)).toContainElement(screen.getByText(ONE_MODEL))
   expect(boxOfPin(2)).not.toContainElement(screen.getByText(ONE_MODEL))

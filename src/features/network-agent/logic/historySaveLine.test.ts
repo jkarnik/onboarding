@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import { SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import { applyLiveMonitor, liveMonitorAction } from './discovery'
@@ -28,7 +28,10 @@ const addRange = (line: string): Change => (s) =>
   setTargetsText(s, `${s.monitor.targetsText}\n${line}`)
 const dropRange = (line: string): Change => (s) =>
   setTargetsText(s, s.monitor.targetsText.split('\n').filter((each) => each.trim() !== line).join('\n'))
-const neverScan = (text: string): Change => (s) => setNeverScanText(s, text)
+// The setup's Never scan list: the lab the sample never scans (SAMPLE_NEVER_SCAN) stays on it, and the
+// text is added after it, so an edit adds or takes off only its own lines.
+const neverScan = (text: string): Change => (s) =>
+  setNeverScanText(s, [SAMPLE_NEVER_SCAN, text].filter((line) => line.trim() !== '').join('\n'))
 const rotate: Change = (s) =>
   replaceCredential(s, { id: 'cred-1', version: 'v2c', community: 'rotated-ro-9Zx4' })
 
@@ -132,7 +135,8 @@ test.each<[string, Change[]]>([
   ['a range added, a range removed and flow off',
     [addRange('10.20.0.0/16'), dropRange('10.200.0.0/16'), (s) => setFlow(s, false)]],
   ['syslog off, credentials changed and an address never scanned',
-    [(s) => setSyslog(s, false), rotate, neverScan('10.64.60.0/24')]],
+    // The sample's setup already never scans the lab, which stays on its list beside the new address.
+    [(s) => setSyslog(s, false), rotate, neverScan(`${SAMPLE_NEVER_SCAN}\n10.64.60.0/24`)]],
   ['the flow volume changed and a range removed',
     [(s) => setFlowRate(s, '20,000'), dropRange('10.64.0.0/16')]],
 ])('the words agree with the versions that saving adds: %s', (_what, edits) => {

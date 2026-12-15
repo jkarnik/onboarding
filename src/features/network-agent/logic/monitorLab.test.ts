@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
 import {
-  LAB_TARGETS_TEXT, POLLED_OUTSIDE_IDS, SAMPLE_CREDENTIALS, SAMPLE_IP_EXCLUSION,
+  LAB_TARGETS_TEXT, POLLED_OUTSIDE_IDS, SAMPLE_CREDENTIALS, SAMPLE_NEVER_SCAN,
   SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
@@ -98,7 +98,7 @@ test('in a second setup Fill in gives the Lab sample', () => {
     secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(LAB_TARGETS_TEXT).toBe('10.10.30.0/24\n10.10.24.9-10.10.24.12')
-  // No IP exclusion and no rule: the Lab monitors everything it finds.
+  // Nothing on Never scan and no rule: the Lab monitors everything it finds.
   expect(filled.review.rules).toEqual([])
   // SNMP every 300 s, Ping as the defaults (every 60 s).
   expect(filled.polling.defaults).toEqual({
@@ -126,8 +126,9 @@ test('in an advanced second setup the Lab sample keeps cred-2 in the secret mana
 test('only the first setup gets the Production sample; any other gets the Lab sample', () => {
   const first = fillSampleMonitor(started('setup-1'))
   expect(first.monitor).toMatchObject({ targetsText: SAMPLE_TARGETS_TEXT, flow: true, syslog: true })
-  // Step 2's IP exclusion only: step 4's rules are made in step 4, or by the Demo's own control.
-  expect(first.review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: SAMPLE_IP_EXCLUSION }])
+  // Production's Never scan is the lab's /24; step 4's rules are made in step 4, or by the Demo's own control.
+  expect(first.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
+  expect(first.review.rules).toEqual([])
   expect(first.polling).toEqual(initialState().polling)
 
   for (const id of ['setup-2', 'setup-3', 'setup-12']) {
@@ -148,7 +149,7 @@ test('the Lab fill leaves the setup\'s clusters and their counter as they are', 
   expect(monitor.nextClusterSeq).toBe(3)
 })
 
-test("the Lab fill drops step 2's IP exclusions, keeps step 4's rules, and the counters stay", () => {
+test("the Lab fill empties step 2's Never scan, keeps step 4's rules, and the counters stay", () => {
   const typed = started('setup-2')
   const messy: NetworkAgentState = {
     ...typed,
@@ -159,7 +160,7 @@ test("the Lab fill drops step 2's IP exclusions, keeps step 4's rules, and the c
     review: {
       ...typed.review, nextRuleSeq: 7,
       rules: [
-        { id: 'rule-5', kind: 'range', value: '192.168.0.0/24' },
+        { id: 'rule-5', kind: 'mac-vendor', value: 'Polycom' },
         { id: 'rule-6', kind: 'hostname', value: 'lab' },
       ],
     },
@@ -173,13 +174,16 @@ test("the Lab fill drops step 2's IP exclusions, keeps step 4's rules, and the c
     clusters: [], nextClusterSeq: 1, traps: false,
     secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
-  expect(filled.review.rules).toEqual([{ id: 'rule-6', kind: 'hostname', value: 'lab' }])
+  expect(filled.review.rules).toEqual([
+    { id: 'rule-5', kind: 'mac-vendor', value: 'Polycom' },
+    { id: 'rule-6', kind: 'hostname', value: 'lab' },
+  ])
   expect(filled.review.nextRuleSeq).toBe(7)
   expect(filled.polling.defaults).toEqual({
     ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 300 },
   })
   // Only the Lab's part changed: step 4's rules and what the customer chose for single devices stay.
-  expect(filled.review).toEqual({ ...messy.review, rules: [messy.review.rules[1]] })
+  expect(filled.review).toEqual(messy.review)
   expect(fillSampleMonitor(filled)).toBe(filled)
   // Like Production's fill, it works only in setup.
   const live: NetworkAgentState = { ...messy, status: 'live' }

@@ -30,9 +30,9 @@ const optionsOf = (picker: HTMLElement) =>
   within(picker).getAllByRole('option').map((option) => option.textContent)
 
 test('with one kind the fields have no Rule type picker, only that kind\'s value', () => {
-  render(<Fields kinds={['range']} start="range" />)
+  render(<Fields kinds={['hostname']} start="hostname" />)
   expect(screen.queryByLabelText('Rule type')).toBeNull()
-  expect(screen.getByLabelText('IP range')).toHaveAttribute('placeholder', 'e.g. 10.64.60.0/24')
+  expect(screen.getByLabelText('Hostname contains')).toHaveAttribute('placeholder', 'e.g. _Printer')
 })
 
 test('with two kinds the picker offers only those, in their order', () => {
@@ -48,14 +48,13 @@ test('the edit form offers only its kinds, and with one keeps the rule\'s kind',
   const { unmount } = render(<EditRule rule={printer} kinds={['mac-vendor', 'hostname']} onClose={() => {}} />)
   const picker = screen.getByLabelText('Rule type')
   expect(optionsOf(picker)).toEqual(['MAC vendor', 'Hostname contains'])
-  expect(screen.queryByRole('option', { name: 'IP range' })).toBeNull()
   expect(screen.getByLabelText('Hostname contains')).toHaveValue('printer')
   unmount()
 
-  updateState((s) => addExclusionRule(s, 'range', '10.10.30.0/24'))
-  const lab = { id: 'rule-2', kind: 'range' as const, value: '10.10.30.0/24' }
-  render(<EditRule rule={lab} kinds={['range']} onClose={() => {}} />)
+  updateState((s) => addExclusionRule(s, 'hostname', 'kiosk'))
+  const kiosk = { id: 'rule-2', kind: 'hostname' as const, value: 'kiosk' }
+  render(<EditRule rule={kiosk} kinds={['hostname']} onClose={() => {}} />)
   expect(screen.queryByLabelText('Rule type')).toBeNull()
-  expect(screen.getByLabelText('IP range')).toHaveValue('10.10.30.0/24')
+  expect(screen.getByLabelText('Hostname contains')).toHaveValue('kiosk')
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
 })

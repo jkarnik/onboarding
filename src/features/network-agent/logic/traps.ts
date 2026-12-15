@@ -50,7 +50,7 @@ const OUTSIDE_SENDERS: readonly string[] = ['10.66.1.10', '10.66.1.11', '10.66.1
 
 // The fourth sender of Send traps: the first device of the Lab's own range (10.10.30.0/24, the first line
 // of the Lab's ranges) in the sample's inventory. The Lab monitors it. Production does not, with that
-// range among its IP exclusions, so the device is one of its unknown senders, and its New devices leaves
+// range on its Never scan list, so the device is one of its unknown senders, and its New devices leaves
 // it out because another setup monitors it (trapSendersToList).
 let labDevice: Readonly<Device> | null = null
 function labTrapDevice(): Readonly<Device> {

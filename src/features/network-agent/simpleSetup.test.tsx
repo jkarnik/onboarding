@@ -105,7 +105,7 @@ function simpleSetup(): NetworkAgentState {
 }
 
 // What the Demo's Fill in gives Data center in an advanced setup (SAMPLE_CLUSTERS), written out here on
-// top of withDataCenter's cluster: its own SNMPv3 user, a Never scan list and an IP exclusion of its own.
+// top of withDataCenter's cluster: its own SNMPv3 user and a Never scan list of its own, which holds its 50 UPS units and its 32 PDUs.
 // Its flow (4,000 records a second) and syslog (800 messages a second) are the ones withDataCenter gives it.
 const DATA_CENTER_OWN: Partial<Cluster> = {
   credentials: 'own',
@@ -114,8 +114,7 @@ const DATA_CENTER_OWN: Partial<Cluster> = {
     authPassphrase: 'dc-auth-pass', privProtocol: 'AES', privPassphrase: 'dc-priv-pass',
   }],
   nextCredentialSeq: 2,
-  neverScanText: '10.10.8.61-10.10.8.110',
-  excludeText: '10.10.19.0/27',
+  neverScanText: '10.10.8.61-10.10.8.110\n10.10.19.0/27',
 }
 
 // The sample's credentials with the SNMPv3 user, cred-2, kept in the secret manager, which is how the fill
@@ -234,22 +233,20 @@ test("a simple setup's step 4 has no Cluster column", () => {
   expect(screen.queryByRole('columnheader', { name: /Cluster/ })).not.toBeInTheDocument()
 })
 
-// The exclusions are in both kinds of setup: step 2 keeps Never scan and Exclude IP ranges, with the line
-// that sends rules by MAC vendor or hostname to step 4, and step 4 has the rules with Add rule.
+// The exclusions are in both kinds of setup: step 2 has only Never scan, with no card of IP exclusions, and
+// step 4 has the rules with Add rule.
 function expectExclusions(state: NetworkAgentState) {
   const step2 = open(state, setupPath('monitor'))
   expect(screen.getByRole('textbox', { name: /^Never scan/ })).toBeInTheDocument()
-  expect(screen.getByRole('heading', { name: 'Exclude IP ranges (optional)' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Add range' })).toBeInTheDocument()
-  expect(screen.getByText('Rules by MAC vendor or hostname come in step 4, once devices are found.'))
-    .toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: /Exclude IP ranges/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add range' })).not.toBeInTheDocument()
   step2.unmount()
   open(state, setupPath('exclude'))
   expect(screen.getByRole('heading', { name: 'Exclusion rules' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Add rule' })).toBeInTheDocument()
 }
 
-test("a simple setup still has step 2's Never scan and IP exclusions and step 4's exclusion rules", () => {
+test("a simple setup still has step 2's Never scan and step 4's exclusion rules, and no IP exclusions", () => {
   expectExclusions(simple())
 })
 
@@ -323,15 +320,15 @@ test("an advanced setup's step 2 lists its clusters with Add cluster, and its cr
 })
 
 // Add cluster and Edit open the cluster's screen in place of step 2 (it has no address of its own), and
-// the screen of a saved cluster has the cluster's own Never scan and Exclude IP ranges and its own
+// the screen of a saved cluster has the cluster's own Never scan, with no box for IP exclusions, and its own
 // SNMPv3 user.
 test("an advanced setup's Edit opens Data center's screen with its own lists and user", async () => {
   const user = userEvent.setup()
   open(advanced(), setupPath('monitor'))
   await user.click(screen.getByRole('button', { name: 'Edit Data center' }))
   expect(screen.getByRole('heading', { name: 'What to monitor › Edit cluster' })).toBeInTheDocument()
-  expect(screen.getByRole('textbox', { name: /^Never scan/ })).toHaveValue('10.10.8.61-10.10.8.110')
-  expect(screen.getByRole('textbox', { name: /^Exclude IP ranges/ })).toHaveValue('10.10.19.0/27')
+  expect(screen.getByRole('textbox', { name: /^Never scan/ })).toHaveValue('10.10.8.61-10.10.8.110\n10.10.19.0/27')
+  expect(screen.queryByRole('textbox', { name: /^Exclude IP ranges/ })).not.toBeInTheDocument()
   expect(screen.getByDisplayValue('dc-poller')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Save cluster' })).toBeInTheDocument()
 })
@@ -344,7 +341,7 @@ test("an advanced setup's Add cluster opens the screen for a new cluster", async
   expect(screen.getByRole('button', { name: 'Save cluster' })).toBeInTheDocument()
 })
 
-test("an advanced setup keeps the exclusions of step 2 and step 4", () => {
+test("an advanced setup keeps Never scan in step 2 and the rules in step 4", () => {
   expectExclusions(advanced())
 })
 
@@ -393,8 +390,8 @@ test("an advanced setup's summary has the Images line and Data center's line", (
   expect(words).toContain(`Images: ${COMPANY_REGISTRY.address} (version 2.4.0)`)
   expect(words).toContain('Secret manager: AWS Secrets Manager · snmp/acme-retail-v3')
   expect(words).toContain(
-    'Cluster Data center: 10.10.0.0/20, 10.10.16.0/21 · its own credentials · Never scan: 10.10.8.61-10.10.8.110 · ' +
-    'IP exclusions: 10.10.19.0/27 · Flow on its own machines: 4,000 records a second · ' +
+    'Cluster Data center: 10.10.0.0/20, 10.10.16.0/21 · its own credentials · ' +
+    'Never scan: 10.10.8.61-10.10.8.110, 10.10.19.0/27 · Flow on its own machines: 4,000 records a second · ' +
     'Syslog on its own machines: 800 messages a second',
   )
   expect(words).toContain('-e NR_CLUSTERS=data-center')

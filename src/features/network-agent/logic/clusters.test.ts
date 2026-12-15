@@ -122,7 +122,7 @@ test('after it, the clusters as last saved: an edit and an added cluster wait fo
 test('a saved cluster keeps its number and answers from the snapshot and its name and counter from step 2', () => {
   const s = discoveredWith(dataCenter)
   const edited = changeCluster(s, 'data-center', {
-    name: 'DC', seq: 5, targetsText: '10.99.0.0/24', neverScanText: '10.99.0.9', excludeText: '10.99.0.8',
+    name: 'DC', seq: 5, targetsText: '10.99.0.0/24', neverScanText: '10.99.0.9',
     flow: false, flowRate: '1', syslog: false, syslogRate: '2', nextCredentialSeq: 7,
   })
   const [kept] = clustersInForce(edited)
@@ -132,14 +132,14 @@ test('a saved cluster keeps its number and answers from the snapshot and its nam
   })
 })
 test('a cluster removed and added again under the same name before Save keeps the number it was saved with', () => {
-  const s = discoveredWith(dataCenter, c('lab', 'Lab', '10.10.30.0/24'))
+  const s = discoveredWith(dataCenter, c('lab', 'Lab', '10.10.31.0/24'))
   const removed = { ...s, monitor: { ...s.monitor, clusters: s.monitor.clusters.slice(1) } }
   const again = withCluster(removed, c('data-center', 'Data center', '10.10.0.0/20'))
   expect(again.monitor.clusters.map((x) => [x.id, x.seq])).toEqual([['lab', 2], ['data-center', 3]])
   expect(clustersInForce(again).map((x) => [x.id, x.seq])).toEqual([['data-center', 1], ['lab', 2]])
 })
 test('the snapshot\'s order is kept, a cluster removed since isn\'t brought back, and the list is a new one for savedMonitor', () => {
-  const s = discoveredWith(dataCenter, c('lab', 'Lab', '10.10.30.0/24'), c('hq', 'HQ', '10.50.0.0/24'))
+  const s = discoveredWith(dataCenter, c('lab', 'Lab', '10.10.31.0/24'), c('hq', 'HQ', '10.50.0.0/24'))
   const changed = { ...s, monitor: { ...s.monitor, clusters: [s.monitor.clusters[2], s.monitor.clusters[0]] } }
   expect(clustersInForce(changed).map((x) => x.id)).toEqual(['data-center', 'hq'])
   const monitor = savedMonitor(changed)!

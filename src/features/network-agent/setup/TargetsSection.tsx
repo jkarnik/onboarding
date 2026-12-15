@@ -6,8 +6,10 @@ import { rangeOverlaps } from '../logic/ownership'
 import { MONITORED_BY_SEVERAL } from '../logic/sharedDevices'
 import { formatCount, type TargetEntry, type TargetProblem } from '../logic/targets'
 
+// No margin under it: step 2 puts the 20px on a box outside the note round this card (StepMonitor), so
+// the note's card sits 8px under it and not 28.
 const PANEL: CSSProperties = {
-  margin: '0 0 20px', padding: '12px 16px',
+  margin: 0, padding: '12px 16px',
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 

@@ -214,9 +214,9 @@ test('a row stays open, with its devices shown, when the rows move as the scan f
   await user.click(modelButton('Cisco IP Phone 8851'))
   expect(names()[0]).toBe('▾Cisco IP Phone 8851')
 
-  for (let i = 0; i < 5; i++) act(() => updateState(advanceDiscovery))
+  for (let i = 0; i < 6; i++) act(() => updateState(advanceDiscovery))
 
-  // Voltrix PDU-24, the first model with no profile, was found and took the top row.
+  // Voltrix PDU-24, the first model with no profile, was found on the 16th tick and took the top row.
   expect(names().slice(0, 3)).toEqual(['▸Voltrix PDU-24', '▸Server Technology Switched PRO2 PDU', '▾Cisco IP Phone 8851'])
   expect(modelButton('Cisco IP Phone 8851')).toHaveAttribute('aria-expanded', 'true')
   expect(listed('Cisco IP Phone 8851')).toHaveLength(3)
@@ -238,7 +238,7 @@ test('closing a row and opening it again keeps the devices it showed', async () 
 test('the line under the list, the heading and the empty texts', () => {
   const done = renderList(finished())
   expect(screen.getByRole('heading', { level: 3, name: 'Found' })).toBeInTheDocument()
-  expect(screen.getByText('10,214 devices')).toBeInTheDocument()
+  expect(screen.getByText('10,150 devices')).toBeInTheDocument()
   expect(screen.getByText(THREE_MODELS)).toBeInTheDocument()
   done.unmount()
 
@@ -247,7 +247,7 @@ test('the line under the list, the heading and the empty texts', () => {
   expect(screen.getByText(/^2 models have no profile\. /)).toBeInTheDocument()
   running.unmount()
 
-  const early = renderList(ticked(15))
+  const early = renderList(ticked(16))
   expect(screen.getByText(ONE_MODEL)).toBeInTheDocument()
   early.unmount()
 

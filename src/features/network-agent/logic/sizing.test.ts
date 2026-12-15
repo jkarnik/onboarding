@@ -351,8 +351,10 @@ test('with no cluster the setup keeps all it expects, and nothing when its volum
 })
 
 test('once the first discovery is done, the volume left follows the clusters and volumes as saved', () => {
+  // West's range is outside Never scan, which holds the lab's /24: a cluster whose ranges are all on it
+  // cannot be saved.
   const live = discoveredWith(withCluster(sampleReady(), dataCenter))
-  const edited = setSyslogRate(setFlowRate(withCluster(live, testCluster('lab', 'Lab', '10.10.30.0/24', {
+  const edited = setSyslogRate(setFlowRate(withCluster(live, testCluster('west', 'West', '10.64.60.0/24', {
     flow: true, flowRate: '5,000',
   })), '20,000'), '9,000')
   expect([volumeLeft(edited, 'flow'), volumeLeft(edited, 'syslog')]).toEqual([8000, 2200])

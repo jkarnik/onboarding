@@ -241,13 +241,13 @@ test('Ignore drops the address from the senders, and only that one', () => {
 })
 
 // Production alone in its account after the Lab was deleted: nothing else monitors the Lab's device, and
-// 10.10.30.0/24 is among Production's IP exclusions inside its own 10.10.0.0/16 range.
+// 10.10.30.0/24 is on Production's Never scan list inside its own 10.10.0.0/16 range.
 const aloneAfterDeletingLab = () => {
   const { production, account } = sentInAccount()
   return { production, account: deleteSetup(account, 'setup-2') }
 }
 
-test('a sender inside a range the setup scans but does not monitor is not added, and counts', () => {
+test('a sender inside a range the setup never scans is not added, and counts', () => {
   const { production, account } = aloneAfterDeletingLab()
   const lab = labTrapSender()
   expect(trapSenders(account, production)).toContainEqual({ address: lab, added: false })

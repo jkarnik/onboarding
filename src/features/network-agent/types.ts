@@ -58,9 +58,9 @@ export interface InstallState {
 // A cluster, a named part of the network that the setup's machines treat on its own: `targetsText` is
 // its ranges, as typed in step 2. `seq` is its number, 1, 2, 3… in the order the setup's clusters
 // were added (MonitorState.nextClusterSeq), and it is never reused, because a removed cluster's
-// machines may still hold its addresses. It only builds the cluster's addresses. `neverScanText` and
-// `excludeText` are the cluster's own Never scan and Exclude IP ranges, one CIDR, dash range or IP
-// per line as typed, covering only its ranges and added to the setup's. `credentials` says whether
+// machines may still hold its addresses. It only builds the cluster's addresses. `neverScanText` is
+// the cluster's own Never scan list, one CIDR, dash range or IP per line as typed, covering only its
+// ranges and added to the setup's. `credentials` says whether
 // the cluster tries the setup's credentials or its own: `ownCredentials`, whose ids come from
 // `nextCredentialSeq`, `${id}-cred-${n}`. `flow` and `syslog` say whether the cluster keeps that kind
 // on machines of its own, and `flowRate` and `syslogRate` are its expected volume as typed, as
@@ -71,7 +71,6 @@ export interface Cluster {
   seq: number
   targetsText: string
   neverScanText: string
-  excludeText: string
   credentials: 'setup' | 'own'
   ownCredentials: SnmpCredential[]
   nextCredentialSeq: number
@@ -130,16 +129,15 @@ export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog'>
 
 // A cluster as a snapshot keeps it: its id, its number (`seq`, which its addresses are built from, so
 // a cluster removed and added again before step 2 is saved keeps the one it was saved with), its
-// ranges, its own Never scan and Exclude IP lines as typed, and its flow and syslog answers and
-// volumes as typed. `credentialIds` is null while the cluster tries the setup's credentials, else the
-// ids of its complete own credentials in the order they are tried, so that no secret is kept, as with
-// the setup's list. Its name is not kept.
+// ranges, its own Never scan lines as typed, and its flow and syslog answers and volumes as typed.
+// `credentialIds` is null while the cluster tries the setup's credentials, else the ids of its
+// complete own credentials in the order they are tried, so that no secret is kept, as with the
+// setup's list. Its name is not kept.
 export interface SnapshotCluster {
   id: string
   seq: number
   targetsText: string
   neverScanText: string
-  excludeText: string
   credentialIds: string[] | null
   flow: boolean
   flowRate: string
@@ -243,16 +241,14 @@ export type MissedPings = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
 // The two ways a device is monitored, which step 5 sets the defaults of and a profile can override.
 export type PollKind = 'ping' | 'snmp'
 
-// What an exclusion rule looks at in step 4: the address of a device (`range`), the company that
-// owns the MAC address block (OUI) of its vendor (`mac-vendor`) or a part of its hostname
-// (`hostname`).
-export type ExclusionRuleKind = 'range' | 'mac-vendor' | 'hostname'
+// What an exclusion rule looks at in step 4: the company that owns the MAC address block (OUI) of a
+// device's vendor (`mac-vendor`) or a part of its hostname (`hostname`).
+export type ExclusionRuleKind = 'mac-vendor' | 'hostname'
 
 // One exclusion rule: it takes the devices it matches out of monitoring, both those found already
-// and those found later. `value` is what the customer entered, without the spaces around it: one
-// CIDR such as 10.64.60.0/24 or one IP address for a range, a company such as Polycom for a MAC
-// vendor, and the text to look for in the hostname, in any case, for a hostname. `id` is
-// `rule-${nextRuleSeq}` of the review slice, as it was when the rule was added.
+// and those found later. `value` is what the customer entered, without the spaces around it: a company
+// such as Polycom for a MAC vendor, and the text to look for in the hostname, in any case, for a
+// hostname. `id` is `rule-${nextRuleSeq}` of the review slice, as it was when the rule was added.
 export interface ExclusionRule {
   id: string
   kind: ExclusionRuleKind

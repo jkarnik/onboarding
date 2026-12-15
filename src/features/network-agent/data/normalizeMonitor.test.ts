@@ -10,7 +10,7 @@ beforeEach(() => localStorage.clear())
 
 // A cluster with everything set, to show each field is kept.
 const WEST = { id: 'west-stores', name: 'West stores', seq: 1, targetsText: '10.20.0.0/16',
-  neverScanText: '10.20.99.0/24', excludeText: '10.20.250.0/24', credentials: 'own',
+  neverScanText: '10.20.99.0/24', credentials: 'own',
   ownCredentials: [{ id: 'west-stores-cred-1', version: 'v2c', community: 'w-ro' }], nextCredentialSeq: 2,
   flow: true, flowRate: '4,000', syslog: false, syslogRate: '' }
 
@@ -27,7 +27,16 @@ test('a cluster saved before its own lists, flow and syslog loads with none of t
   const older = { id: WEST.id, name: WEST.name, targetsText: WEST.targetsText, credentials: WEST.credentials,
     ownCredentials: WEST.ownCredentials, nextCredentialSeq: WEST.nextCredentialSeq }
   const [c] = normalizeNetworkAgent({ monitor: { clusters: [older] } }, initialState()).monitor.clusters
-  expect(c).toMatchObject({ seq: 1, neverScanText: '', excludeText: '', flow: false, flowRate: '', syslog: false, syslogRate: '' })
+  expect(c).toMatchObject({ seq: 1, neverScanText: '', flow: false, flowRate: '', syslog: false, syslogRate: '' })
+})
+
+// Step 2 no longer has IP exclusions, so a cluster has no list of them. A save from before that holds the
+// list, and loads without it.
+test('a saved cluster that still holds IP exclusions loads without them', () => {
+  const saved = { ...WEST, excludeText: '10.20.250.0/24' }
+  const [c] = normalizeNetworkAgent({ monitor: { clusters: [saved] } }, initialState()).monitor.clusters
+  expect(c).toEqual(WEST)
+  expect(c).not.toHaveProperty('excludeText')
 })
 
 test('a cluster without a valid number gets the counter\'s next, and the counter passes them all', () => {

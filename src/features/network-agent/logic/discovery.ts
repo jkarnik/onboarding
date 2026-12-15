@@ -268,8 +268,8 @@ const sameClusterScan = (x: SnapshotCluster, y: SnapshotCluster): boolean =>
 // same never-scan list of its own and the same list of credentials. The ranges and the never-scan lists
 // are compared as the lines step 2 reads (sameLines), as step 2 compares them once the first discovery is
 // done: in another order, with a line typed twice, or with blank lines or spaces, they are the same. The
-// flow and syslog answers, a cluster's own too, and a cluster's IP exclusions are left out, because they
-// scan nothing: listeners take in what devices send.
+// flow and syslog answers, a cluster's own too, are left out, because they scan nothing: listeners take
+// in what devices send.
 function sameScan(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&
@@ -302,9 +302,9 @@ const completeOwn = (c: Cluster): SnmpCredential[] =>
 // A cluster as the snapshot keeps it: its number and answers as typed, and for its credentials null
 // while it tries the setup's, else only the ids of its own complete ones in the order they are tried.
 function snapshotCluster(c: Cluster): SnapshotCluster {
-  const { id, seq, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate } = c
+  const { id, seq, targetsText, neverScanText, flow, flowRate, syslog, syslogRate } = c
   return {
-    id, seq, targetsText, neverScanText, excludeText,
+    id, seq, targetsText, neverScanText,
     credentialIds: c.credentials === 'own' ? completeOwn(c).map((own) => own.id) : null,
     flow, flowRate, syslog, syslogRate,
   }
@@ -399,7 +399,7 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
 // again is the customer coming back to the step while it runs. If step 2 is as it was (the same lines
 // in another order, or with blank lines or spaces, are as it was), a discovery that is under way or
 // done is left alone. If only the flow or syslog answer changed, or an expected volume, or a
-// credential was edited in place, or a cluster's IP exclusions or flow and syslog answers, the
+// credential was edited in place, or a cluster's flow and syslog answers, the
 // discovery goes on as it was and the snapshot takes the new answers, because they scan nothing and
 // the same credentials are tried. If the ranges, the never-scan list (a cluster's included) or the
 // credentials listed changed, a new discovery starts from the new snapshot, and a setup that had moved
@@ -422,9 +422,9 @@ export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
 }
 
 // The clusters of `kept` with the answers that scan nothing taken from the cluster of the same id in
-// `now`: its IP exclusions and its flow and syslog answers with their volumes. A cluster that only one of
-// them has is left as it is, and so are a cluster's ranges, Never scan and credentials. If `kept` has the
-// answers already, the same list comes back.
+// `now`: its flow and syslog answers with their volumes. A cluster that only one of them has is left as
+// it is, and so are a cluster's ranges, Never scan and credentials. If `kept` has the answers already,
+// the same list comes back.
 function takeClusterAnswers(
   kept: SnapshotCluster[] | undefined, now: SnapshotCluster[] | undefined,
 ): SnapshotCluster[] | undefined {
@@ -432,10 +432,10 @@ function takeClusterAnswers(
   const taken = kept.map((cluster) => {
     const answers = now.find(({ id }) => id === cluster.id)
     if (answers === undefined) return cluster
-    const { excludeText, flow, flowRate, syslog, syslogRate } = answers
-    const same = cluster.excludeText === excludeText && cluster.flow === flow &&
-      cluster.flowRate === flowRate && cluster.syslog === syslog && cluster.syslogRate === syslogRate
-    return same ? cluster : { ...cluster, excludeText, flow, flowRate, syslog, syslogRate }
+    const { flow, flowRate, syslog, syslogRate } = answers
+    const same = cluster.flow === flow && cluster.flowRate === flowRate && cluster.syslog === syslog &&
+      cluster.syslogRate === syslogRate
+    return same ? cluster : { ...cluster, flow, flowRate, syslog, syslogRate }
   })
   return taken.every((cluster, i) => cluster === kept[i]) ? kept : taken
 }
@@ -443,8 +443,8 @@ function takeClusterAnswers(
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
 // `current`, the snapshot in force: the flow, syslog and traps answers, the fingerprint of the credentials,
 // with the matches and the fingerprints of each one they have (they change together, so a credential
-// edited in place is taken whole) and the expected volumes as typed, and each cluster's IP exclusions,
-// flow and syslog answers and volumes (takeClusterAnswers). What `snapshot` scans is not read: Start
+// edited in place is taken whole) and the expected volumes as typed, and each cluster's flow and syslog
+// answers and volumes (takeClusterAnswers). What `snapshot` scans is not read: Start
 // discovery calls this only when it scans what `current` does (sameScan). If `current` has them
 // already, the same state comes back.
 function takeUnscanned(
@@ -868,10 +868,9 @@ const sameOrUnknown = <T>(kept: T | undefined, now: T | undefined): boolean =>
 const sameVolume = (yes: boolean, kept: string | undefined, now: string | undefined): boolean =>
   !yes || kept === undefined || now === undefined || parseVolume(kept) === parseVolume(now)
 
-// Whether two clusters give the same answers that scan nothing: the same IP exclusions as lines, and the
-// same flow and syslog answers, the volumes compared as sameVolume does.
+// Whether two clusters give the same answers that scan nothing: the same flow and syslog answers, the
+// volumes compared as sameVolume does.
 const sameClusterAnswers = (x: SnapshotCluster, y: SnapshotCluster): boolean =>
-  sameLines(x.excludeText, y.excludeText) &&
   x.flow === y.flow &&
   x.syslog === y.syslog &&
   sameVolume(x.flow, x.flowRate, y.flowRate) &&
@@ -880,8 +879,7 @@ const sameClusterAnswers = (x: SnapshotCluster, y: SnapshotCluster): boolean =>
 // Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
 // turning a listener off is a change to save, and so do the traps answer, a credential edited in place,
 // an expected volume, and a cluster added or removed, or one with other ranges, another never-scan list,
-// another list of credentials, other IP exclusions or other flow and syslog answers (the clusters are
-// matched by id).
+// another list of credentials or other flow and syslog answers (the clusters are matched by id).
 function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&
@@ -902,8 +900,8 @@ function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
 // difference is `save`. A different order or a blank line is no difference, and a credential that is
 // not finished is not tried, so it isn't one either. Before the first discovery is done, with no
 // snapshot, or with a step 2 that can't start a discovery, there is nothing to do. The exclusion rules
-// (step 4's, not a cluster's IP exclusions, which are step 2's answers and a change to save) are not
-// step 2's answers: they apply at once wherever they are edited, so they are never a change here.
+// (step 4's) are not step 2's answers: they apply at once wherever they are edited, so they are never a
+// change here.
 export function liveMonitorAction(s: NetworkAgentState): LiveMonitorAction {
   const current = s.discovery.snapshot
   if (s.discovery.status !== 'done' || current === null || startDiscoveryProblem(s) !== null) return 'none'

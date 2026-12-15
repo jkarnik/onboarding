@@ -35,8 +35,8 @@ function dataOf(s: NetworkAgentState, profileId: string): OidData {
   return JSON.parse(readFileSync(resolve(ROOT, `public${target.dataFile}`), 'utf8'))
 }
 
-// A demo with the agent connected and the sample in step 2, and discovery run to the end so all
-// 10,214 devices are found, 9,870 of them monitored.
+// A demo with the agent connected and the sample in step 2, and discovery run to the end so the 10,150
+// devices outside the lab are found (the lab's 64 are on Never scan), 9,870 of them monitored.
 const discovered = (): NetworkAgentState =>
   skipDiscovery(startDiscovery(filledSample(connectInRegion(startSetup(initialState())))))
 
@@ -175,16 +175,16 @@ test('lists the 31 profiles in use', () => {
     ['apc-rack-pdu', 'apc-smart-ups', 'cisco-isr-1100', 'fortinet-fortigate', 'zebra-zt'],
   )
   // Every device monitored is used by one profile. The customer has excluded none here, and the
-  // sample's rules remove the last 344 of the 10,214 devices found.
+  // sample's rules remove the last 280 of the 10,150 devices found.
   const monitored = deviceRows(discovered(), '', 'all').filter((row) => row.monitoring !== '—')
   expect(rows.reduce((sum, row) => sum + row.devices, 0)).toBe(monitored.length)
-  expect(monitored).toHaveLength(foundDevices(discovered()).length - 344)
-  expect(foundDevices(discovered())).toHaveLength(10214)
+  expect(monitored).toHaveLength(foundDevices(discovered()).length - 280)
+  expect(foundDevices(discovered())).toHaveLength(10150)
   expect(monitored).toHaveLength(9870)
 })
 
 // The ids of the devices found that use a profile and that no rule removes, in the order they were
-// found. The sample's rules remove the lab's 8 Ruckus ICX switches, so those are not among them.
+// found. The lab's 8 Ruckus ICX switches are never scanned, so they are not found and not among them.
 const idsOf = (s: NetworkAgentState, profileId: string): string[] =>
   foundDevices(s)
     .filter((device) => profileIdOf(device) === profileId && excludingRule(s, device) === null)
@@ -201,7 +201,7 @@ test('used by counts the devices monitored', () => {
   expect(ids(ruled)).toEqual(ids(base).filter((id) => id !== 'poly-vvx'))
   expect(rowOf(ruled, RUCKUS)).toEqual(rowOf(base, RUCKUS))
   // With the rule taken away the phones are monitored again, and the table is as it was.
-  expect(profileRows(removeExclusionRule(ruled, 'rule-4'))).toEqual(profileRows(base)) // after the sample's three
+  expect(profileRows(removeExclusionRule(ruled, 'rule-3'))).toEqual(profileRows(base)) // after the sample's two
 
   // Excluding 7 of the 192 Ruckus ICX switches leaves 185 monitored, and no other row changes.
   const ruckus = idsOf(base, RUCKUS)
@@ -229,10 +229,10 @@ test('the counts add up to the devices the table of devices monitors', () => {
   const monitored = (s: NetworkAgentState) =>
     deviceRows(s, '', 'all').filter((row) => row.monitoring !== '—').length
 
-  // A range rule removes 232 devices, and 7 Ruckus switches are excluded besides.
-  const ranged = addExclusionRule(base, 'range', '10.64.60.0/24')
-  const s = excludeDevices(ranged, idsOf(base, RUCKUS).slice(0, 7))
-  expect(monitored(s)).toBeLessThanOrEqual(9870 - 232)
+  // A hostname rule for NV- removes 230 devices, and 7 Ruckus switches are excluded besides.
+  const ruled = addExclusionRule(base, 'hostname', 'NV-')
+  const s = excludeDevices(ruled, idsOf(base, RUCKUS).slice(0, 7))
+  expect(monitored(s)).toBeLessThanOrEqual(9870 - 230)
   expect(total(s)).toBe(monitored(s))
 
   // A phone that is excluded and also removed by a rule is left out once, not twice.
@@ -556,16 +556,16 @@ test("giving up a changed draft's copy makes the next copy a customization of th
 })
 
 test('keeps a Local profile with no device found', () => {
-  // A scan of 10.10.0.0/16 alone finds 3,024 devices, 2,920 of them monitored, of 20 profiles. It finds
-  // no Ruckus ICX switch that is monitored (the lab's 8 are excluded), no Poly phone, and no device of
-  // the Ruckus 8200 and the LTE draft models, but the Voltrix PDUs.
+  // A scan of 10.10.0.0/16 alone finds 2,960 devices, 2,920 of them monitored, of 20 profiles. It finds
+  // no Ruckus ICX switch (the lab's 8 are on Never scan), no Poly phone, and no device of the Ruckus 8200
+  // and the LTE draft models, but the Voltrix PDUs.
   const sample = filledSample(connectInRegion(startSetup(initialState())))
   const scan = skipDiscovery(startDiscovery(setTargetsText(sample, '10.10.0.0/16')))
   // An earlier scan built the LTE draft, and a narrower scan leaves it built.
   const narrow = built(scan, LTE)
   const ids = (s: NetworkAgentState) => profileRows(s).map((row) => row.id)
 
-  expect(foundDevices(narrow)).toHaveLength(3024)
+  expect(foundDevices(narrow)).toHaveLength(2960)
   expect(profileRows(narrow)).toHaveLength(20)
   expect(ids(narrow)).toContain('voltrix-pdu-24')
   for (const id of [RUCKUS, 'poly-vvx', LTE, 'ruckus-icx-8200-48pf']) expect(ids(narrow)).not.toContain(id)

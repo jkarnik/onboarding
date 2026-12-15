@@ -149,25 +149,20 @@ export const SAMPLE_CREDENTIALS: SnmpCredential[] = [
 // (credentialMatch in logic/deviceCredentials.ts, which names the same user).
 export const SAMPLE_SECRET = { kind: 'aws', name: 'snmp/acme-retail-v3', user: 'nr-poller' } as const
 
-// The IP exclusion the presenter's sample sets along with step 2: 10.10.30.0/24, a lab of 64 of
-// the 10,214 devices discovery finds. It is a `range` rule in the review slice, as every IP
-// exclusion is, and the fill gives it rule-1.
-export const SAMPLE_IP_EXCLUSION = '10.10.30.0/24'
+// The setup's Never scan list in the presenter's sample: 10.10.30.0/24, a lab of 64 devices. The
+// customer keeps discovery away from the lab, so it is never touched and the setup does not find them.
+export const SAMPLE_NEVER_SCAN = '10.10.30.0/24'
 
-// Data center's own Never scan list: the 50 Vertiv Liebert GXT5-3000 UPS units of data center 1,
-// TX-DAL-DC01-UPS1 to UPS50, which sit at 10.10.8.61 to 10.10.8.110. A scan has rebooted those UPS
-// network cards before, so the customer keeps discovery away from them.
-export const DATA_CENTER_NEVER_SCAN = '10.10.8.61-10.10.8.110'
-
-// Data center's own IP exclusion: 10.10.19.0/27 holds 32 of data center 2's Raritan PX3 PDUs,
-// NJ-SEC-DC02-PDU278 to PDU309. Facilities polls those PDUs with its own tool, so the customer keeps
-// them out of monitoring here.
-export const DATA_CENTER_EXCLUDE = '10.10.19.0/27'
+// Data center's own Never scan list, one range a line: the 50 Vertiv Liebert GXT5-3000 UPS units of
+// data center 1, TX-DAL-DC01-UPS1 to UPS50, which sit at 10.10.8.61 to 10.10.8.110 (a scan has
+// rebooted those UPS network cards before), and 10.10.19.0/27, which holds 32 of data center 2's
+// Raritan PX3 PDUs, NJ-SEC-DC02-PDU278 to PDU309 (facilities polls those PDUs with its own tool).
+export const DATA_CENTER_NEVER_SCAN = '10.10.8.61-10.10.8.110\n10.10.19.0/27'
 
 // The four clusters the presenter's sample gives an advanced setup, in step 2's order. Data center is
-// the two data centers' ranges, with credentials of its own, its own Never scan and IP exclusion lists
-// (above), and flow and syslog kept on machines of its own: 4,000 records and 800 messages a second
-// of the 12,000 and 3,000 the setup expects, which leaves the setup's own machines 8,000 and 2,200.
+// the two data centers' ranges, with credentials of its own, its own Never scan list (above), and
+// flow and syslog kept on machines of its own: 4,000 records and 800 messages a second of the 12,000
+// and 3,000 the setup expects, which leaves the setup's own machines 8,000 and 2,200.
 // Stores is the stores' /19 with a community of its own. Stores north and Stores south are two small
 // /25 ranges of 116 devices each that use the setup's credentials. Each one's keys are in the Cluster
 // type's order, which is the order a saved cluster is read back in, so a fill that changes nothing
@@ -177,7 +172,7 @@ export const SAMPLE_CLUSTERS: readonly Cluster[] = [
   {
     id: 'data-center', name: 'Data center', seq: 1,
     targetsText: '10.10.0.0/20\n10.10.16.0/21',
-    neverScanText: DATA_CENTER_NEVER_SCAN, excludeText: DATA_CENTER_EXCLUDE,
+    neverScanText: DATA_CENTER_NEVER_SCAN,
     credentials: 'own',
     ownCredentials: [{
       id: 'data-center-cred-1', version: 'v3', user: 'dc-poller',
@@ -189,7 +184,7 @@ export const SAMPLE_CLUSTERS: readonly Cluster[] = [
   },
   {
     id: 'stores', name: 'Stores', seq: 2,
-    targetsText: '10.64.0.0/19', neverScanText: '', excludeText: '',
+    targetsText: '10.64.0.0/19', neverScanText: '',
     credentials: 'own',
     ownCredentials: [{ id: 'stores-cred-1', version: 'v2c', community: 'stores-ro-4Lp9' }],
     nextCredentialSeq: 2,
@@ -197,13 +192,13 @@ export const SAMPLE_CLUSTERS: readonly Cluster[] = [
   },
   {
     id: 'stores-north', name: 'Stores north', seq: 3,
-    targetsText: '10.64.60.0/25', neverScanText: '', excludeText: '',
+    targetsText: '10.64.60.0/25', neverScanText: '',
     credentials: 'setup', ownCredentials: [], nextCredentialSeq: 1,
     flow: false, flowRate: '', syslog: false, syslogRate: '',
   },
   {
     id: 'stores-south', name: 'Stores south', seq: 4,
-    targetsText: '10.64.60.128/25', neverScanText: '', excludeText: '',
+    targetsText: '10.64.60.128/25', neverScanText: '',
     credentials: 'setup', ownCredentials: [], nextCredentialSeq: 1,
     flow: false, flowRate: '', syslog: false, syslogRate: '',
   },
@@ -211,25 +206,23 @@ export const SAMPLE_CLUSTERS: readonly Cluster[] = [
 
 // The two rules of step 4 that go with the sample, in the order they are added: a hostname
 // containing "printer" is the HQ's 38 printers, and the MAC vendor Axis Communications is 242
-// cameras. With the IP exclusion they take 344 of the 10,214 devices out of monitoring, and leave
-// the 9,870 the rest of the sample is built on. The Demo control of step 4 adds them
-// (addSampleExclusionRules); the fill of step 2 does not.
+// cameras. With the lab on the Never scan list, they take 280 of the 10,150 devices the setup finds
+// out of monitoring, and leave the 9,870 the rest of the sample is built on. The Demo control of step 4
+// adds them (addSampleExclusionRules); the fill of step 2 does not.
 export const SAMPLE_RULES: ReadonlyArray<Pick<ExclusionRule, 'kind' | 'value'>> = [
   { kind: 'hostname', value: 'printer' },
   { kind: 'mac-vendor', value: 'Axis Communications' },
 ]
 
-// The three rules as a save from before 2026-11-30 holds them, when the fill set all three: the two
-// of step 4, then the IP exclusion, under rule-1 to rule-3, the first three ids the rule counter
-// hands out. Built from the two above and the IP exclusion so they cannot drift apart. Tests that
-// need the presenter's whole sample read it (filledSample).
-export const SAMPLE_EXCLUSION_RULES: readonly ExclusionRule[] = [
-  ...SAMPLE_RULES.map((rule, i) => ({ id: `rule-${i + 1}`, ...rule })),
-  { id: `rule-${SAMPLE_RULES.length + 1}`, kind: 'range', value: SAMPLE_IP_EXCLUSION },
-]
+// The two rules as a save from before 2026-11-30 holds them, when the fill set them: under rule-1 and
+// rule-2, the first two ids the rule counter hands out. Built from the two above so they cannot drift
+// apart. Tests that need the presenter's whole sample read it (filledSample).
+export const SAMPLE_EXCLUSION_RULES: readonly ExclusionRule[] = SAMPLE_RULES.map((rule, i) => ({
+  id: `rule-${i + 1}`, ...rule,
+}))
 
 // The sample's second setup, the Lab: two ranges, the lab's own 10.10.30.0/24 (64 devices, which
-// Production's IP exclusion takes out) and 10.10.24.9-10.10.24.12, the HQ's four core switches
+// Production never scans) and 10.10.24.9-10.10.24.12, the HQ's four core switches
 // NY-NYC-HQ01-SW1 to SW4 (dev-9 to dev-12), which Production monitors too. So the Lab finds 68
 // devices, and the 4 switches are the ones both setups monitor.
 export const LAB_TARGETS_TEXT = '10.10.30.0/24\n10.10.24.9-10.10.24.12'

@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
-import { LAB_TARGETS_TEXT, POLLED_OUTSIDE_IDS } from '../data/sampleData'
+import { LAB_TARGETS_TEXT, POLLED_OUTSIDE_IDS, SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeShowCounts } from './excludeRows'
-import { excludeDevices, moveToPingOnly, removeExclusionRule } from './exclusions'
-import { setTargetsText } from './monitor'
+import { excludeDevices, moveToPingOnly } from './exclusions'
+import { setNeverScanText, setTargetsText } from './monitor'
 import { PING_RESPONDERS } from './pingResponders'
 import { setDefault } from './polling'
 import { completeStep, SETUP_STEPS, startSetup, stepIndex } from './setup'
@@ -21,8 +21,9 @@ const PRODUCTION = 'Acme Retail – Production'
 const LAB = 'Acme Retail – Lab'
 
 // Production as the presenter's sample leaves it: live over the three /16 ranges, with the lab's
-// 10.10.30.0/24 among its exclusion rules, so it monitors 9,870 of the 10,214 devices it finds.
-const production = (): NetworkAgentState => liveOver()
+// 10.10.30.0/24 on its Never scan list, so it finds 10,150 of the inventory's 10,214 devices (the lab's
+// 64 are never found) and monitors 9,870 of them.
+const production = (): NetworkAgentState => liveOver(SAMPLE_TARGETS_TEXT, SAMPLE_NEVER_SCAN)
 
 // HQ01's four core switches, dev-9 to dev-12, which the Lab's second range covers.
 const SWITCHES = ['dev-9', 'dev-10', 'dev-11', 'dev-12']
@@ -37,10 +38,11 @@ const typed = (id: string, name: string, ranges: string): NetworkAgentState => (
   ...setTargetsText(startSetup(initialState()), ranges), id, name,
 })
 
-// A setup that has not gone live: the sample filled in, its discovery run to the end over these ranges,
-// and the steps before `step` finished, so it stands at step 3 (Discover) or step 4 (Exclude devices).
+// A setup that has not gone live: the sample filled in, its discovery run to the end over these ranges
+// with nothing on its Never scan list (the sample's own is the lab, which the Lab's ranges hold), and
+// the steps before `step` finished, so it stands at step 3 (Discover) or step 4 (Exclude devices).
 const beforeGoLive = (ranges: string, step: 'discover' | 'exclude'): NetworkAgentState => {
-  const filled = setTargetsText(filledSample(startSetup(initialState())), ranges)
+  const filled = setNeverScanText(setTargetsText(filledSample(startSetup(initialState())), ranges), '')
   return SETUP_STEPS.slice(0, stepIndex(step)).reduce(
     (acc, { key }) => completeStep(acc, key), skipDiscovery(startDiscovery(filled)),
   )
@@ -64,19 +66,19 @@ test('a device both setups monitor is also monitored by the other, in each', () 
   ])
 })
 
-test('a device either setup excludes is not shared', () => {
+test('a device either setup excludes, or one Production never scans, is not shared', () => {
   const a = accountOf(production(), labLive())
   const labOnly = idsOf(foundDevices(a.setups[1])).filter((id) => !SWITCHES.includes(id))
 
-  // The 64 lab devices are Production's rule-3 exclusions: in neither map.
+  // The 64 lab devices are on Production's Never scan list, so it never finds them: in neither map.
   expect(labOnly).toHaveLength(64)
   for (const setupId of ['setup-1', 'setup-2']) {
     const map = alsoMonitoredBy(a, setupId)
     expect(labOnly.some((id) => map.has(id))).toBe(false)
   }
-  // Without that rule Production monitors them too, so they are shared.
-  const ruleless = accountOf(removeExclusionRule(production(), 'rule-3'), labLive())
-  expect(labOnly.every((id) => alsoMonitoredBy(ruleless, 'setup-2').get(id) === PRODUCTION)).toBe(true)
+  // Without the lab on that list Production finds and monitors them too, so they are shared.
+  const scanning = accountOf(liveOver(SAMPLE_TARGETS_TEXT, ''), labLive())
+  expect(labOnly.every((id) => alsoMonitoredBy(scanning, 'setup-2').get(id) === PRODUCTION)).toBe(true)
 
   // dev-9 excluded in either setup is in neither map.
   const byProduction = accountOf(excludeDevices(production(), ['dev-9']), labLive())
@@ -315,7 +317,7 @@ test('the senders listed leave out an address another setup monitors', () => {
   expect(trapSendersToList(accountOf(prod, labLive()), prod)).toEqual(['10.66.1.10', '10.66.1.11'])
   // Alone in its account, nothing else monitors them, so all four are listed.
   expect(trapSendersToList(accountOf(prod), prod)).toEqual(['10.66.1.10', lab.ip, '10.66.1.11', hq.ip])
-  // The Lab's own sender list reads the Lab's, and asks Production, which excludes the lab range.
+  // The Lab's own sender list reads the Lab's, and asks Production, which never scans the lab range.
   const lab2 = sentFrom(labLive(), lab.ip, hq.ip)
   expect(trapSendersToList(accountOf(prod, lab2), lab2)).toEqual([lab.ip])
 })

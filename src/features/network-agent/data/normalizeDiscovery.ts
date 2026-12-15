@@ -38,7 +38,6 @@ function normalizeSnapshotCluster(saved: unknown): SnapshotCluster | null {
     seq: saved.seq,
     targetsText: stringOr(saved.targetsText, ''),
     neverScanText: stringOr(saved.neverScanText, ''),
-    excludeText: stringOr(saved.excludeText, ''),
     credentialIds: Array.isArray(credentialIds)
       ? credentialIds.filter((id): id is string => typeof id === 'string')
       : null,

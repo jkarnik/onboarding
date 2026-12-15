@@ -12,7 +12,7 @@ beforeEach(() => localStorage.clear())
 // The snapshot part of a save, read on its own. The rest of what a save does to the discovery is in
 // networkAgentStore.test.ts.
 
-const CLUSTER = { id: 'dc', seq: 1, targetsText: '10.10.0.0/20', neverScanText: '', excludeText: '', credentialIds: null,
+const CLUSTER = { id: 'dc', seq: 1, targetsText: '10.10.0.0/20', neverScanText: '', credentialIds: null,
   flow: true, flowRate: '4,000', syslog: false, syslogRate: '' }
 const SNAPSHOT = { targetsText: '10.10.0.0/16', neverScanText: '', credentialIds: ['cred-1'], flow: true, syslog: false }
 
@@ -32,6 +32,14 @@ test('a cluster keeps its saved number, and one whose number isn\'t a whole numb
   const bad = [0, -1, 1.5, '2', null, NaN, Infinity, Number.MAX_SAFE_INTEGER, undefined]
   const clusters = bad.map((seq, i) => ({ ...CLUSTER, id: `bad-${i}`, seq }))
   expect(normalizeSnapshot({ ...SNAPSHOT, clusters: [...clusters, CLUSTER] })?.clusters).toEqual([CLUSTER])
+})
+
+// Step 2 no longer has IP exclusions, so a snapshot's cluster has no list of them. A snapshot saved before
+// that holds the list, and loads without it.
+test('a snapshot cluster that still holds IP exclusions loads without them', () => {
+  const clusters = normalizeSnapshot({ ...SNAPSHOT, clusters: [{ ...CLUSTER, excludeText: '10.10.5.0/24' }] })?.clusters
+  expect(clusters).toEqual([CLUSTER])
+  expect(clusters?.[0]).not.toHaveProperty('excludeText')
 })
 
 test('a snapshot saved before clusters has none to compare', () => {

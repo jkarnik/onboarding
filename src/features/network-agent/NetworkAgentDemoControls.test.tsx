@@ -183,8 +183,9 @@ test('fills step 2 with the sample during setup', async () => {
   expect(monitor.targetsText.split('\n')).toEqual(['10.10.0.0/16', '10.64.0.0/16', '10.200.0.0/16'])
   expect(monitor.credentials.map((c) => c.version)).toEqual(['v2c', 'v3'])
   expect(monitor).toMatchObject({ flow: true, syslog: true })
-  // The fill sets step 2's IP exclusion, and none of step 4's rules (the next button adds those).
-  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
+  // The fill puts the lab on step 2's Never scan list, and sets none of step 4's rules (the next button adds those).
+  expect(monitor.neverScanText).toBe('10.10.30.0/24')
+  expect(getState().review.rules).toEqual([])
   // Nothing left to fill once the sample is in.
   expect(fillButton()).toBeDisabled()
 })
@@ -258,8 +259,8 @@ test.each<[string, NetworkAgentState]>([
   expect(skipButton()).toHaveProperty('disabled', skipDiscovery(state) === state)
 })
 
-// "Add Acme Retail's exclusion rules" is step 4's control. The fill of step 2 sets only the IP
-// exclusion, so until this button runs, the sample has one rule, rule-1, and monitors 10,150 devices.
+// "Add Acme Retail's exclusion rules" is step 4's control. The fill of step 2 sets no rule, so until this
+// button runs, the sample has no rule and monitors all 10,150 devices it finds.
 // It is off until setup has reached step 4, and it adds the two rules of that step once.
 test("Add Acme Retail's exclusion rules is off until step 4 is reached in setup, then adds the two rules once", async () => {
   const user = userEvent.setup()
@@ -273,34 +274,33 @@ test("Add Acme Retail's exclusion rules is off until step 4 is reached in setup,
     names.indexOf('Skip discovery to the end') + 1,
   )
 
-  // Step 2 after Fill in: the IP exclusion is the one rule, and step 4 is still out of reach.
+  // Step 2 after Fill in: there is no rule yet, and step 4 is still out of reach.
   act(() => {
     updateState(startSetup)
     updateState(connectInRegion)
   })
   await user.click(fillButton())
   act(() => updateState((s) => ({ ...s, currentStep: 'monitor' })))
-  expect(getState().review.rules).toHaveLength(1)
+  expect(getState().review.rules).toHaveLength(0)
   expect(addRulesButton()).toBeDisabled()
 
-  // At step 4 the button is on, and a click adds the hostname and the MAC vendor rules after rule-1.
+  // At step 4 the button is on, and a click adds the hostname and the MAC vendor rules.
   act(() => updateState((s) => ({ ...s, currentStep: 'exclude' })))
   expect(addRulesButton()).toBeEnabled()
   await user.click(addRulesButton())
 
   expect(getState().review.rules).toEqual([
-    { id: 'rule-1', kind: 'range', value: '10.10.30.0/24' },
-    { id: 'rule-2', kind: 'hostname', value: 'printer' },
-    { id: 'rule-3', kind: 'mac-vendor', value: 'Axis Communications' },
+    { id: 'rule-1', kind: 'hostname', value: 'printer' },
+    { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
   ])
-  expect(getState().review.nextRuleSeq).toBe(4)
+  expect(getState().review.nextRuleSeq).toBe(3)
   // Nothing left to add once the two rules are in.
   expect(addRulesButton()).toBeDisabled()
 })
 
 // The button follows its reducer the same way: off exactly when adding the rules would change
 // nothing. Only a setup that has reached step 4 offers them, and a setup that has them already, or
-// one that has gone live, has nothing to add. The base is the fill alone, with rule-1 only.
+// one that has gone live, has nothing to add. The base is the fill alone, with no rule.
 const filledOnly = fillSampleMonitor(connectInRegion(startSetup(initialState())))
 const atStep = (step: NetworkAgentState['currentStep']): NetworkAgentState => ({
   ...filledOnly, currentStep: step,

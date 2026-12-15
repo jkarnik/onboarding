@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TestRouter } from '../../../test/router'
 import { getState, updateState } from '../data/networkAgentStore'
+import { SAMPLE_NEVER_SCAN } from '../data/sampleData'
 import { clustersInForce } from '../logic/clusters'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { startSetup } from '../logic/setup'
@@ -149,6 +150,8 @@ test('opening and closing the screen leaves step 2\'s other answers as they are'
   advanced()
   updateState((s) => withCluster(s, testCluster('west', 'West', '10.20.0.0/16')))
   step2()
+  // The sample's Never scan box holds the lab; the answer typed in its place is the one to see kept.
+  await userEvent.clear(screen.getByRole('textbox', { name: /^Never scan/ }))
   await userEvent.type(screen.getByRole('textbox', { name: /^Never scan/ }), '10.1.1.1')
   const before = getState().monitor
   await userEvent.click(screen.getByRole('button', { name: '+ Add cluster' }))
@@ -184,7 +187,7 @@ test('after the first discovery a removal acts at once, and Discard changes does
   // An answer that waits for Save is dropped by Discard changes; the removal is not.
   await userEvent.type(screen.getByRole('textbox', { name: /^Never scan/ }), '10.1.1.1')
   await userEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
-  expect(screen.getByRole('textbox', { name: /^Never scan/ })).toHaveValue('')
+  expect(screen.getByRole('textbox', { name: /^Never scan/ })).toHaveValue(SAMPLE_NEVER_SCAN)
   expect(ids(getState().monitor.clusters)).toEqual(['north'])
   expect(screen.queryByText(/^West · /)).not.toBeInTheDocument()
 })

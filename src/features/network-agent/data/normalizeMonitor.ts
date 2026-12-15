@@ -77,7 +77,6 @@ function normalizeCluster(v: unknown): Cluster | null {
     seq: isClusterSeq(v.seq) ? v.seq : 0,
     targetsText: stringOr(v.targetsText, ''),
     neverScanText: stringOr(v.neverScanText, ''),
-    excludeText: stringOr(v.excludeText, ''),
     credentials: v.credentials === 'own' ? 'own' : 'setup',
     ownCredentials,
     nextCredentialSeq: nextSeqOr(v.nextCredentialSeq, 1, ownCredentials.map(({ id }) => id), `${v.id}-cred`),

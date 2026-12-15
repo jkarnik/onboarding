@@ -6,14 +6,14 @@ import { TextArea } from '../../../components/ui/TextArea'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  addOwnCredential, clusterIdShown, clusterNameProblem, clusterProblem, draftExcludeCounts, draftOverlap,
+  addOwnCredential, clusterIdShown, clusterNameProblem, clusterProblem, draftOverlap,
   moveOwnCredential, newClusterDraft, removeOwnCredential, replaceOwnCredential, saveCluster,
   withClusterDraft,
 } from '../logic/clusterEdits'
 import { keptVolumeProblem, overlapMessage } from '../logic/clusters'
 import { neverScanSkips } from '../logic/scanRuns'
 import { secretsInOtherLists } from '../logic/secretManagers'
-import { countOf, parseTargets } from '../logic/targets'
+import { parseTargets } from '../logic/targets'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Cluster } from '../types'
 import { CredentialList, type CredentialEdits } from './CredentialsSection'
@@ -124,13 +124,9 @@ function RangesPart({ draft, edit }: PartProps) {
   )
 }
 
-// The cluster's own Never scan and Exclude IP ranges, which cover only its ranges and add to the setup's.
-// Under the Never scan box, once it skips any, goes how many addresses of the cluster's own ranges it skips.
-// Once the first discovery is done, each line of the exclusions says how many devices it takes, as step
-// 2's IP exclusions do (draftExcludeCounts).
-function ExclusionsPart({ draft, edit }: PartProps) {
-  const state = useNetworkAgent()
-  const counts = draftExcludeCounts(state, draft)
+// The cluster's own Never scan list, which covers only its ranges and adds to the setup's. Under the
+// box, once it skips any, goes how many addresses of the cluster's own ranges it skips.
+function NeverScanPart({ draft, edit }: PartProps) {
   const skips = neverScanSkips(parseTargets(draft.targetsText).entries, parseTargets(draft.neverScanText).entries)
 
   return (
@@ -146,26 +142,6 @@ function ExclusionsPart({ draft, edit }: PartProps) {
       />
       <ProblemList problems={parseTargets(draft.neverScanText).problems} />
       {skips > 0 && <SkipLine count={skips} />}
-      <h3 style={{ ...SUBHEADING, margin: '16px 0 8px' }}>Exclude IP ranges (optional)</h3>
-      <TextArea
-        label="Exclude IP ranges"
-        value={draft.excludeText}
-        onChange={(excludeText) => edit({ excludeText })}
-        rows={3}
-        hint="Same formats. Devices in these ranges are discovered but not monitored, such as a lab."
-        monospace
-        hideLabel
-      />
-      <ProblemList problems={parseTargets(draft.excludeText).problems} />
-      {counts !== null && counts.length > 0 && (
-        <ul style={{ margin: '0 0 12px', paddingLeft: 20, fontSize: 13 }}>
-          {counts.map(({ entry, removes }, i) => (
-            <li key={`${i}-${entry}`} style={{ padding: '2px 0' }}>
-              {`${entry} · removes ${countOf(removes, 'device')}`}
-            </li>
-          ))}
-        </ul>
-      )}
     </Panel>
   )
 }
@@ -261,16 +237,16 @@ function KeptPart({ draft, edit }: PartProps) {
 }
 
 // The screen where a cluster of step 2 is added (`clusterId` null) or edited, which StepMonitor swaps in
-// for step 2's own sections. Top to bottom: its name and id, its ranges, its own Never scan and Exclude IP
-// ranges, whose credentials it tries, and, where the setup collects flow or syslog, whether it keeps them
+// for step 2's own sections. Top to bottom: its name and id, its ranges, its own Never scan list, whose
+// credentials it tries, and, where the setup collects flow or syslog, whether it keeps them
 // on machines of its own; then Cancel and Save cluster. It edits a draft that it keeps itself, seeded once
 // from the cluster with that id, or from a new one, and writes nothing until Save cluster, which Cancel
 // drops. An overlap with another cluster and clusters keeping more than the setup expects are shown as
 // typed and don't hold Save cluster back (clusterProblem), because step 2 holds Start discovery back on
 // them. Both buttons then close the screen (`onClose`). The heading takes the focus when the screen opens,
 // as the screen replaces step 2's content and the button that opened it goes with that. Three parts carry
-// a note, each round its panel: the Never scan and Exclude IP ranges part (the two lists are one note),
-// the credentials, and the flow and syslog, which is there only where that part is.
+// a note, each round its panel: the Never scan part, the credentials, and the flow and syslog, which is
+// there only where that part is.
 export function ClusterScreen({ clusterId, onClose }: { clusterId: string | null; onClose: () => void }) {
   const state = useNetworkAgent()
   const [draft, setDraft] = useState<Cluster>(
@@ -294,7 +270,7 @@ export function ClusterScreen({ clusterId, onClose }: { clusterId: string | null
       </h2>
       <NamePart {...part} />
       <RangesPart {...part} />
-      <ExclusionsPart {...part} />
+      <NeverScanPart {...part} />
       <CredentialsPart {...part} />
       <KeptPart {...part} />
       <BackLabelContext.Provider value="Cancel">

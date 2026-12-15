@@ -190,7 +190,7 @@ describe('Send traps', () => {
     const said = Number(/(\d+) devices sent traps/.exec(line.textContent ?? '')?.[1])
     await user.click(screen.getByRole('link', { name: 'Review' }))
 
-    // Production's own IP exclusions leave one device of the sample out of what it monitors, and it is
+    // Production never scans the lab, so one device of the sample is not found or monitored by it, and it is
     // among the senders; every sender is marked as one that sent traps, and the page lists as many as the
     // line counted.
     expect(senderRows()).toHaveLength(said)

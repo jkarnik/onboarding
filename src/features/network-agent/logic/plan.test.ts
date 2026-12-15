@@ -21,7 +21,7 @@ import { connectInRegion, filledSample, pollEvery } from './testStates'
 const sampleReady = (): NetworkAgentState =>
   filledSample(connectInRegion(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored.
+// The same demo with discovery run to the end, so the 10,150 devices outside the lab (never scanned) are found, 9,870 of them monitored.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
 // The sample's DC01 range, which holds 1,420 devices in two halves of 710.
@@ -130,8 +130,8 @@ test("left-out devices don't count", () => {
   const excluded = planUnits(excludeDevices(base, dc02))
   expect(excluded.map(({ cidr }) => cidr)).not.toContain('10.10.16.0/21')
   expect(excluded).toEqual(planUnits(base).filter(({ cidr }) => cidr !== '10.10.16.0/21'))
-  // A rule that removes the range leaves the same units.
-  expect(planUnits(addExclusionRule(base, 'range', '10.10.16.0/21'))).toEqual(excluded)
+  // A rule that removes the same 860 devices (all of them are named NJ-SEC-DC02-) leaves the same units.
+  expect(planUnits(addExclusionRule(base, 'hostname', 'NJ-SEC-DC02'))).toEqual(excluded)
 
   // Some of its devices excluded: the unit stays and counts what is left.
   const some = planUnits(excludeDevices(base, dc02.slice(0, 100)))

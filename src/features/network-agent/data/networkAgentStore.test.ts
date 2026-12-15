@@ -1289,7 +1289,7 @@ test('repairs a hand-edited review', () => {
 test('keeps a valid review as it is', () => {
   const chosen: ReviewState = {
     rules: [
-      { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' },
+      { id: 'rule-1', kind: 'mac-vendor', value: 'Axis Communications' },
       { id: 'rule-2', kind: 'mac-vendor', value: 'Polycom' },
       { id: 'rule-4', kind: 'hostname', value: '_Printer' },
     ],
@@ -1326,17 +1326,17 @@ test.each(['{}', '[]', '"x"', '5', 'true', 'null', '{"dev-3":{"mode":"ping","pol
 // The exclusion rules are repaired one rule at a time: a rule needs a known kind, a string id and a
 // value that is whole for its kind, and a rule without them is left out while the others are kept.
 const rulesOf = (rules: unknown) => reviewOf({ rules }).rules
-const SUBNET_RULE: ExclusionRule = { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' }
+const VENDOR_RULE: ExclusionRule = { id: 'rule-1', kind: 'mac-vendor', value: 'Axis Communications' }
 const KIOSK_RULE: ExclusionRule = { id: 'rule-3', kind: 'hostname', value: 'kiosk' }
 
 test('repairs saved rules', () => {
   const state = loadSaved(JSON.stringify({
     review: {
       rules: [
-        { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' },
+        { id: 'rule-1', kind: 'mac-vendor', value: 'Axis Communications' },
         { id: 'rule-2', kind: 'mac', value: 'Polycom' }, // not a kind of rule
         { id: 'rule-3', kind: 'hostname', value: '   ' }, // nothing to look for
-        { id: 'rule-4', kind: 'range', value: '10.64.0.0/33' }, // not a range
+        { id: 'rule-4', kind: 'range', value: '10.64.0.0/24' }, // a kind that earlier saves had and the app no longer does
         { id: 'rule-1', kind: 'mac-vendor', value: 'Polycom' }, // an id that is taken
         { id: 'rule-7', kind: 'hostname', value: 'kiosk' },
       ],
@@ -1345,7 +1345,7 @@ test('repairs saved rules', () => {
   }))
 
   expect(state.review.rules).toEqual([
-    { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' },
+    { id: 'rule-1', kind: 'mac-vendor', value: 'Axis Communications' },
     { id: 'rule-7', kind: 'hostname', value: 'kiosk' },
   ])
   expect(state.review.nextRuleSeq).toBe(8) // past rule-7, so the next rule's id is free
@@ -1361,10 +1361,8 @@ test.each<[string, unknown]>([
   ['a value that is a number', { id: 'rule-1', kind: 'hostname', value: 5 }],
   ['a blank hostname', { id: 'rule-1', kind: 'hostname', value: ' ' }],
   ['no vendor', { id: 'rule-1', kind: 'mac-vendor', value: '' }],
-  ['a range that is not a range', { id: 'rule-1', kind: 'range', value: 'banana' }],
-  ['a range with a prefix past /32', { id: 'rule-1', kind: 'range', value: '10.64.0.0/33' }],
-  ['a start–end range', { id: 'rule-1', kind: 'range', value: '10.64.60.1-10.64.60.9' }],
-  ['two ranges', { id: 'rule-1', kind: 'range', value: '10.64.60.0/24\n10.64.61.0/24' }],
+  ['a range rule, which earlier saves had and the app no longer does', { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' }],
+  ['a range rule with a single IP address', { id: 'rule-1', kind: 'range', value: '10.10.24.164' }],
   ['text', 'x'],
   ['a number', 1],
   ['null', null],
@@ -1374,38 +1372,57 @@ test.each<[string, unknown]>([
   expect(rulesOf([KIOSK_RULE, damaged])).toEqual([KIOSK_RULE])
 })
 
-test('keeps a rule with a single IP address, and trims a value that has spaces around it', () => {
-  expect(rulesOf([{ id: 'rule-1', kind: 'range', value: ' 10.10.24.164 ' }])).toEqual([
-    { id: 'rule-1', kind: 'range', value: '10.10.24.164' },
-  ])
+test('trims a value that has spaces around it', () => {
+  expect(rulesOf([{ ...VENDOR_RULE, value: ' Axis Communications ' }])).toEqual([VENDOR_RULE])
   expect(rulesOf([{ ...KIOSK_RULE, value: '  kiosk\t' }])).toEqual([KIOSK_RULE])
 })
 
 test('drops a rule with an id or a kind and value that an earlier rule has', () => {
   expect(rulesOf([
-    SUBNET_RULE,
+    VENDOR_RULE,
     { id: 'rule-1', kind: 'mac-vendor', value: 'Polycom' }, // the id again
-    { id: 'rule-5', kind: 'range', value: ' 10.64.60.0/24 ' }, // the same range, with spaces
+    { id: 'rule-5', kind: 'mac-vendor', value: ' axis communications ' }, // the same vendor, with spaces and in another case
     { id: 'rule-6', kind: 'hostname', value: 'Kiosk' },
     { id: 'rule-7', kind: 'hostname', value: 'KIOSK' }, // the same hostname, in another case
     { id: 'rule-8', kind: 'mac-vendor', value: 'kiosk' }, // the same text, for another kind
   ])).toEqual([
-    SUBNET_RULE,
+    VENDOR_RULE,
     { id: 'rule-6', kind: 'hostname', value: 'Kiosk' },
     { id: 'rule-8', kind: 'mac-vendor', value: 'kiosk' },
   ])
 })
 
-// A range goes by the addresses it covers and not by how it is written. A /24 holds the same 256
-// addresses whichever address in it is typed, so a later rule for them could not have been added,
-// and it does not load either.
-test('drops a range that covers the same addresses as an earlier range', () => {
-  const sameAddresses: ExclusionRule = { id: 'rule-2', kind: 'range', value: '10.64.60.9/24' }
-  const nextSubnet: ExclusionRule = { id: 'rule-3', kind: 'range', value: '10.64.61.0/24' }
+// A save from before step 2 lost "Exclude IP ranges" still holds `range` rules and a cluster's
+// `excludeText`. Neither loads: the range rule is left out and the other rules and the rule counter are
+// kept, and the cluster loads with its other lists as they were.
+test('a save that still holds a range rule and a cluster\'s exclude text loads without them', () => {
+  const kept = {
+    id: 'west', name: 'West', seq: 1, targetsText: '10.30.0.0/24', neverScanText: '10.30.0.0/28',
+    credentials: 'setup', ownCredentials: [], nextCredentialSeq: 1,
+    flow: false, flowRate: '', syslog: false, syslogRate: '',
+  }
+  const cluster = { ...kept, excludeText: '10.30.0.128/25' }
+  const state = loadSaved(JSON.stringify({
+    monitor: { ...initialState().monitor, clusters: [cluster], nextClusterSeq: 2 },
+    review: {
+      rules: [
+        { id: 'rule-1', kind: 'range', value: '10.10.30.0/24' },
+        { id: 'rule-2', kind: 'hostname', value: 'printer' },
+        { id: 'rule-3', kind: 'mac-vendor', value: 'Axis Communications' },
+        { id: 'rule-4', kind: 'range', value: '10.64.60.0/24' },
+      ],
+      nextRuleSeq: 5,
+    },
+  }))
 
-  expect(rulesOf([SUBNET_RULE, sameAddresses])).toEqual([SUBNET_RULE])
-  expect(rulesOf([sameAddresses, SUBNET_RULE])).toEqual([sameAddresses]) // the first one stays
-  expect(rulesOf([SUBNET_RULE, sameAddresses, nextSubnet])).toEqual([SUBNET_RULE, nextSubnet])
+  expect(state.review.rules).toEqual([
+    { id: 'rule-2', kind: 'hostname', value: 'printer' },
+    { id: 'rule-3', kind: 'mac-vendor', value: 'Axis Communications' },
+  ])
+  expect(state.review.nextRuleSeq).toBe(5) // the counter stays past the ids the range rules had
+  expect(state.monitor.clusters).toEqual([kept])
+  expect(state.monitor.clusters[0]).not.toHaveProperty('excludeText')
+  expect(state.monitor.nextClusterSeq).toBe(2)
 })
 
 test.each(['{}', '"x"', '5', 'true', 'null'])('loads no rules saved as %s, and keeps the rest', (v) => {
@@ -1448,11 +1465,11 @@ test('the rule counter starts at 1 and ignores ids that are not rule-<number>', 
 
 test('keeps the rules that are added on the screen as they are', () => {
   let s = initialState()
-  s = addExclusionRule(s, 'range', ' 10.10.24.164 ')
+  s = addExclusionRule(s, 'mac-vendor', ' Axis Communications ')
   s = addExclusionRule(s, 'mac-vendor', 'Hewlett Packard')
   s = addExclusionRule(s, 'hostname', '  _Printer ')
   s = removeExclusionRule(s, 'rule-2')
-  s = addExclusionRule(s, 'range', '10.64.60.0/24')
+  s = addExclusionRule(s, 'mac-vendor', 'Polycom')
 
   expect(s.review.rules.map(({ id }) => id)).toEqual(['rule-1', 'rule-3', 'rule-4'])
   expect(loadSaved(JSON.stringify(s)).review).toEqual(s.review)
@@ -1542,7 +1559,7 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 })
 
 // A demo in setup with the agent connected, the presenter's sample in step 2 and discovery run to
-// the end, so all 10,214 devices are found. The region is picked first, as a machine cannot join
+// the end, so the 10,150 devices outside the Never scan list are found. The region is picked first, as a machine cannot join
 // before it is, and a save with machines and none loads as US.
 const discovered = (): NetworkAgentState =>
   skipDiscovery(startDiscovery(filledSample(
@@ -1550,24 +1567,24 @@ const discovered = (): NetworkAgentState =>
   )))
 
 // All of the review at the size of the sample. The reducers each take every id at once, so the state
-// is built in a few calls and not in 10,214, and it is read back from its saved text as a reload does.
+// is built in a few calls and not in 10,150, and it is read back from its saved text as a reload does.
 test('keeps the devices excluded and the rules through a reload at full scale', () => {
   const found = discovered()
   const ids = foundDevices(found).map(({ id }) => id)
-  expect(ids).toHaveLength(10214)
+  expect(ids).toHaveLength(10150) // the lab's 64 of the 10,214 are on the Never scan list, so never found
 
   let s = excludeDevices(found, ids.filter((_id, i) => i % 10 === 9)) // every tenth device
   s = excludeDevices(s, ids.slice(0, 100)) // and the first 100
-  s = addExclusionRule(s, 'range', '10.64.60.0/24')
+  s = addExclusionRule(s, 'hostname', 'kiosk')
   s = addExclusionRule(s, 'mac-vendor', 'Polycom')
   s = addExclusionRule(s, 'hostname', '_Printer')
   for (const device of flowDevices(s)) s = setInterfaceKept(s, device.interfaces[5].id, false)
 
   // The state is the size it should be: the tenth devices and the first 100 overlap in 10 of them.
-  expect(s.review.excluded).toHaveLength(1021 + 100 - 10)
-  // The sample's three rules, hostname, MAC vendor and range, and the three added here.
+  expect(s.review.excluded).toHaveLength(1015 + 100 - 10)
+  // The sample's two rules, hostname and MAC vendor, and the three added here.
   expect(s.review.rules.map(({ kind }) => kind)).toEqual([
-    'hostname', 'mac-vendor', 'range', 'range', 'mac-vendor', 'hostname',
+    'hostname', 'mac-vendor', 'hostname', 'mac-vendor', 'hostname',
   ])
   expect(s.review.droppedInterfaces).toHaveLength(37)
 
@@ -1601,7 +1618,7 @@ test('keeps the devices excluded by the customer, and the exceptions, through a 
 
   expect(reloaded).not.toBe(s)
   expect(reloaded.review).toEqual(s.review)
-  expect(excludeCounts(reloaded)).toEqual({ found: 10214, monitored: 9868, excluded: 346 })
+  expect(excludeCounts(reloaded)).toEqual({ found: 10150, monitored: 9868, excluded: 282 })
   expect(exclusionOf(reloaded, printer)).toEqual({ kind: 'monitored' })
   expect(exclusionOf(reloaded, foundDevices(reloaded)[29])).toEqual({ kind: 'you' }) // dev-30
 })
@@ -3197,9 +3214,9 @@ function startMonitoringInTheStore(): void {
 test('a change saved while live adds its version to the log, and the versions before it stay', () => {
   startMonitoringInTheStore()
   const before = getState().history.versions
-  // The sample's three rules are versions too, between the discovery and the start.
+  // The sample's two rules are versions too, between the discovery and the start.
   expect(before.map(({ step }) => step)).toEqual([
-    'installed', 'chose', 'discovered', 'excluded', 'excluded', 'excluded', 'started',
+    'installed', 'chose', 'discovered', 'excluded', 'excluded', 'started',
   ])
 
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
@@ -3243,7 +3260,7 @@ test('an update that changes nothing leaves the very state, and one that makes n
 test('Reset empties the log the store recorded, and the next go live starts it again', () => {
   startMonitoringInTheStore()
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
-  expect(getState().history.versions).toHaveLength(8)
+  expect(getState().history.versions).toHaveLength(7)
 
   resetNetworkAgent()
   expect(getState().history.versions).toEqual([])
@@ -3251,7 +3268,7 @@ test('Reset empties the log the store recorded, and the next go live starts it a
 
   startMonitoringInTheStore()
   expect(getState().history.versions.map(({ step }) => step)).toEqual([
-    'installed', 'chose', 'discovered', 'excluded', 'excluded', 'excluded', 'started',
+    'installed', 'chose', 'discovered', 'excluded', 'excluded', 'started',
   ])
 })
 

@@ -84,7 +84,7 @@ export const credentialsInForce = oncePerState((s): readonly SnmpCredential[] =>
 
 // The clusters in force: step 2's own until the first discovery is done, and also with a snapshot
 // saved before it kept clusters. After that, the snapshot's clusters in its order, each with the
-// answers it saved (its number, ranges, Never scan and exclusion lines, flow and syslog) laid over the
+// answers it saved (its number, ranges, Never scan lines, flow and syslog) laid over the
 // cluster of step 2 with the same id, which gives its name, credential counter and credential values
 // (the snapshot keeps only ids). The number is the saved one, so a cluster removed and added again
 // under the same name before Save keeps the number its addresses were built from. A cluster added
@@ -96,11 +96,10 @@ export const clustersInForce = oncePerState((s): readonly Cluster[] => {
   return saved.clusters.flatMap((kept) => {
     const own = s.monitor.clusters.find((c) => c.id === kept.id)
     if (own === undefined) return []
-    const { seq, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate, credentialIds } =
-      kept
+    const { seq, targetsText, neverScanText, flow, flowRate, syslog, syslogRate, credentialIds } = kept
     return [{
       ...own,
-      seq, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate,
+      seq, targetsText, neverScanText, flow, flowRate, syslog, syslogRate,
       credentials: credentialIds === null ? 'setup' : 'own',
       ownCredentials: (credentialIds ?? []).flatMap((id) => own.ownCredentials.filter((c) => c.id === id)),
     }]

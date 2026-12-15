@@ -18,7 +18,7 @@ test('32 models: the 3 with no profile first in pull request order, then the mos
     ['RUCKUS ICX 8200-48PF', NO_PROFILE_MARK, 48], ['Northlink LTE-200', NO_PROFILE_MARK, 30],
     ['Voltrix PDU-24', NO_PROFILE_MARK, 40], ['Poly VVX 450', 'Poly VVX phones · Standard', 5030],
     ['RUCKUS R650', 'Ruckus R-series access points · Standard', 720]])
-  expect([rows.length, rows.reduce((n, r) => n + r.devices.length, 0), noProfileModels(done())]).toEqual([32, 10214, 3])
+  expect([rows.length, rows.reduce((n, r) => n + r.devices.length, 0), noProfileModels(done())]).toEqual([32, 10150, 3])
   expect(rowOf(done(), 'ruckus-icx-8200-48pf').devices.slice(0, 3).map((d) => `${d.ip} ${d.hostname}`)).toEqual([
     '10.64.18.138 TX-AUS-STR165-SW1', '10.64.18.142 TX-AUS-STR165-SW2', '10.64.18.202 CA-LAX-STR166-SW1'])
   expect(NO_PROFILE_MARK).toBe('No profile · drafting one from an SNMP walk')
@@ -37,7 +37,7 @@ test('no rows before discovery starts, and fewer than all 32 after one tick', ()
   const count = modelRows(early).reduce((n, r) => n + r.devices.length, 0)
   expect(modelRows(early).length).toBeGreaterThan(0)
   expect(modelRows(early).length).toBeLessThan(32)
-  expect(count).toBeLessThan(10214)
+  expect(count).toBeLessThan(10150)
 })
 test('a customized standard profile shows as Local, with the name of the Local profile', () => {
   const s = saveCustomizedProfile(done(), 'ruckus-icx', customizedOf(113, 3))

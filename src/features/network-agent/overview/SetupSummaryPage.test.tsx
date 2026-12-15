@@ -98,15 +98,14 @@ test('lists the eight sections, each with its lines', () => {
   expect(linesOf('Machines')).toEqual(['SNMP polling · 3 machines'])
   expect(linesOf('What to monitor')).toEqual([
     '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
-    'Never scan: none',
-    'IP exclusions: 10.10.30.0/24 · 64 devices',
+    'Never scan: 10.10.30.0/24',
     '2 credentials',
     'Flow: on · 12,000 records a second expected',
     'Syslog: on · 3,000 messages a second expected',
     'Traps: off',
     'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
-  expect(linesOf('Excluded devices')).toEqual(['344 devices excluded · 2 rules · 0 by you · 0 exceptions'])
+  expect(linesOf('Excluded devices')).toEqual(['280 devices excluded · 2 rules · 0 by you · 0 exceptions'])
   expect(linesOf('Profiles and polling')).toEqual([
     'Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP every 1 min',
     '3 Local profiles',
@@ -336,8 +335,7 @@ test('the scan of an added range shows while it runs, and says nothing was found
   // The answers are the lines of the list. The scan comes after them, in the section's live region.
   expect(linesOf('What to monitor')).toEqual([
     '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
-    'Never scan: none',
-    'IP exclusions: 10.10.30.0/24 · 64 devices',
+    'Never scan: 10.10.30.0/24',
     '2 credentials',
     'Flow: on · 12,000 records a second expected',
     'Syslog: on · 3,000 messages a second expected',
@@ -356,18 +354,18 @@ test('the scan of an added range shows while it runs, and says nothing was found
 })
 
 test('the devices a scan finds are counted when it ends, and the scan says how many', () => {
-  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 3,024 devices, 104 of them excluded by the
+  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 3,024 devices, 40 of them excluded by the
   // rules. 10.64.0.0/16 holds 7,190, the stores' 6,950 and their 240 cameras.
   const base = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
   updateState(() => scanning(base, '10.64.0.0/16'))
   renderPage()
   const excluded = () => linesOf('Excluded devices')[0]
-  expect(excluded()).toMatch(/^104 devices excluded · /)
+  expect(excluded()).toMatch(/^40 devices excluded · /)
 
   tick(EXTRA_SCAN_TICKS)
 
   expect(notesOf('What to monitor')).toEqual(['Found 7,190 new devices in 10.64.0.0/16.'])
-  expect(excluded()).toMatch(/^344 devices excluded · /)
+  expect(excluded()).toMatch(/^280 devices excluded · /)
 })
 
 // The scan and the note about unsaved changes change under the open page, and a screen reader says what

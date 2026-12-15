@@ -434,7 +434,7 @@ const WAITING = 'Waiting for the new machine…'
 const WAITS =
   'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.'
 const RESTORED =
-  'Restored from your saved setup (version 8, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.'
 
 test('offline: the row reads Offline, and Replace machine opens the box with the command', async () => {
   const user = userEvent.setup()
@@ -538,14 +538,13 @@ test('the saved setup is the last section: what is saved, the versions newest fi
   expect(follows(screen.getByRole('heading', { level: 2, name: 'Discovery' }), heading)).toBe(true)
   expect(within(savedSetup()).getByText(SAVED_INTRO)).toBeInTheDocument()
   expect(savedVersions()).toEqual([
-    'Version 8 · 2 machines joined · 2 days ago',
-    'Version 7 · Started monitoring · 3 days ago',
-    'Version 6 · Excluded devices by IP range 10.10.30.0/24 · 4 days ago',
-    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 5 days ago',
-    'Version 4 · Excluded printers with hostnames containing printer · 6 days ago',
-    'Version 3 · Discovered 10,214 devices · 7 days ago',
-    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 8 days ago',
-    'Version 1 · Installed the agent on nyc-netagent-01 · 9 days ago',
+    'Version 7 · 2 machines joined · 2 days ago',
+    'Version 6 · Started monitoring · 3 days ago',
+    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 4 days ago',
+    'Version 4 · Excluded printers with hostnames containing printer · 5 days ago',
+    'Version 3 · Discovered 10,150 devices · 6 days ago',
+    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 7 days ago',
+    'Version 1 · Installed the agent on nyc-netagent-01 · 8 days ago',
   ])
   expect(supportSwitch()).not.toBeChecked()
   expect(
@@ -568,15 +567,15 @@ test('after a replacement, the version the page restored from is in the saved se
   const user = userEvent.setup()
   updateState(() => failedTwo(3))
   renderOverview()
-  expect(savedVersions()[0]).toBe('Version 8 · 2 machines joined · 2 days ago')
+  expect(savedVersions()[0]).toBe('Version 7 · 2 machines joined · 2 days ago')
 
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
   tick(REPLACE_WAIT_TICKS)
 
   expect(screen.getByText(RESTORED)).toBeInTheDocument()
   expect(savedVersions().slice(0, 2)).toEqual([
-    'Version 9 · Replaced nyc-netagent-02 · today',
-    'Version 8 · 2 machines joined · 2 days ago',
+    'Version 8 · Replaced nyc-netagent-02 · today',
+    'Version 7 · 2 machines joined · 2 days ago',
   ])
 })
 
@@ -613,7 +612,8 @@ test('the Overview shows the picked setup and switches with the picker', async (
 
   expect(setupList()).toHaveDisplayValue(LAB)
   expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
-  expect(screen.getByText('2 machines · flow + syslog')).toBeInTheDocument()
+  // The Lab's own 64 devices (10.10.30.0/24), which Production never scans, and the Lab's two machines.
+  expect(screen.getByText('64 devices · 2 machines · flow + syslog')).toBeInTheDocument()
   expect(screen.queryByText(SUMMARY)).not.toBeInTheDocument()
 })
 

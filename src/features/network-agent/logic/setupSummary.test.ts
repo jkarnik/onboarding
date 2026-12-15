@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { SAMPLE_CREDENTIALS } from '../data/sampleData'
-import type { Cluster, MonitorState, NetworkAgentState } from '../types'
+import { SAMPLE_CREDENTIALS, SAMPLE_NEVER_SCAN } from '../data/sampleData'
+import type { MonitorState, NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import {
   EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
@@ -30,8 +30,7 @@ import { advance } from './simulation'
 import { provisionHeader } from './sizing'
 import {
   connectInRegion, customizedOf, dcJoined, discovered, filledSample, fleetOf, idsOf, liveOver, nameOf,
-  pollEvery, running, savedAs, secretLive, settle, testCluster, withCluster, withClustersLive,
-  withoutRules,
+  pollEvery, running, savedAs, secretLive, settle, withClustersLive, withoutRules,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -95,8 +94,7 @@ test('the sections in order', () => {
       title: 'What to monitor',
       lines: [
         '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
-        'Never scan: none',
-        'IP exclusions: 10.10.30.0/24 · 64 devices',
+        'Never scan: 10.10.30.0/24',
         '2 credentials',
         'Flow: on · 12,000 records a second expected',
         'Syslog: on · 3,000 messages a second expected',
@@ -109,7 +107,7 @@ test('the sections in order', () => {
     {
       id: 'excluded',
       title: 'Excluded devices',
-      lines: ['344 devices excluded · 2 rules · 0 by you · 0 exceptions'],
+      lines: ['280 devices excluded · 2 rules · 0 by you · 0 exceptions'],
       links: [{ label: 'Edit', to: '/network-agent/setup/exclude', name: 'Edit excluded devices' }],
     },
     {
@@ -243,21 +241,21 @@ test('the line of a stopped machine goes once the machine is replaced', () => {
   expect(section(s, 'machines').lines).toEqual(ROLE_LINES)
 })
 
-// What to monitor on the sample as it is saved: the answers that scan (the ranges, never scan and the
-// credentials), with what step 2's IP exclusions remove between never scan and the credentials, then the
-// flow and syslog answers with their volumes, and the last discovery.
+// What to monitor on the sample as it is saved: the answers that scan (the ranges, never scan, which is
+// the lab the sample never scans, and the credentials), then the flow and syslog answers with their
+// volumes, and the last discovery.
+const NEVER_SCAN_LAB = `Never scan: ${SAMPLE_NEVER_SCAN}`
 const SAMPLE_ANSWERS = [
   '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
-  'Never scan: none',
+  NEVER_SCAN_LAB,
   '2 credentials',
 ]
-const IP_EXCLUSIONS_LINE = 'IP exclusions: 10.10.30.0/24 · 64 devices'
 const FLOW_LINE = 'Flow: on · 12,000 records a second expected'
 const SYSLOG_LINE = 'Syslog: on · 3,000 messages a second expected'
 const TRAPS_LINE = 'Traps: off'
 const LAST_DISCOVERY = 'Last discovery: during setup · Next: tomorrow at 02:14'
 const SAMPLE_MONITOR_LINES = [
-  SAMPLE_ANSWERS[0], SAMPLE_ANSWERS[1], IP_EXCLUSIONS_LINE, SAMPLE_ANSWERS[2], FLOW_LINE, SYSLOG_LINE,
+  SAMPLE_ANSWERS[0], SAMPLE_ANSWERS[1], SAMPLE_ANSWERS[2], FLOW_LINE, SYSLOG_LINE,
   TRAPS_LINE, LAST_DISCOVERY,
 ]
 
@@ -272,8 +270,7 @@ function monitorLine(s: NetworkAgentState, start: string | RegExp): string {
   return found
 }
 
-// The answers of step 2 that say what is scanned: the ranges, Never scan and the credentials. The IP
-// exclusions line between them is the rules' and not an answer.
+// The answers of step 2 that say what is scanned: the ranges, Never scan and the credentials.
 const answersOf = (s: NetworkAgentState): string[] => [
   monitorLine(s, RANGES), monitorLine(s, 'Never scan'), monitorLine(s, CREDENTIALS),
 ]
@@ -419,12 +416,12 @@ test('step 2 edited and not saved: the lines show what is saved, and a note says
   const edited = setTargetsText(running(), '10.10.0.0/16\n10.200.0.0/16')
   expect(section(edited, 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
   expect(notesOf(edited)).toEqual([UNSAVED])
-  expect(excludedLine(edited)).toMatch(/^344 devices excluded · /)
+  expect(excludedLine(edited)).toMatch(/^280 devices excluded · /)
 
   const done = applyLiveMonitor(edited)
-  expect(answersOf(done)).toEqual(['2 ranges: 10.10.0.0/16, 10.200.0.0/16', 'Never scan: none', '2 credentials'])
+  expect(answersOf(done)).toEqual(['2 ranges: 10.10.0.0/16, 10.200.0.0/16', NEVER_SCAN_LAB, '2 credentials'])
   expect(notesOf(done)).toEqual([])
-  expect(excludedLine(done)).toMatch(/^104 devices excluded · /)
+  expect(excludedLine(done)).toMatch(/^40 devices excluded · /)
 })
 
 // Every kind of change step 2 can save is one, and none of them shows in the lines before it is saved.
@@ -472,16 +469,16 @@ test('a scan that ends with nothing found says no new devices', () => {
 })
 
 test('a scan lists its ranges together, and its devices count in Excluded devices once it ends', () => {
-  // This demo scans 10.10.0.0/16 only (3,024 devices found, 104 of them excluded by the rules).
+  // This demo scans 10.10.0.0/16 only (3,024 devices found, 40 of them excluded by the rules).
   // 10.64.0.0/16 holds 7,190 more, the stores' 6,950 and their 240 cameras, and 10.30.0.0/16 none.
   const base = liveOver('10.10.0.0/16\n10.200.0.0/16')
   const during = scanned(base, '10.64.0.0/16\n10.30.0.0/16', EXTRA_SCAN_TICKS - 1)
   expect(scanNote(during)).toBe('Discovering new devices in 10.64.0.0/16, 10.30.0.0/16…')
-  expect(excludedLine(during)).toMatch(/^104 devices excluded · /)
+  expect(excludedLine(during)).toMatch(/^40 devices excluded · /)
 
   const ended = advanceExtraScan(during)
   expect(scanNote(ended)).toBe('Found 7,190 new devices in 10.64.0.0/16, 10.30.0.0/16.')
-  expect(excludedLine(ended)).toMatch(/^344 devices excluded · /)
+  expect(excludedLine(ended)).toMatch(/^280 devices excluded · /)
 })
 
 test('one device found is "1 new device"', () => {
@@ -564,94 +561,15 @@ test('a Yes with no volume that can be read says so', () => {
   ])
 })
 
-// The line of step 2's IP exclusions: the ranges as typed, joined as never scan's are, and the devices
-// they take. The rules of step 4 (hostname, MAC vendor) are Excluded devices' and not in it.
-const ipLine = (s: NetworkAgentState): string => monitorLine(s, 'IP exclusions')
-
-test('what to monitor names step 2\'s IP exclusions and what they take', () => {
-  // On the sample: right after Never scan, and no line of exclusion rules.
+// Step 2 has no exclusions of its own: what the customer excludes is step 4's, and Excluded devices
+// says it. So What to monitor goes from Never scan to the credentials, with no line for either.
+test('what to monitor has no line about exclusions: Never scan is followed by the credentials', () => {
   const { lines } = section(acme(), 'monitor')
-  expect(lines.slice(lines.indexOf('Never scan: none'))).toEqual([
-    'Never scan: none', 'IP exclusions: 10.10.30.0/24 · 64 devices', SAMPLE_ANSWERS[2], FLOW_LINE, SYSLOG_LINE,
-    TRAPS_LINE, LAST_DISCOVERY,
+  expect(lines.slice(lines.indexOf(NEVER_SCAN_LAB))).toEqual([
+    NEVER_SCAN_LAB, SAMPLE_ANSWERS[2], FLOW_LINE, SYSLOG_LINE, TRAPS_LINE, LAST_DISCOVERY,
   ])
+  expect(lines.some((line) => line.startsWith('IP exclusions'))).toBe(false)
   expect(lines.some((line) => line.startsWith('Exclusion rules'))).toBe(false)
-
-  // Two ranges are listed as Never scan's entries are, with the devices of both. The second range holds
-  // 240 devices, some of which the sample's rules before it take first, so it adds 232 to the 64.
-  const two = addExclusionRule(acme(), 'range', '10.64.60.0/24')
-  expect(ipLine(two)).toBe('IP exclusions: 10.10.30.0/24, 10.64.60.0/24 · 296 devices')
-  const none = withoutRules(acme())
-  expect(ipLine(addExclusionRule(none, 'range', '10.64.60.0/24'))).toBe(
-    'IP exclusions: 10.64.60.0/24 · 240 devices',
-  )
-
-  // None says none, and the rules of step 4 alone leave it so.
-  expect(ipLine(none)).toBe('IP exclusions: none')
-  expect(ipLine(addExclusionRule(none, 'hostname', 'printer'))).toBe('IP exclusions: none')
-  expect(ipLine(addExclusionRule(none, 'mac-vendor', 'Axis Communications'))).toBe('IP exclusions: none')
-})
-
-test('the IP exclusions line counts what the ranges remove, as the rows of step 2 do', () => {
-  const none = withoutRules(acme())
-  // A range where nothing is found removes no device, and one address removes one.
-  expect(ipLine(addExclusionRule(none, 'range', '10.99.0.0/24'))).toBe(
-    'IP exclusions: 10.99.0.0/24 · 0 devices',
-  )
-  const [first] = foundDevices(none)
-  expect(ipLine(addExclusionRule(none, 'range', first.ip))).toBe(`IP exclusions: ${first.ip} · 1 device`)
-})
-
-// A cluster's own IP exclusions (04 Task 3b) take its devices out, so the line names them too, as step 4's
-// line does ("Data center's 10.10.0.0/28"), and counts their devices with the setup's. The 15 devices at
-// 10.10.0.1 to 10.10.0.15 are in the Data center's ranges and no rule or range of step 2 takes them.
-const DC_EXCLUDED = '10.10.0.0/28'
-const dataCenter = (more: Partial<Cluster> = {}): Cluster =>
-  testCluster('data-center', 'Data center', '10.10.0.0/20', { excludeText: DC_EXCLUDED, ...more })
-const withClusterSaved = (s: NetworkAgentState, ...clusters: Cluster[]): NetworkAgentState =>
-  applyLiveMonitor(clusters.reduce(withCluster, s))
-
-test('the IP exclusions line names a cluster\'s lines and counts their devices with the setup\'s', () => {
-  const live = withClusterSaved(acme(), dataCenter())
-
-  expect(ipLine(live)).toBe(`IP exclusions: 10.10.30.0/24, Data center's ${DC_EXCLUDED} · 79 devices`)
-  // The devices they take are excluded devices too, and no rule's.
-  expect(excludedLine(live)).toBe('359 devices excluded · 2 rules · 0 by you · 0 exceptions')
-  // A cluster alone is named alone, and a cluster with no line adds nothing.
-  const none = withoutRules(acme())
-  expect(ipLine(withClusterSaved(none, dataCenter()))).toBe(`IP exclusions: Data center's ${DC_EXCLUDED} · 15 devices`)
-  expect(ipLine(withClusterSaved(none, dataCenter({ excludeText: '' })))).toBe('IP exclusions: none')
-  expect(ipLine(withClusterSaved(acme(), dataCenter({ excludeText: '' })))).toBe(IP_EXCLUSIONS_LINE)
-})
-
-test('two clusters\' lines are named one by one, in the order of the clusters, each by its own name', () => {
-  const store = testCluster('west-stores', 'West stores', '10.64.0.0/16', { excludeText: '10.64.60.0/24\n10.64.61.5' })
-  const live = withClusterSaved(withoutRules(acme()), dataCenter(), store)
-
-  // 15 devices of the Data center's line and the 240 that 10.64.60.0/24 holds; no device is at 10.64.61.5.
-  expect(ipLine(live)).toBe(
-    `IP exclusions: Data center's ${DC_EXCLUDED}, West stores' 10.64.60.0/24, West stores' 10.64.61.5 · 255 devices`,
-  )
-})
-
-// Before the first discovery is done the cluster's lines are as typed in step 2 and no device is counted,
-// as for the setup's.
-test('the IP exclusions line names a cluster\'s lines without devices while discovery is not done', () => {
-  const filled = withCluster(withoutRules(filledSample(startSetup(initialState()))), dataCenter())
-
-  expect(filled.discovery.status).not.toBe('done')
-  expect(ipLine(filled)).toBe(`IP exclusions: Data center's ${DC_EXCLUDED}`)
-})
-
-// Until discovery is done no device is found, so there is nothing to count and the line says the ranges only.
-test('the IP exclusions line leaves the devices off while discovery is not done', () => {
-  const filled = filledSample(startSetup(initialState()))
-  expect(filled.discovery.status).not.toBe('done')
-  expect(ipLine(filled)).toBe('IP exclusions: 10.10.30.0/24')
-  const none = withoutRules(filled)
-  expect(ipLine(none)).toBe('IP exclusions: none')
-  expect(ipLine(addExclusionRule(none, 'range', '10.64.60.0/24'))).toBe('IP exclusions: 10.64.60.0/24')
-  expect(ipLine(skipDiscovery(startDiscovery(filled)))).toBe(IP_EXCLUSIONS_LINE)
 })
 
 // Once the first discovery is done, the answers in force are the snapshot's, live or not: step 2's own
@@ -689,51 +607,30 @@ test('excluded devices count rules, yours and exceptions', () => {
   const found = foundDevices(base)
   const stay = found.filter((device) => excludingRule(base, device) === null)
   const byRule = found.filter((device) => excludingRule(base, device) !== null)
-  // The rules counted are step 4's two (the hostname and the MAC vendor), not step 2's IP exclusion,
-  // though the 344 devices include the 64 that one takes.
-  expect(excludedLine(base)).toBe('344 devices excluded · 2 rules · 0 by you · 0 exceptions')
+  // The rules counted are step 4's two (the hostname and the MAC vendor): the 280 devices are the 38
+  // printers and the 242 cameras of the 10,150 found.
+  expect(excludedLine(base)).toBe('280 devices excluded · 2 rules · 0 by you · 0 exceptions')
 
   // Two devices the customer excludes themselves are two more, and no rule's.
   const yours = excludeDevices(base, idsOf(stay.slice(0, 2)))
-  expect(excludedLine(yours)).toBe('346 devices excluded · 2 rules · 2 by you · 0 exceptions')
-  expect(ipLine(yours)).toBe(IP_EXCLUSIONS_LINE)
+  expect(excludedLine(yours)).toBe('282 devices excluded · 2 rules · 2 by you · 0 exceptions')
 
   // Including a device a rule excludes makes it an exception to the rule, and monitors it.
   const exception = includeDevice(base, byRule[0].id)
-  expect(excludedLine(exception)).toBe('343 devices excluded · 2 rules · 0 by you · 1 exception')
+  expect(excludedLine(exception)).toBe('279 devices excluded · 2 rules · 0 by you · 1 exception')
 
   const both = addExclusionRule(includeDevice(yours, byRule[0].id), ...NO_DEVICES_RULE)
-  expect(excludedLine(both)).toBe('345 devices excluded · 3 rules · 2 by you · 1 exception')
+  expect(excludedLine(both)).toBe('281 devices excluded · 3 rules · 2 by you · 1 exception')
 })
 
-// The rules in the count are the ones step 4 makes. A range is step 2's IP exclusion, which the line of
-// What to monitor says, though its devices are in the first number, as step 4's count line has them.
+// The rules in the count are the ones step 4 makes, every one of them, whether it removes a device or not.
 test('excluded devices counts the rules made in step 4', () => {
   const base = acme()
-  expect(excludedLine(base)).toBe('344 devices excluded · 2 rules · 0 by you · 0 exceptions')
-  // A range added is no rule here, and a hostname rule is.
+  expect(excludedLine(base)).toBe('280 devices excluded · 2 rules · 0 by you · 0 exceptions')
+  // A hostname rule that nothing found has is a rule, though it removes no device.
   const rules = (s: NetworkAgentState) => excludedLine(s).split(' · ')[1]
-  expect(rules(addExclusionRule(base, 'range', '10.99.0.0/24'))).toBe('2 rules')
   expect(rules(addExclusionRule(base, ...NO_DEVICES_RULE))).toBe('3 rules')
-  // With only IP exclusions there are no rules, and their devices are still excluded.
-  const ipOnly = addExclusionRule(withoutRules(acme()), 'range', '10.10.30.0/24')
-  expect(excludedLine(ipOnly)).toBe('64 devices excluded · 0 rules · 0 by you · 0 exceptions')
-})
-
-// Including a device that a cluster's IP exclusions take makes it an exception to them, as including one a
-// rule excludes does, and it is one only while a line holds it.
-test('an exception to a cluster\'s IP exclusions is counted, and only while the line holds the device', () => {
-  const live = withClusterSaved(acme(), dataCenter())
-  const [taken] = foundDevices(live).filter(({ ip }) => ip === '10.10.0.1')
-  const exception = includeDevice(live, taken.id)
-
-  expect(exception.review.included).toEqual([taken.id])
-  expect(excludedLine(exception)).toBe('358 devices excluded · 2 rules · 0 by you · 1 exception')
-  expect(ipLine(exception)).toBe(`IP exclusions: 10.10.30.0/24, Data center's ${DC_EXCLUDED} · 78 devices`)
-  // The line is taken off the cluster (and the change saved): the device is no exception to anything.
-  const gone = withClusterSaved(acme(), dataCenter({ excludeText: '' }))
-  const lineless = { ...gone, review: { ...gone.review, included: [taken.id] } }
-  expect(excludedLine(lineless)).toBe('344 devices excluded · 2 rules · 0 by you · 0 exceptions')
+  expect(excludedLine(addExclusionRule(base, ...NO_DEVICES_RULE))).toMatch(/^280 devices excluded · /)
 })
 
 // A device made an exception stays on the list when its rule goes, so it is an exception again if the
@@ -756,7 +653,7 @@ test('an exception is counted only while a rule still excludes the device', () =
   expect(excludedLine(back)).toMatch(/ · 1 exception$/)
 
   // Another rule that matches the device keeps it an exception, to that rule.
-  const second = addExclusionRule(exception, 'range', device.ip)
+  const second = addExclusionRule(exception, 'hostname', device.hostname)
   expect(excludedLine(removeExclusionRule(second, rule.id))).toMatch(/ · 1 exception$/)
 })
 
@@ -774,9 +671,9 @@ test('a decision about a device that is not found yet counts once the device is 
   if (store === undefined) throw new Error('No flow sender sits in 10.64.0.0/16')
   const base = liveOver('10.10.0.0/16\n10.200.0.0/16')
   const decided = { ...base, review: { ...base.review, excluded: [store.deviceId] } }
-  expect(excludedLine(decided)).toBe('104 devices excluded · 2 rules · 0 by you · 0 exceptions')
+  expect(excludedLine(decided)).toBe('40 devices excluded · 2 rules · 0 by you · 0 exceptions')
   const found = scanned(decided, '10.64.0.0/16', EXTRA_SCAN_TICKS)
-  expect(excludedLine(found)).toBe('345 devices excluded · 2 rules · 1 by you · 0 exceptions')
+  expect(excludedLine(found)).toBe('281 devices excluded · 2 rules · 1 by you · 0 exceptions')
 })
 
 // The lines of Profiles and polling: the polling line (the defaults and the offline count), then the

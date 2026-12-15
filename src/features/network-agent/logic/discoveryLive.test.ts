@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
 } from '../data/networkAgentStore'
-import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import { SAMPLE_CREDENTIALS, SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import {
@@ -61,7 +61,7 @@ test('adding a range scans only it: the devices found stay as they are, and no c
   expect(extraScanView(applied)).toEqual({ ranges: ['10.20.0.0/16'], running: true, found: 0 })
 
   const found = idsOf(foundDevices(before))
-  expect(found).toHaveLength(10214)
+  expect(found).toHaveLength(10150)
   let s = applied
   for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
     expect(extraScanView(s)?.running).toBe(true)
@@ -119,8 +119,9 @@ test('removing a range is saved at once: its devices stop being monitored and th
   })
   expect(extraScanView(after)).toBeNull()
   // No tick between: its 7,190 devices are gone from what is found, and the plan is for the 2,920 that
-  // are monitored of the 3,024 found: the HQ's printers, cameras and lab are excluded.
-  expect(foundDevices(after)).toHaveLength(3024)
+  // are monitored of the 2,960 found: the HQ's printers and cameras are excluded, and the lab is never
+  // scanned.
+  expect(foundDevices(after)).toHaveLength(2960)
   expect(foundDevices(after).some(({ ip }) => ip.startsWith('10.64.'))).toBe(false)
   expect(collectorPlan(after).devices).toBe(2920)
   expect(collectorPlan(after).collectors).toHaveLength(4)
@@ -128,11 +129,13 @@ test('removing a range is saved at once: its devices stop being monitored and th
 
 test('a new never-scan entry is saved at once: the devices it covers stop being monitored', () => {
   const before = live()
-  const edited = setNeverScanText(before, '10.64.60.0/24')
+  const edited = setNeverScanText(before, `${SAMPLE_NEVER_SCAN}\n10.64.60.0/24`)
   expect(liveMonitorAction(edited)).toBe('save')
 
   const after = applyLiveMonitor(edited)
-  expect(after.discovery.snapshot).toEqual({ ...before.discovery.snapshot, neverScanText: '10.64.60.0/24' })
+  expect(after.discovery.snapshot).toEqual({
+    ...before.discovery.snapshot, neverScanText: `${SAMPLE_NEVER_SCAN}\n10.64.60.0/24`,
+  })
   expect(after.discovery.extraScan).toBeNull()
   expect(foundDevices(after).length).toBeLessThan(foundDevices(before).length)
   expect(foundDevices(before).some(({ ip }) => ip.startsWith('10.64.60.'))).toBe(true)
@@ -255,16 +258,17 @@ test('after discovery an added range is discovered on its own', () => {
 
 test("a removed range's devices drop out once applied", () => {
   const before = discoveredOver()
-  expect([foundDevices(before).length, monitoredDevices(before)]).toEqual([10214, 9870])
+  // The sample never scans the lab's 64 devices, so 10,150 are found, and its two rules exclude 280.
+  expect([foundDevices(before).length, monitoredDevices(before)]).toEqual([10150, 9870])
   const edited = setTargetsText(before, '10.10.0.0/16\n10.200.0.0/16')
   expect(liveMonitorAction(edited)).toBe('save')
   // Until it is applied, nothing outside step 2 follows the edit.
-  expect(foundDevices(edited)).toHaveLength(10214)
+  expect(foundDevices(edited)).toHaveLength(10150)
 
   const applied = applyLiveMonitor(edited)
   // The 7,190 devices of 10.64.0.0/16 are no longer found (240 of them cameras a rule excludes), and
-  // nothing is scanned.
-  expect([foundDevices(applied).length, monitoredDevices(applied)]).toEqual([3024, 2920])
+  // nothing is scanned. 2,960 are left (10.10.0.0/16 without the lab), 40 of them excluded by the rules.
+  expect([foundDevices(applied).length, monitoredDevices(applied)]).toEqual([2960, 2920])
   expect(foundDevices(applied).some(({ ip }) => ip.startsWith('10.64.'))).toBe(false)
   expect(applied.discovery).toMatchObject({ status: 'done', extraScan: null })
   expect(liveMonitorAction(applied)).toBe('none')
@@ -274,12 +278,12 @@ test("a removed range's devices drop out once applied", () => {
 // once, in step 2 as in step 4, and leaves nothing for the button to do.
 test('a changed rule needs no apply: the count it excludes follows at once', () => {
   const before = discoveredOver()
-  const ruled = addExclusionRule(before, 'range', '10.64.60.0/24')
+  const ruled = addExclusionRule(before, 'hostname', 'kiosk')
   expect(liveMonitorAction(ruled)).toBe('none')
   expect(ruled.discovery).toBe(before.discovery)
-  const added = rulePreviews(ruled).find(({ rule }) => rule.value === '10.64.60.0/24')
-  expect(added?.removes).toBeGreaterThan(0)
-  expect(monitoredDevices(ruled)).toBe(9870 - (added?.removes ?? 0))
+  const added = rulePreviews(ruled).find(({ rule }) => rule.value === 'kiosk')
+  expect(added?.removes).toBe(58) // the kiosks of the sample's 9,870 monitored devices
+  expect(monitoredDevices(ruled)).toBe(9870 - 58)
   // Taking a sample rule away gives its 38 printers back at once too.
   const unruled = removeExclusionRule(before, 'rule-1')
   expect(liveMonitorAction(unruled)).toBe('none')
@@ -379,15 +383,15 @@ test('widening a range scans only what it gains, and nothing that was found is h
 
 test('a range taken out and put back is discovered again, and its devices return when that ends', () => {
   const removed = applyLiveMonitor(setTargetsText(live(), '10.10.0.0/16\n10.200.0.0/16'))
-  expect(foundDevices(removed)).toHaveLength(3024)
+  expect(foundDevices(removed)).toHaveLength(2960)
   const putBack = setTargetsText(removed, SAMPLE_TARGETS_TEXT)
   expect(liveMonitorAction(putBack)).toBe('discover')
 
   const applied = applyLiveMonitor(putBack)
-  expect(foundDevices(applied)).toHaveLength(3024)
+  expect(foundDevices(applied)).toHaveLength(2960)
   expect(extraScanView(applied)).toEqual({ ranges: ['10.64.0.0/16'], running: true, found: 0 })
   const done = scanTicks(applied, EXTRA_SCAN_TICKS)
-  expect(foundDevices(done)).toHaveLength(10214)
+  expect(foundDevices(done)).toHaveLength(10150)
   expect(extraScanView(done)).toEqual({ ranges: ['10.64.0.0/16'], running: false, found: 7190 })
 })
 
@@ -789,12 +793,12 @@ test('a range partly taken out while it is scanned holds back only the addresses
   // taken out while it is scanned: the scan's 32,768 addresses left are held back, and the rest are
   // the first discovery's.
   const scanning = scanTicks(applyLiveMonitor(withRange(live(), '10.20.0.0/16')), 2)
-  const saved = applyLiveMonitor(setNeverScanText(scanning, '10.20.0.0/17'))
+  const saved = applyLiveMonitor(setNeverScanText(scanning, `${SAMPLE_NEVER_SCAN}\n10.20.0.0/17`))
   expect(saved.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: 2 })
-  expect(discoveryView(saved)).toMatchObject({ ipCount: 196608, ipsScanned: 196608 })
+  expect(discoveryView(saved)).toMatchObject({ ipCount: 196352, ipsScanned: 196352 })
 
   const ended = scanTicks(saved, EXTRA_SCAN_TICKS - 2)
-  expect(discoveryView(ended)).toMatchObject({ ipCount: 229376, ipsScanned: 229376 })
+  expect(discoveryView(ended)).toMatchObject({ ipCount: 229120, ipsScanned: 229120 })
 })
 
 test('a change saved during a scan drops the scan ranges that it no longer scans', () => {

@@ -4,14 +4,13 @@ import {
   clusterIdFor, clusterOverlaps, clustersInForce, heldKindsOf, type ClusterOverlap,
 } from './clusters'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
-import { foundDevices, listenersInForce } from './discovery'
-import { ruleMatches } from './exclusions'
+import { listenersInForce } from './discovery'
 import {
   FIX_LINES, movedById, NEED_CREDENTIAL, NEED_FLOW_VOLUME, NEED_SYSLOG_VOLUME, NEED_TARGET, patched,
   replacedById, sameJson, withoutId,
 } from './monitor'
 import type { DataKind } from './sizing'
-import { inTargets, ipToNumber, parseTargets, parseVolume } from './targets'
+import { parseTargets, parseVolume } from './targets'
 
 // Editing step 2's clusters. Every function here is pure. The first group works on one cluster, the
 // draft the cluster screen edits, and gives back that cluster itself when nothing would change; the
@@ -90,8 +89,8 @@ export function clusterNameProblem(
   return taken ? NAME_TAKEN : null
 }
 
-// What a cluster is before it has a name or a number: no ranges, the setup's credentials, empty Never
-// scan and exclusion lists and no flow or syslog of its own. It has no id either, `''`, which no saved
+// What a cluster is before it has a name or a number: no ranges, the setup's credentials, an empty Never
+// scan list and no flow or syslog of its own. It has no id either, `''`, which no saved
 // cluster has: the cluster screen edits it as the draft of a new cluster, and Save cluster gives it its
 // id and number (saveCluster).
 export function newClusterDraft(): Cluster {
@@ -101,7 +100,6 @@ export function newClusterDraft(): Cluster {
     seq: 0,
     targetsText: '',
     neverScanText: '',
-    excludeText: '',
     credentials: 'setup',
     ownCredentials: [],
     nextCredentialSeq: 1,
@@ -188,18 +186,14 @@ export function removeCluster(s: NetworkAgentState, id: string): NetworkAgentSta
   return { ...s, monitor, machines, fleet }
 }
 
-// The cluster's ranges, its own Never scan list and its own IP exclusions, each as typed, one CIDR,
-// dash range or IP to a line. Whether the lines are right is for step 2 to say.
+// The cluster's ranges and its own Never scan list, each as typed, one CIDR, dash range or IP to a
+// line. Whether the lines are right is for step 2 to say.
 export function setClusterTargets(s: NetworkAgentState, id: string, text: string): NetworkAgentState {
   return patchCluster(s, id, { targetsText: text })
 }
 
 export function setClusterNeverScan(s: NetworkAgentState, id: string, text: string): NetworkAgentState {
   return patchCluster(s, id, { neverScanText: text })
-}
-
-export function setClusterExclude(s: NetworkAgentState, id: string, text: string): NetworkAgentState {
-  return patchCluster(s, id, { excludeText: text })
 }
 
 // Whether the cluster keeps its flow or syslog on machines of its own, and the volume it expects, the
@@ -279,8 +273,8 @@ export function clusterIdShown(s: NetworkAgentState, draft: Cluster): string {
 
 // What Save cluster is held back for, worded for the customer, or null when it can be pressed. These
 // are the cluster's own problems, in the order the customer meets them, and the first is returned: its
-// name (its own may stay), something to scan, a line to correct in its ranges, its Never scan list or its
-// IP exclusions, its own list with no complete credential, and a Yes with no volume to go with it (flow
+// name (its own may stay), something to scan, a line to correct in its ranges or its Never scan list, its
+// own list with no complete credential, and a Yes with no volume to go with it (flow
 // first), asked only of a kind step 2 collects. The words are step 2's (logic/monitor.ts).
 //
 // An overlap with another cluster, and clusters keeping more than the setup expects, are not here. Step
@@ -293,7 +287,7 @@ export function clusterProblem(s: NetworkAgentState, draft: Cluster): string | n
   // A line that can't be read isn't a range, so a box with only such lines is short of a range first;
   // beside one good line, the lines to correct come next.
   if (ranges.entries.length === 0) return NEED_TARGET
-  const lists = [ranges, parseTargets(draft.neverScanText), parseTargets(draft.excludeText)]
+  const lists = [ranges, parseTargets(draft.neverScanText)]
   if (lists.some((list) => list.problems.length > 0)) return FIX_LINES
   if (draft.credentials === 'own' && !draft.ownCredentials.some((c) => credentialProblem(c) === null)) {
     return NEED_CREDENTIAL
@@ -364,43 +358,12 @@ export function draftOverlap(s: NetworkAgentState, draft: Cluster): ClusterOverl
   return clusterOverlaps([...others, draft]).find((o) => o.clusterId === draft.id) ?? null
 }
 
-// How many devices each line of the draft's Exclude IP ranges takes out, as step 2's IP exclusions say
-// it once devices are found, or null until the first discovery is done. There is one entry for each
-// line that can be read, in order, with the line as typed. A line takes the devices found inside the
-// draft's own ranges that it is the first of the draft's lines to hold, less those that come before an
-// exclusion, as in step 4: the exceptions, the devices the customer excluded, and the devices a rule
-// of step 4's list matches. That list also holds the setup's step 2 IP exclusions as `range` rules, so a
-// device they cover is left out of the count. A line outside the draft's ranges takes none, because it
-// covers only this cluster. The lines of the draft's Never scan list are not counted: they are never
-// scanned, so no device of theirs is found.
-export function draftExcludeCounts(
-  s: NetworkAgentState,
-  draft: Cluster,
-): Array<{ entry: string; removes: number }> | null {
-  if (s.discovery.status !== 'done') return null
-  const lines = parseTargets(draft.excludeText).entries
-  const ranges = parseTargets(draft.targetsText).entries
-  const { included, excluded, rules } = s.review
-  const exceptions = new Set(included)
-  const byCustomer = new Set(excluded)
-  const removes = lines.map(() => 0)
-  for (const device of foundDevices(s)) {
-    const address = ipToNumber(device.ip)
-    if (address === null || !inTargets(ranges, address)) continue
-    if (exceptions.has(device.id) || byCustomer.has(device.id)) continue
-    if (rules.some((rule) => ruleMatches(rule, device))) continue
-    const first = lines.findIndex((line) => inTargets([line], address))
-    if (first >= 0) removes[first]++
-  }
-  return lines.map((line, i) => ({ entry: line.text, removes: removes[i] }))
-}
-
 // Step 2's line for a cluster: its name, its first range as typed with how many more it has, and what it
 // has of its own, of the kinds step 2 collects. A cluster with its own credentials says so first, then
 // the flow and syslog it keeps ("own credentials, flow and syslog"); one that tries the setup's names
 // only what it keeps ("own flow and syslog"), and one with nothing of its own is "the setup's
-// credentials". Its Never scan list and IP exclusions are not named: they change what is scanned and
-// kept, not who polls or receives. A kind the setup doesn't collect is never named, whatever the cluster
+// credentials". Its Never scan list is not named: it changes what is scanned, not who polls or
+// receives. A kind the setup doesn't collect is never named, whatever the cluster
 // has saved (as keptVolume reads it).
 export function clusterLine(s: NetworkAgentState, c: Cluster): string {
   const ranges = parseTargets(c.targetsText).entries

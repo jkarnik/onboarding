@@ -41,10 +41,10 @@ export type ExcludeShow = 'all' | 'monitored' | 'excluded' | 'shared' | 'ping-on
 // is who else monitors a device that is monitored here, "Acme Retail – Lab" or "an agent outside your
 // setups", and null for any other row. `statusWord` is all the Status column says: "Monitored" for a
 // device monitored here however it is (over SNMP and ping, with ping only, or with another agent too),
-// "Excluded" for one a rule, step 2 or the customer excludes, and "Not monitored" for a device that answers
+// "Excluded" for one a rule or the customer excludes, and "Not monitored" for a device that answers
 // only ping and nobody chose, which is neither. `statusText` is the reason behind the word, which the
 // table shows as the cell's tooltip: "SNMP and ping", "Excluded by rule: hostname contains printer",
-// "Excluded in step 2: 10.10.30.0/24", "Excluded by you", "Also monitored by Acme Retail – Lab", "Ping
+// "Excluded by you", "Also monitored by Acme Retail – Lab", "Ping
 // only · moved by you", "Ping only · its profile has SNMP off", "Ping only · added by you" or "Not
 // monitored". `vendor` and `model` are the device's own, like "Cisco" and "ISR4451-X", a column each, and
 // both empty for a device that answers only ping. `answeredTo` is the credential the device answered to ("SNMPv3
@@ -82,17 +82,11 @@ function statusWordOf(status: ExcludeRow['status']): StatusWord {
 const NOT_SHARED: AlsoBy = new Map()
 
 // What the Status column says for a device that is excluded, by who excludes it. A rule of step 4 is
-// named the way a rule reads after "Excluded by rule: ". An IP exclusion is step 2's, so its row says
-// where it was set, with its value as typed; a cluster's own says its cluster too, "Excluded in step
-// 2: 10.10.19.0/27 (Data center)". The status of all three stays 'rule'.
+// named the way a rule reads after "Excluded by rule: ".
 function excludedText(exclusion: Exclude<DeviceExclusion, { kind: 'monitored' }>): string {
   switch (exclusion.kind) {
     case 'rule':
-      return exclusion.rule.kind === 'range'
-        ? `Excluded in step 2: ${exclusion.rule.value}`
-        : `Excluded by rule: ${ruleText(exclusion.rule)}`
-    case 'cluster':
-      return `Excluded in step 2: ${exclusion.entry} (${exclusion.cluster.name})`
+      return `Excluded by rule: ${ruleText(exclusion.rule)}`
     case 'you':
       return 'Excluded by you'
   }
@@ -143,7 +137,6 @@ function statusOf(
 ): Pick<ExcludeRow, 'status' | 'statusText' | 'alsoBy'> {
   const exclusion = exclusionOf(s, subject)
   if (exclusion.kind !== 'monitored') {
-    // A cluster's IP exclusion is a range rule's to the rows, so Include is offered on it as on one.
     const status = exclusion.kind === 'you' ? 'you' : 'rule'
     return { status, statusText: excludedText(exclusion), alsoBy: null }
   }

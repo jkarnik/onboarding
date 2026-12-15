@@ -71,8 +71,7 @@ function countLines(s: NetworkAgentState, alsoBy: AlsoBy): [found: ReactNode, mo
 
 // Step 4: taking devices out of monitoring, by rule and one at a time. It lays out the pieces and works
 // nothing out itself: the lines of counts come from excludeLineCounts, the rules are the card of MAC
-// vendor and hostname rules, with its line for step 2's IP exclusions (one saved list), and the table
-// keeps its own search, selection and page. What is excluded, included or moved to ping only is saved
+// vendor and hostname rules, and the table keeps its own search, selection and page. What is excluded, included or moved to ping only is saved
 // with the setup, so the profiles and the plan follow it at once. Who else monitors a device is asked of
 // the account, as the table asks (useAlsoMonitoredBy), so the count lines are the table's.
 // The count line and the line under it are one polite live region, read whole. Exclude, Include and the

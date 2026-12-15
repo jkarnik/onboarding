@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { alsoMonitoredBy, alsoMonitoredLine, sharedDeviceRows } from '../logic/sharedDevices'
 import type { SharedDeviceRow } from '../logic/sharedDevices'
 import { accountOf, labLive, liveOver } from '../logic/testStates'
@@ -12,8 +13,9 @@ const TABLE = 'Devices more than one agent monitors'
 
 // Production's six shared devices as the sample has them with the Lab beside it: HQ01's four core
 // switches, which the Lab monitors too, then the two DC02 routers an agent outside the setups polls.
+// The sample's Never scan list is the lab, so Production never finds the lab's 64 devices to share.
 function productionRows(): ReadonlyArray<Readonly<SharedDeviceRow>> {
-  const production = liveOver()
+  const production = liveOver(SAMPLE_TARGETS_TEXT, SAMPLE_NEVER_SCAN)
   const account = accountOf(production, labLive())
   return sharedDeviceRows(production, alsoMonitoredBy(account, 'setup-1'))
 }

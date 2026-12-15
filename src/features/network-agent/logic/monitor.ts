@@ -1,14 +1,11 @@
 import {
-  LAB_POLLING_DEFAULTS, LAB_TARGETS_TEXT, SAMPLE_CLUSTERS, SAMPLE_CREDENTIALS, SAMPLE_IP_EXCLUSION,
+  LAB_POLLING_DEFAULTS, LAB_TARGETS_TEXT, SAMPLE_CLUSTERS, SAMPLE_CREDENTIALS, SAMPLE_NEVER_SCAN,
   SAMPLE_SECRET, SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
-import type {
-  Cluster, ExclusionRule, MonitorState, NetworkAgentState, ReviewState,
-} from '../types'
+import type { Cluster, MonitorState, NetworkAgentState } from '../types'
 import { clusterOverlaps, keptVolumeProblem } from './clusters'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { seqPastIds } from './ids'
-import { ruleKey } from './ruleKey'
 import { neverScanSkips, runsOf, scannedRuns, sizeOfRuns } from './scanRuns'
 import { secretManagerProblem } from './secretManagers'
 import { setupIdNumber } from './setupNames'
@@ -185,11 +182,10 @@ export function setSyslogRate(s: NetworkAgentState, text: string): NetworkAgentS
 
 // The presenter's shortcut: fills step 2 with a sample, in place of whatever was there. The first
 // setup gets Production's (fillProductionSample), and any other the Lab's (fillLabSample), so the
-// button fills each setup of an account with the sample that fits it. It sets step 2's own answers
-// and the IP exclusions step 2 makes, and nothing of step 4's (addSampleExclusionRules adds those).
-// Production's also turns traps on, and in an advanced setup gives it Acme's four clusters. It only
-// works during setup, and on a step 2 that is already filled in, IP exclusion included, it changes
-// nothing.
+// button fills each setup of an account with the sample that fits it. It sets step 2's own answers,
+// and nothing of step 4's (addSampleExclusionRules adds those). Production's also gives an advanced
+// setup Acme's four clusters. It only works during setup, and on a step 2 that is already filled in
+// it changes nothing.
 export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'setup') return s
   return isFirstSetup(s) ? fillProductionSample(s) : fillLabSample(s)
@@ -228,10 +224,8 @@ function sampleClusters(): Cluster[] {
 }
 
 // Production's sample: the sample ranges and credentials, flow and syslog on with 12,000 flow
-// records and 3,000 syslog messages a second expected, and traps on. Its IP exclusion (10.10.30.0/24,
-// the lab's 64 devices) is set along with them, in place of the IP exclusions there were: it is a
-// `range` rule, which lives in the review slice with the rules of step 4 (see withSampleIpExclusion).
-// An advanced setup also gets the four clusters (SAMPLE_CLUSTERS) in place of the ones it had, with
+// records and 3,000 syslog messages a second expected, and the lab's 10.10.30.0/24 (64 devices) on
+// the Never scan list, so discovery does not reach it. An advanced setup also gets the four clusters (SAMPLE_CLUSTERS) in place of the ones it had, with
 // the cluster counter past them, and Data center keeps part of the flow and syslog on machines of its
 // own. A simple setup has no clusters to give, and keeps the ones it has. Neither counter moves back.
 function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
@@ -239,7 +233,7 @@ function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
   const clusters = s.mode === 'advanced' ? sampleClusters() : s.monitor.clusters
   const monitor: MonitorState = {
     targetsText: SAMPLE_TARGETS_TEXT,
-    neverScanText: '',
+    neverScanText: SAMPLE_NEVER_SCAN,
     credentials,
     // The counter has to be past the sample's ids, and it never moves back.
     nextCredentialSeq: Math.max(s.monitor.nextCredentialSeq, seqPast(credentials)),
@@ -252,34 +246,15 @@ function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
     traps: true,
     secretManager,
   }
-  const review = withSampleIpExclusion(s.review)
-  return sameJson(monitor, s.monitor) && sameJson(review, s.review) ? s : { ...s, monitor, review }
-}
-
-// The review slice with the sample's IP exclusion as step 2's only one. The rules of step 4 (every
-// kind but `range`) are left as they are, and so is the order of the list. A `range` rule that is
-// the sample's, however it was typed (ruleKey), stays as it is. The other `range` rules go, and
-// when none is left the sample's is added at the end, under the next id, with the counter moving on
-// one. The fill never reaches into step 4: those rules are made there.
-function withSampleIpExclusion(review: ReviewState): ReviewState {
-  const sampleKey = ruleKey('range', SAMPLE_IP_EXCLUSION)
-  const rules = review.rules.filter(
-    ({ kind, value }) => kind !== 'range' || ruleKey(kind, value) === sampleKey,
-  )
-  if (rules.some(({ kind }) => kind === 'range')) return { ...review, rules }
-  const added: ExclusionRule = {
-    id: `rule-${review.nextRuleSeq}`, kind: 'range', value: SAMPLE_IP_EXCLUSION,
-  }
-  return { ...review, rules: [...rules, added], nextRuleSeq: review.nextRuleSeq + 1 }
+  return sameJson(monitor, s.monitor) ? s : { ...s, monitor }
 }
 
 // The Lab's sample, for a second setup: its two ranges (LAB_TARGETS_TEXT) and the sample's
-// credentials, no flow and no syslog, no IP exclusion, and SNMP polled every 300 seconds with Ping as
-// it starts (LAB_POLLING_DEFAULTS), which are step 5's defaults and so are set here along with step 2.
-// Its flow and syslog volumes are blank, as they are when the answers are No. Step 2's IP exclusions
-// are taken away, and the rules of step 4 stay, with the rule counter where it is and what the customer
-// chose for single devices. Discovery finds 68 devices, and the plan is 1 SNMP machine and the
-// failover machine.
+// credentials, no flow and no syslog, nothing on the Never scan list, and SNMP polled every 300 seconds
+// with Ping as it starts (LAB_POLLING_DEFAULTS), which are step 5's defaults and so are set here along
+// with step 2. Its flow and syslog volumes are blank, as they are when the answers are No. The rules of
+// step 4 stay, with the rule counter where it is and what the customer chose for single devices.
+// Discovery finds 68 devices, and the plan is 1 SNMP machine and the failover machine.
 function fillLabSample(s: NetworkAgentState): NetworkAgentState {
   const { credentials, secretManager } = sampleKeeping(s)
   const monitor: MonitorState = {
@@ -299,15 +274,11 @@ function fillLabSample(s: NetworkAgentState): NetworkAgentState {
     traps: false,
     secretManager,
   }
-  const rules = s.review.rules.filter(({ kind }) => kind !== 'range')
-  const review = { ...s.review, rules }
   const defaults = {
     ping: { ...LAB_POLLING_DEFAULTS.ping }, snmp: { ...LAB_POLLING_DEFAULTS.snmp },
   }
   const polling = { ...s.polling, defaults }
-  return sameJson(monitor, s.monitor) && sameJson(review, s.review) && sameJson(polling, s.polling)
-    ? s
-    : { ...s, monitor, review, polling }
+  return sameJson(monitor, s.monitor) && sameJson(polling, s.polling) ? s : { ...s, monitor, polling }
 }
 
 // What step 2 knows about the ranges typed so far. `entries` and `problems` are the lines of the
@@ -332,13 +303,12 @@ export interface MonitorTargets {
 
 type Lines = ReturnType<typeof parseTargets>
 
-// A cluster of step 2 with its three lists read. The clusters here are step 2's own, as typed, and not
+// A cluster of step 2 with its two lists read. The clusters here are step 2's own, as typed, and not
 // the ones in force (clustersInForce): these ask what Start discovery and Save would do.
 interface ClusterRead {
   cluster: Cluster
   ranges: Lines
   neverScan: Lines
-  exclude: Lines
 }
 
 const readClusters = (s: NetworkAgentState): ClusterRead[] =>
@@ -346,7 +316,6 @@ const readClusters = (s: NetworkAgentState): ClusterRead[] =>
     cluster,
     ranges: parseTargets(cluster.targetsText),
     neverScan: parseTargets(cluster.neverScanText),
-    exclude: parseTargets(cluster.excludeText),
   }))
 
 // A cluster's two lists, as the scan reads them (scannedRuns cuts its Never scan down to its ranges).
@@ -426,7 +395,7 @@ export function startDiscoveryProblem(s: NetworkAgentState): string | null {
         : ALL_NEVER_SCAN
     }
   }
-  const lists = reads.flatMap(({ ranges, neverScan, exclude }) => [ranges, neverScan, exclude])
+  const lists = reads.flatMap(({ ranges, neverScan }) => [ranges, neverScan])
   if (problems.length > 0 || excluded.problems.length > 0 || lists.some((l) => l.problems.length > 0)) {
     return FIX_LINES
   }

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialAccount, initialState } from '../data/initialState'
 import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
-import { setTargetsText } from './monitor'
+import { setNeverScanText, setTargetsText } from './monitor'
 import { rangeOverlaps } from './ownership'
 import { completeStep, SETUP_STEPS, startSetup, stepIndex } from './setup'
 import {
@@ -12,10 +12,10 @@ import {
 const LAB = 'Acme Retail – Lab'
 
 // Production as the presenter's sample leaves it: live over the three /16 ranges, with the lab's
-// 10.10.30.0/24 among its exclusion rules, so it monitors 9,870 of the 10,214 devices it finds.
+// 10.10.30.0/24 on its Never scan list, so it finds 10,150 of the 10,214 devices and monitors 9,870.
 const production = (): NetworkAgentState => liveOver()
 
-// The lab: live over 10.10.30.0/24 with no rule, so it monitors the 64 devices Production excludes.
+// The lab: live over 10.10.30.0/24 with no rule, so it monitors the 64 devices Production never scans.
 const lab = (): NetworkAgentState => ({
   ...withoutRules(liveOver('10.10.30.0/24')), id: 'setup-2', name: LAB,
 })
@@ -27,8 +27,9 @@ const typed = (id: string, name: string, ranges: string): NetworkAgentState => (
 
 // A setup that has not gone live: the sample filled in, its discovery run to the end over these ranges,
 // and the steps before `step` finished, so it stands at step 3 (Discover) or step 4 (Exclude devices).
+// The sample's Never scan (the lab) is taken off, as the Lab's own fill has none, so the ranges are scanned.
 const beforeGoLive = (ranges: string, step: 'discover' | 'exclude'): NetworkAgentState => {
-  const filled = setTargetsText(filledSample(startSetup(initialState())), ranges)
+  const filled = setNeverScanText(setTargetsText(filledSample(startSetup(initialState())), ranges), '')
   return SETUP_STEPS.slice(0, stepIndex(step)).reduce(
     (acc, { key }) => completeStep(acc, key), skipDiscovery(startDiscovery(filled)),
   )

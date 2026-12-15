@@ -2,7 +2,7 @@ import type { Cluster, NetworkAgentState, PollSetting } from '../types'
 import { clustersInForce, keptVolume } from './clusters'
 import { credentialProblem } from './credentials'
 import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedMonitor } from './discovery'
-import { clusterExclusions, clusterTaking, excludeCounts, ruleMatches, rulePreviewsIn } from './exclusions'
+import { excludeCounts, ruleMatches, rulePreviews } from './exclusions'
 import { flowDevices, interfaceKept, isFlowLive } from './flowSources'
 import { commandAddress, installVersion, regionLocked } from './install'
 import { machineGroups } from './machineGroups'
@@ -166,24 +166,6 @@ function secretManagerLine(s: NetworkAgentState): string | null {
   return `Secret manager: ${where}`
 }
 
-// Step 2's IP exclusions and the devices they remove together: "IP exclusions: 10.10.30.0/24, Data
-// center's 10.10.19.0/27 · 91 devices", the setup's ranges as typed and then each line of each cluster's
-// own, named by its cluster as step 4's line names them (clusterExclusions), joined as Never scan's entries
-// are, or "none" with no IP exclusion. An IP exclusion counts the devices it is the first rule to match,
-// and a cluster's lines the devices they take, less the ones the customer excluded and the exceptions
-// (rulePreviewsIn), so this is what the ranges take out and not what the customer did, which Excluded
-// devices adds. Until discovery is done no device is found and none is counted, so the line says the
-// ranges only (step 4's line for them does the same). The rules of step 4 are Excluded devices'.
-function ipExclusionsLine(s: NetworkAgentState): string {
-  const rows = rulePreviewsIn(s, 'monitor')
-  const { lines, devices } = clusterExclusions(s)
-  if (rows.length === 0 && lines.length === 0) return 'IP exclusions: none'
-  const ranges = [...rows.map(({ rule }) => rule.value), ...lines].join(', ')
-  if (s.discovery.status !== 'done') return `IP exclusions: ${ranges}`
-  const removed = rows.reduce((sum, { removes }) => sum + removes, 0) + devices
-  return `IP exclusions: ${ranges} · ${countOf(removed, 'device')}`
-}
-
 // Flow or syslog, on or off, with the volume the customer expects of it when it is on: "Flow: on · 12,000
 // records a second expected". The volume is the one entered in step 2, read as sizing reads it
 // (expectedVolumes), so flow dropped on the Flow page leaves it as it is: that cuts ingest, not machines.
@@ -212,18 +194,15 @@ function keptPart(c: Cluster, answers: Answers, kind: DataKind): string[] {
 
 // A cluster's line in What to monitor, its parts joined with " · " and each left out when the cluster has
 // none of it: its name and its ranges as typed (as step 2 reads them), whose credentials it tries, its own
-// Never scan lines and IP exclusions (joined as the setup's are), then the flow and syslog it keeps on
-// its own machines. The setup's own Flow and Syslog lines are the totals, the clusters' shares included,
+// Never scan lines (joined as the setup's are), then the flow and syslog it keeps on its own machines. The setup's own Flow and Syslog lines are the totals, the clusters' shares included,
 // so they don't change.
 export function clusterLine(c: Cluster, answers: Answers): string {
   const ranges = parseTargets(c.targetsText).entries
   const never = parseTargets(c.neverScanText).entries
-  const excluded = parseTargets(c.excludeText).entries
   return [
     ranges.length === 0 ? `Cluster ${c.name}` : `Cluster ${c.name}: ${textsOf(ranges)}`,
     c.credentials === 'own' ? 'its own credentials' : "the setup's credentials",
     ...(never.length === 0 ? [] : [`Never scan: ${textsOf(never)}`]),
-    ...(excluded.length === 0 ? [] : [`IP exclusions: ${textsOf(excluded)}`]),
     ...keptPart(c, answers, 'flow'),
     ...keptPart(c, answers, 'syslog'),
   ].join(' · ')
@@ -244,9 +223,8 @@ export function scanLine(s: NetworkAgentState): string | null {
 
 const UNSAVED = "Step 2 has changes that aren't saved."
 
-// The lines of What to monitor: the saved answers, with what step 2's IP exclusions remove after Never
-// scan and, after the credentials, where the ones kept in a secret manager are, then flow and syslog with
-// their volumes and whether traps are on, a line for each cluster in force (clustersInForce, the clusters
+// The lines of What to monitor: the saved answers, with, after the credentials, where the ones kept in a
+// secret manager are, then flow and syslog with their volumes and whether traps are on, a line for each cluster in force (clustersInForce, the clusters
 // as saved), in list order, and last the Overview's line about the last discovery. A simple setup has no
 // cluster, so no such line, and no secret manager.
 function monitorLines(s: NetworkAgentState): string[] {
@@ -255,7 +233,6 @@ function monitorLines(s: NetworkAgentState): string[] {
   return [
     rangesLine(answers),
     neverScanLine(answers),
-    ipExclusionsLine(s),
     credentialsLine(answers),
     ...(secrets === null ? [] : [secrets]),
     dataLine(s, answers, 'flow'),
@@ -280,11 +257,10 @@ function monitorNotes(s: NetworkAgentState): string[] {
 }
 
 // How many of the devices found the customer excluded one by one, and how many they made exceptions to
-// the rules or to a cluster's IP exclusions. A choice about a device that is not found yet is kept for
-// when it is (it stays excluded in later discoveries), and is not among the devices excluded until then,
-// so it is not counted here. An exception stays on the list when its rule or line is removed, so that it
-// is one again if it returns, but it is an exception only while a rule matches the device or a cluster's
-// line holds it (clusterTaking), so it is counted only then.
+// the rules. A choice about a device that is not found yet is kept for when it is (it stays excluded in
+// later discoveries), and is not among the devices excluded until then, so it is not counted here. An
+// exception stays on the list when its rule is removed, so that it is one again if it returns, but it
+// is an exception only while a rule matches the device, so it is counted only then.
 function decisionCounts(s: NetworkAgentState): { byYou: number; exceptions: number } {
   const { excluded, included, rules } = s.review
   if (excluded.length === 0 && included.length === 0) return { byYou: 0, exceptions: 0 }
@@ -294,22 +270,20 @@ function decisionCounts(s: NetworkAgentState): { byYou: number; exceptions: numb
   if (included.length === 0) return { byYou, exceptions: 0 }
   const decided = new Set(included)
   const exceptions = devices.filter(
-    (device) => decided.has(device.id) &&
-      (rules.some((rule) => ruleMatches(rule, device)) || clusterTaking(s, device) !== null),
+    (device) => decided.has(device.id) && rules.some((rule) => ruleMatches(rule, device)),
   ).length
   return { byYou, exceptions }
 }
 
 // Step 4's count of the devices excluded and where the exclusion comes from: "344 devices excluded · 2
-// rules · 0 by you · 0 exceptions". The first is the count of step 4 (excludeCounts), a rule's, an IP
-// exclusion's or the customer's, and the rest say how many rules step 4 made (the IP exclusions are
-// What to monitor's), how many devices the customer excluded themselves and how many a rule excludes
-// that they included again.
+// rules · 0 by you · 0 exceptions". The first is the count of step 4 (excludeCounts), a rule's or the
+// customer's, and the rest say how many rules step 4 made, how many devices the customer excluded
+// themselves and how many a rule excludes that they included again.
 function excludedLine(s: NetworkAgentState): string {
   const { byYou, exceptions } = decisionCounts(s)
   return [
     `${countOf(excludeCounts(s).excluded, 'device')} excluded`,
-    countOf(rulePreviewsIn(s, 'exclude').length, 'rule'),
+    countOf(rulePreviews(s).length, 'rule'),
     `${formatCount(byYou)} by you`,
     countOf(exceptions, 'exception'),
   ].join(' · ')

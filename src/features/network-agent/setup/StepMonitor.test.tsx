@@ -6,7 +6,7 @@ import { TestRouter } from '../../../test/router'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
-import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import { SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { recordVersions } from '../logic/history'
 import { addCredential, replaceCredential } from '../logic/monitor'
@@ -73,15 +73,14 @@ test('opens with its heading, an intro line and all its sections', () => {
     ),
   ).toBeInTheDocument()
   // Each section puts its own heading over its card.
-  const headings = [
-    'IP ranges and individual IPs', 'Exclude IP ranges (optional)', 'SNMP credentials to try, in order',
-    'Also collect',
-  ]
+  const headings = ['IP ranges and individual IPs', 'SNMP credentials to try, in order', 'Also collect']
   for (const heading of headings) {
     expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument()
   }
   expect(targetsBox()).toBeInTheDocument()
   expect(neverScanBox()).toBeInTheDocument()
+  // Never scan is the only list step 2 keeps devices out with: there is no card of IP exclusions.
+  expect(screen.queryByRole('heading', { name: /Exclude IP ranges/ })).not.toBeInTheDocument()
 })
 
 test('Start discovery is the only solid blue button, whatever is answered', async () => {
@@ -332,7 +331,7 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
     ticks: 0,
     snapshot: {
       targetsText: SAMPLE_TARGETS_TEXT,
-      neverScanText: '',
+      neverScanText: SAMPLE_NEVER_SCAN,
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
@@ -464,7 +463,8 @@ test('Continue with nothing to save changes nothing and opens step 3', async () 
 const ADD_RANGE = (user: User) => typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n${NEW_RANGE}`)
 const ADD_IP = (user: User) => typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n192.168.50.9`)
 const REMOVE_RANGE = (user: User) => typeTargets(user, '10.10.0.0/16\n10.64.0.0/16')
-const NEVER_SCAN = (user: User) => enter(user, neverScanBox(), '10.10.5.0/24')
+// Adds a line to the Never scan the sample's step 2 holds (the lab's /24), as a customer adds one to the list.
+const NEVER_SCAN = (user: User) => enter(user, neverScanBox(), '\n10.10.5.0/24')
 const FLOW_OFF = (user: User) => user.click(answer(FLOW_QUESTION, 'No'))
 const SYSLOG_OFF = (user: User) => user.click(answer(SYSLOG_QUESTION, 'No'))
 const SYSLOG_ON = (user: User) => user.click(answer(SYSLOG_QUESTION, 'Yes'))
@@ -866,7 +866,7 @@ test('Discard changes puts the saved ranges and listeners back, goes, and the fo
   await user.click(discardButton())
 
   expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
-  expect(neverScanBox()).toHaveValue('')
+  expect(neverScanBox()).toHaveValue(SAMPLE_NEVER_SCAN)
   for (const question of [FLOW_QUESTION, SYSLOG_QUESTION]) {
     expect(answer(question, 'Yes')).toHaveAttribute('aria-pressed', 'true')
   }
@@ -1102,83 +1102,43 @@ test('while the first discovery runs the footer is still Start discovery, and a 
   expect(onContinue).toHaveBeenCalledTimes(1)
 })
 
-// The IP exclusions are in step 2, in a card of their own under the one with Never scan. They are the
-// rules by range of the one list that step 4 reads. Each line says that the exclusion applies as devices
-// are found until discovery is done, and then how many devices it excludes.
-const APPLIES_AS_FOUND = 'Applies as devices are found'
-const rulesCard = () =>
-  screen.getByRole('heading', { level: 3, name: 'Exclude IP ranges (optional)' }).closest('section') as HTMLElement
-const ruleLines = () =>
-  within(rulesCard()).getAllByRole('listitem').map((item) => item.querySelector('span')?.textContent)
 const credentialsHeading = () =>
   screen.getByRole('heading', { level: 3, name: 'SNMP credentials to try, in order' })
-// Whether `later` comes after `earlier` in the page.
-const follows = (earlier: HTMLElement, later: HTMLElement) =>
-  Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-test('step 2 lists the IP exclusions', () => {
+// Step 2 has Never scan and nothing else that keeps devices out: no card of IP exclusions, no box for
+// one, and no rule listed. Every other exclusion is made in step 4.
+test('step 2 has only Never scan: no card of IP exclusions and no rules of step 4', () => {
   updateState(filledSample)
   renderStep()
 
-  // Only the sample's range, not counted yet: nothing has been discovered. The other two rules of
-  // the one list are step 4's.
-  expect(ruleLines()).toEqual([`IP range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`])
-  // Under the box for Never scan, and ahead of the credentials.
-  expect(follows(neverScanBox(), rulesCard())).toBe(true)
-  expect(follows(rulesCard(), credentialsHeading())).toBe(true)
+  expect(screen.queryByRole('heading', { name: /Exclude IP ranges/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add range' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('IP range')).not.toBeInTheDocument()
+  expect(screen.queryByText(/Applies as devices are found/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/removes \d+ devices?/)).not.toBeInTheDocument()
+  // Never scan holds the sample's lab, which discovery never touches, and the rules of step 4 are
+  // in the saved state and not on this page.
+  expect(neverScanBox()).toHaveValue(SAMPLE_NEVER_SCAN)
+  expect(getState().review.rules.map(({ kind }) => kind)).toEqual(['hostname', 'mac-vendor'])
+  expect(screen.queryByText(/printer/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Axis Communications/)).not.toBeInTheDocument()
 })
 
-test('after discovery each IP exclusion says how many it excludes', () => {
-  renderDiscovered()
-
-  expect(ruleLines()).toEqual(['IP range 10.10.30.0/24 · removes 64 devices'])
-})
-
-test('an IP exclusion added in step 2 is in the one saved list', async () => {
+test('Never scan is under the ranges and ahead of the credentials, and step 4\'s rules stay as they were', async () => {
   const user = userEvent.setup()
   updateState(filledSample)
   renderStep()
+  const rules = getState().review
 
-  await enter(user, within(rulesCard()).getByLabelText('IP range'), '10.64.60.0/24')
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Add range' }))
+  await enter(user, neverScanBox(), '\n10.64.60.0/24')
 
-  // It is in the saved list, after the sample's three: the list step 4 reads and edits.
-  expect(getState().review.rules).toEqual([
-    { id: 'rule-1', kind: 'hostname', value: 'printer' },
-    { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
-    { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
-    { id: 'rule-4', kind: 'range', value: '10.64.60.0/24' },
-  ])
-  // The card shows the two ranges, and not the sample's other two rules.
-  expect(ruleLines()).toEqual([
-    `IP range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`,
-    `IP range 10.64.60.0/24 · ${APPLIES_AS_FOUND}`,
-  ])
-
-  // Taking it away here takes it out of that list too.
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove IP range 10.64.60.0/24' }))
-  expect(getState().review.rules.map(({ id }) => id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
-})
-
-// An IP exclusion applies at once, in step 2 as in step 4. Once discovery is done, one added or taken away
-// here is counted there and then, and it leaves the footer nothing to apply or drop, before go live and after.
-test.each([
-  ['before go live', () => renderDiscovered()],
-  ['after go live', () => renderLive()],
-])('%s, an IP exclusion changed in step 2 is counted at once and the footer stays at Continue', async (_when, renderIt) => {
-  const user = userEvent.setup()
-  renderIt()
-  await enter(user, within(rulesCard()).getByLabelText('IP range'), '10.64.60.0/24')
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Add range' }))
-
-  expect(ruleLines()[1]).toMatch(/^IP range 10\.64\.60\.0\/24 · removes \d+ devices?$/)
-  expect(continueButton()).toBeEnabled()
-  noDiscard()
-
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove IP range 10.10.30.0/24' }))
-  expect(ruleLines()).toHaveLength(1)
-  expect(continueButton()).toBeEnabled()
-  noDiscard()
+  expect(getState().monitor.neverScanText).toBe(`${SAMPLE_NEVER_SCAN}\n10.64.60.0/24`)
+  expect(getState().review).toBe(rules)
+  // Whether `later` comes after `earlier` in the page.
+  const follows = (earlier: HTMLElement, later: HTMLElement) =>
+    Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(follows(targetsBox(), neverScanBox())).toBe(true)
+  expect(follows(neverScanBox(), credentialsHeading())).toBe(true)
 })
 
 // Step 2 as the setup page shows it, inside the notes layout that numbers its pins. jsdom does no layout and
@@ -1195,20 +1155,19 @@ function renderNoted() {
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
-// The notes are numbered down the page: Never scan and the rules come first, then the credentials, then the
-// volumes that Also collect pins, and inside that card the traps question's. The first note is round the card
-// with Never scan and the card of the rules. A simple setup has no Clusters section, so no note for it.
+// The notes are numbered down the page: Never scan comes first, then the credentials, then the volumes that
+// Also collect pins, and inside that card the traps question's. The first note is round the card with Never
+// scan. A simple setup has no Clusters section, so no note for it.
 test('step 2 pins the credentials, never-scan, volumes and traps notes', () => {
   renderNoted()
 
   expect(cardNames()).toEqual([
-    'Note 1: Never scan and IP exclusions',
+    'Note 1: Never scan',
     'Note 2: SNMP credentials',
     'Note 3: Expected flow and syslog volumes',
     'Note 4: SNMP traps',
   ])
   expect(boxOfPin(1)).toContainElement(neverScanBox())
-  expect(boxOfPin(1)).toContainElement(rulesCard())
   expect(boxOfPin(1)).not.toContainElement(credentialsHeading())
   expect(boxOfPin(2)).toContainElement(credentialsHeading())
   expect(boxOfPin(3)).toContainElement(screen.getByRole('heading', { level: 3, name: 'Also collect' }))
@@ -1231,7 +1190,7 @@ test('an advanced step 2 pins the clusters note on the Clusters section', () => 
   renderNoted()
 
   expect(cardNames()).toEqual([
-    'Note 1: Never scan and IP exclusions',
+    'Note 1: Never scan',
     'Note 2: SNMP credentials',
     'Note 3: Kept in your secret manager',
     'Note 4: Expected flow and syslog volumes',
@@ -1261,7 +1220,7 @@ test('notes off takes the four notes away and leaves step 2 as it was', async ()
   expect([1, 2, 3, 4].map(pin)).toEqual([null, null, null, null])
   expect(neverScanBox()).toBe(box)
   expect(box).toHaveValue('10.10.5.0/24')
-  expect(rulesCard()).toBeInTheDocument()
+  expect(targetsBox()).toBeInTheDocument()
   expect(screen.getByRole('group', { name: TRAPS_QUESTION })).toBeInTheDocument()
 })
 
@@ -1270,31 +1229,26 @@ const spaceBelow = (el: HTMLElement) => parseFloat(getComputedStyle(el).marginBo
 
 // A note's card follows what it notes inside the note's box, so a margin on the last section in the box would
 // sit between the section and its card (20px off, where a card sits 8px under what it notes, as the volumes'
-// does). The 20px under the box is on a box outside the note instead, which puts it after the card. The two
-// ranges cards share a box, so the 20px between them stays inside it, on the first.
+// does). The 20px under the box is on a box outside the note instead, which puts it after the card.
 test('the space under the ranges and the credentials is outside their notes, and notes off keeps it', () => {
   renderStep()
   const panel = (name: string) =>
     screen.getByRole('heading', { level: 3, name }).closest('section') as HTMLElement
   const targets = panel('IP ranges and individual IPs')
-  const exclusions = panel('Exclude IP ranges (optional)')
   const credentials = panel('SNMP credentials to try, in order')
-  const rangesNote = exclusions.parentElement as HTMLElement
+  const rangesNote = targets.parentElement as HTMLElement
   const credentialsNote = credentials.parentElement as HTMLElement
 
-  expect(targets.parentElement).toBe(rangesNote)
-  expect(within(rangesNote).getByRole('note', { name: /^Note \d+: Never scan and IP exclusions$/ })).toBeInTheDocument()
+  expect(within(rangesNote).getByRole('note', { name: /^Note \d+: Never scan$/ })).toBeInTheDocument()
   expect(within(credentialsNote).getByRole('note', { name: /^Note \d+: SNMP credentials$/ })).toBeInTheDocument()
-  for (const [last, note] of [[exclusions, rangesNote], [credentials, credentialsNote]]) {
+  for (const [last, note] of [[targets, rangesNote], [credentials, credentialsNote]]) {
     expect(spaceBelow(last)).toBe(0)
     expect(spaceBelow(note)).toBe(0)
     expect(spaceBelow(note.parentElement as HTMLElement)).toBe(20)
   }
-  expect(spaceBelow(targets)).toBe(20)
 
   // Notes off take the pins and the cards away, and the space stays where it was.
   act(() => setNotesOn(false))
-  expect(spaceBelow(targets)).toBe(20)
   expect(spaceBelow(rangesNote.parentElement as HTMLElement)).toBe(20)
   expect(spaceBelow(credentialsNote.parentElement as HTMLElement)).toBe(20)
 })

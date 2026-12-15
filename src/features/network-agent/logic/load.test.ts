@@ -2,7 +2,6 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState } from '../types'
-import { devicesInRange } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule, excludeDevices, includeDevice } from './exclusions'
 import type { Device } from './inventory'
@@ -20,11 +19,12 @@ import { connectInRegion, filledSample, pollEvery } from './testStates'
 const sampleReady = (): NetworkAgentState =>
   filledSample(connectInRegion(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 10,214 devices are found. The sample's rules
-// exclude the last 344 of them, so 9,870 are monitored.
+// The same demo with discovery run to the end, so the 10,150 devices outside the lab (never scanned)
+// are found. The sample's rules exclude the last 280 of them, so 9,870 are monitored.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
-const RANGE = '10.64.60.0/24'
+// A hostname rule that takes out the 238 devices whose names hold NV-: the four stores' devices.
+const HOSTNAME = 'NV-'
 
 // The Poly VVX phones, the biggest profile: 5,030 of the 9,870 devices monitored. The tests turn SNMP
 // off for them to make devices that are only pinged.
@@ -76,7 +76,7 @@ test('every sample device loads 1', () => {
 
   expect(loads).toHaveLength(9870)
   expect(loads.every(({ load }) => load === 1)).toBe(true)
-  // In the order the devices were found, each entry carrying the device itself. The 344 the sample's
+  // In the order the devices were found, each entry carrying the device itself. The 280 the sample's
   // rules exclude are the last found, so these are the first 9,870 of them.
   const monitored = foundDevices(s).slice(0, 9870)
   expect(loads.map(({ device }) => device.id)).toEqual(monitored.map((d) => d.id))
@@ -92,7 +92,7 @@ test('only the devices found so far have a load, none before discovery starts', 
   for (let i = 0; i < 30; i++) s = advanceDiscovery(s)
   const found = foundDevices(s)
   expect(found.length).toBeGreaterThan(0)
-  expect(found.length).toBeLessThan(10214)
+  expect(found.length).toBeLessThan(10150)
   expect(monitoredLoads(s).map(({ device }) => device.id)).toEqual(found.map((d) => d.id))
 })
 
@@ -273,7 +273,8 @@ test('each load says whether its device is on SNMP or Ping only', () => {
 
 test('devices a rule or the customer excluded are left out', () => {
   const base = discovered()
-  const members = devicesInRange(base, RANGE) ?? []
+  const members = foundDevices(base)
+    .filter(({ hostname }) => hostname.toLowerCase().includes(HOSTNAME.toLowerCase())).map(({ id }) => id)
   expect(members.length).toBeGreaterThan(0)
   expect(members).not.toContain('dev-1')
   const idsOf = (s: NetworkAgentState) => monitoredLoads(s).map(({ device }) => device.id)
@@ -283,16 +284,16 @@ test('devices a rule or the customer excluded are left out', () => {
     return foundDevices(base).slice(0, 9870).map((d) => d.id).filter((id) => !out.has(id))
   }
 
-  // Two devices excluded by hand, and a range that takes out the four stores at 10.64.60.0/24: their
-  // 232 devices, and 8 cameras the sample's rules have excluded already. Whatever is left stays in the
+  // Two devices excluded by hand, and a hostname rule that takes out the 238 devices named NV-: 230
+  // monitored ones, and 8 cameras the sample's rules have excluded already. Whatever is left stays in the
   // order the devices were found.
-  expect(members).toHaveLength(240)
+  expect(members).toHaveLength(238)
   const yours = excludeDevices(base, ['dev-1', 'dev-2'])
-  const ruled = addExclusionRule(yours, 'range', RANGE)
+  const ruled = addExclusionRule(yours, 'hostname', HOSTNAME)
   expect(idsOf(yours)).toEqual(without(['dev-1', 'dev-2']))
-  expect(idsOf(addExclusionRule(base, 'range', RANGE))).toEqual(without(members))
+  expect(idsOf(addExclusionRule(base, 'hostname', HOSTNAME))).toEqual(without(members))
   expect(idsOf(ruled)).toEqual(without(['dev-1', 'dev-2', ...members]))
-  expect(monitoredLoads(ruled)).toHaveLength(9870 - 2 - 232)
+  expect(monitoredLoads(ruled)).toHaveLength(9870 - 2 - 230)
 
   // A device that is excluded by hand and removed by a rule is left out once.
   const both = excludeDevices(ruled, [members[0]])

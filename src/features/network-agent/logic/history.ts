@@ -250,10 +250,9 @@ function removedNoun(kinds: ReadonlySet<DeviceCategory> | undefined): string {
   return KIND_NOUNS[only]
 }
 
-// A rule as it reads after the devices it removes. Most kinds read "by" and then the label as the
-// Review screen words it, with the first letter in lower case unless the label starts with an
-// acronym, as the range's and the MAC vendor's do ("by IP range 10.64.60.0/24", "by MAC vendor
-// Polycom"). A hostname rule is not worded that way, since "by hostname contains lab" is not a
+// A rule as it reads after the devices it removes. A MAC vendor rule reads "by" and then the label as
+// the Review screen words it, with the first letter in lower case unless the label starts with an
+// acronym, as the MAC vendor's does ("by MAC vendor Polycom"). A hostname rule is not worded that way, since "by hostname contains lab" is not a
 // sentence: it reads "with hostnames containing lab". The value stays as the customer typed it.
 function ruleInSentence(rule: ExclusionRule): string {
   if (rule.kind === 'hostname') return `with hostnames containing ${rule.value}`
@@ -821,13 +820,6 @@ const clusterNeverScan = (name: string): ListWording => ({
   take: (line) => NEVER_SCAN.take(line) + inCluster(name),
 })
 
-// A cluster's own IP exclusions: a line put in excludes those addresses, and one taken off stops
-// excluding them.
-const clusterExclusions = (name: string): ListWording => ({
-  put: (line) => `Excluded ${line}${inCluster(name)}`,
-  take: (line) => `Stopped excluding ${line}${inCluster(name)}`,
-})
-
 // Whether two lists of lines hold the same lines as step 2 reads them: the order, a blank line and a line
 // typed twice make no difference.
 function sameLines(a: string, b: string): boolean {
@@ -855,7 +847,7 @@ function clusterKindEdits(kind: 'flow' | 'syslog', name: string, was: Cluster, n
 
 // What changed in a cluster that is in force before and after, in the order of its line in the setup
 // summary (clusterLine, setupSummary.ts): its name, its ranges, whose credentials it tries, its Never
-// scan lines, its IP exclusions, then the flow and the syslog it keeps on machines of its own. The ranges
+// scan lines, then the flow and the syslog it keeps on machines of its own. The ranges
 // are "Changed West stores' ranges" whatever lines changed, and the credentials a switch between the
 // setup's and its own; the names in the words are the cluster's name now.
 function clusterChanges(was: Cluster, now: Cluster): Item[] {
@@ -876,7 +868,6 @@ function clusterChanges(was: Cluster, now: Cluster): Item[] {
     ...ranges,
     ...credentials,
     ...listEdits(was.neverScanText, now.neverScanText, key('never'), clusterNeverScan(name)),
-    ...listEdits(was.excludeText, now.excludeText, key('excluded'), clusterExclusions(name)),
     ...clusterKindEdits('flow', name, was, now),
     ...clusterKindEdits('syslog', name, was, now),
   ]
@@ -915,7 +906,7 @@ function clustersBetween(prev: NetworkAgentState, next: NetworkAgentState): Item
 
 // The verbs the items of snapshotEdits and clusterEdits begin with, in the present tense.
 const PRESENT_TENSE: Readonly<Record<string, string>> = {
-  Added: 'Adds', Started: 'Starts', Stopped: 'Stops', Changed: 'Changes', Excluded: 'Excludes',
+  Added: 'Adds', Started: 'Starts', Stopped: 'Stops', Changed: 'Changes',
   Moved: 'Moves', Removed: 'Removes', Renamed: 'Renames', Switched: 'Switches', Turned: 'Turns',
 }
 

@@ -1,8 +1,7 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import {
-  DATA_CENTER_EXCLUDE, DATA_CENTER_NEVER_SCAN, SAMPLE_CLUSTERS, SAMPLE_CREDENTIALS,
-  SAMPLE_EXCLUSION_RULES, SAMPLE_IP_EXCLUSION, SAMPLE_TARGETS_TEXT,
+  DATA_CENTER_NEVER_SCAN, SAMPLE_CLUSTERS, SAMPLE_CREDENTIALS, SAMPLE_NEVER_SCAN, SAMPLE_TARGETS_TEXT,
 } from '../data/sampleData'
 import type { ExclusionRule, NetworkAgentState } from '../types'
 import {
@@ -11,7 +10,7 @@ import {
 import { clusterOverlaps, keptVolume, keptVolumeProblem } from './clusters'
 import { newCredential, type SnmpCredential } from './credentials'
 import { answeredTo } from './deviceCredentials'
-import { skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
+import { foundDevices, skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
 import { excludeCounts } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
@@ -162,7 +161,7 @@ test('fills the sample values during setup, and only then', () => {
   const filled = fillSampleMonitor(started)
   expect(filled.monitor).toEqual({
     targetsText: SAMPLE_TARGETS_TEXT,
-    neverScanText: '',
+    neverScanText: SAMPLE_NEVER_SCAN,
     credentials: SAMPLE_CREDENTIALS,
     nextCredentialSeq: 3,
     flow: true,
@@ -245,7 +244,7 @@ test('filling replaces what was typed, and the next credential still gets a new 
 
   expect(filled.monitor).toEqual({
     targetsText: SAMPLE_TARGETS_TEXT,
-    neverScanText: '',
+    neverScanText: SAMPLE_NEVER_SCAN,
     credentials: SAMPLE_CREDENTIALS,
     nextCredentialSeq: 4, // the counter was already past the sample's ids, and it does not move back
     flow: true,
@@ -287,22 +286,25 @@ test('each cluster gets its seq, and the counter goes past them', () => {
   expect([s.monitor.clusters.map((c) => c.seq), s.monitor.nextClusterSeq]).toEqual([[1, 2, 3, 4], 5])
 })
 
-test('Data center keeps its own flow, syslog, Never scan and IP exclusion; the others none', () => {
+test('Data center keeps its own flow, syslog and Never scan; the others none', () => {
   const s = filledAdvanced()
   const [dc, ...rest] = s.monitor.clusters
-  expect(dc).toMatchObject({ neverScanText: '10.10.8.61-10.10.8.110', excludeText: '10.10.19.0/27' })
+  expect(dc).toMatchObject({ neverScanText: '10.10.8.61-10.10.8.110\n10.10.19.0/27' })
   expect([keptVolume(dc, 'flow'), keptVolume(dc, 'syslog')]).toEqual([4000, 800])
   expect([volumeLeft(s, 'flow'), volumeLeft(s, 'syslog'), keptVolumeProblem(s)]).toEqual([8000, 2200, null])
-  for (const c of rest) expect(c).toMatchObject({ neverScanText: '', excludeText: '', flow: false, syslog: false })
+  for (const c of rest) expect(c).toMatchObject({ neverScanText: '', flow: false, syslog: false })
 })
 
 test("Data center's lists hold real devices, inside its ranges", () => {
   const within = (text: string) => buildInventory().filter((d) => inTargets(parseTargets(text).entries, ipToNumber(d.ip)!))
-  expect(within(DATA_CENTER_NEVER_SCAN).map((d) => d.hostname))
+  const [upsLines, pduLines] = DATA_CENTER_NEVER_SCAN.split('\n')
+  expect(within(upsLines).map((d) => d.hostname))
     .toEqual(Array.from({ length: 50 }, (_, i) => `TX-DAL-DC01-UPS${i + 1}`))
-  const pdus = within(DATA_CENTER_EXCLUDE)
+  const pdus = within(pduLines)
   expect([pdus.length, pdus[0].hostname, pdus[31].hostname]).toEqual([32, 'NJ-SEC-DC02-PDU278', 'NJ-SEC-DC02-PDU309'])
   expect(pdus.every((d) => d.category === 'pdu' && d.profileId === 'raritan-px3')).toBe(true)
+  // Together the two lines are the whole list: 82 devices Data center never scans.
+  expect(within(DATA_CENTER_NEVER_SCAN)).toHaveLength(82)
 })
 
 test('the Lab keeps traps off and its clusters as they are, in an advanced setup too', () => {
@@ -332,11 +334,12 @@ test("the fill's counter never moves back: it goes past a counter that is alread
   expect([s.monitor.clusters.map((c) => c.seq), s.monitor.nextClusterSeq]).toEqual([[1, 2, 3, 4], 9])
 })
 
-test('filledSample is the save from before 2026-11-30: no sample clusters, traps off, the three rules', () => {
+test('filledSample is the save from before 2026-11-30: no sample clusters, traps off, the two rules', () => {
   for (const mode of ['simple', 'advanced'] as const) {
     const s = filledSample(startSetup({ ...initialState(), mode }))
     expect([s.monitor.clusters, s.monitor.nextClusterSeq, s.monitor.traps]).toEqual([[], 1, false])
-    expect(s.review.rules.map((r) => r.id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
+    expect(s.review.rules.map((r) => r.id)).toEqual(['rule-1', 'rule-2'])
+    expect(s.review.nextRuleSeq).toBe(3)
   }
   // A setup's own clusters and counter stay as they are.
   const clustered = withCluster(withCluster(started, testCluster('a', 'A', '10.1.0.0/24')), testCluster('b', 'B', '10.2.0.0/24'))
@@ -354,66 +357,100 @@ test('the fill sets 12,000 and 3,000', () => {
   expect(startDiscoveryProblem(fillSampleMonitor(started))).toBeNull()
 })
 
-test("the fill sets step 2's IP exclusion and nothing of step 4's", () => {
+test("the fill sets step 2's Never scan and nothing of step 4's", () => {
   const filled = fillSampleMonitor(started)
 
-  // One range rule, the lab's, under the first id, and the counter moves past it.
-  expect(SAMPLE_IP_EXCLUSION).toBe('10.10.30.0/24')
-  expect(filled.review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
-  expect(filled.review.nextRuleSeq).toBe(2)
-  expect(started.review.rules).toEqual([]) // the state that went in is not changed
-  // Only that rule is set in the review slice: what the customer chose for devices stays as it is.
-  expect(filled.review).toEqual({ ...started.review, rules: filled.review.rules, nextRuleSeq: 2 })
-  // The state holds its own copy, so changing it can never change another fill or the sample data.
-  const again = fillSampleMonitor(started)
-  const sampleBefore = JSON.stringify(SAMPLE_EXCLUSION_RULES)
-  Object.assign(filled.review.rules[0], { value: '10.99.0.0/24' })
-  expect(again.review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
-  expect(JSON.stringify(SAMPLE_EXCLUSION_RULES)).toBe(sampleBefore)
+  // The lab's 10.10.30.0/24 is the setup's Never scan list, and no rule is made for it.
+  expect(SAMPLE_NEVER_SCAN).toBe('10.10.30.0/24')
+  expect(filled.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
+  expect(started.monitor.neverScanText).toBe('') // the state that went in is not changed
+  // Nothing is set in the review slice: step 4's rules are made there, or by the Demo's own control.
+  expect(filled.review).toEqual(started.review)
+  expect(filled.review.rules).toEqual([])
+  expect(filled.review.nextRuleSeq).toBe(started.review.nextRuleSeq)
+  // The fill replaces a Never scan that was typed.
+  const typed = fillSampleMonitor(setNeverScanText(started, '192.168.0.0/24'))
+  expect(typed.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
+  // Changing the list afterwards leaves the next fill, and the sample, as they were.
+  expect(setNeverScanText(filled, '10.99.0.0/24').monitor.neverScanText).toBe('10.99.0.0/24')
+  expect(fillSampleMonitor(started).monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
 })
 
-test("filling replaces step 2's IP exclusions and keeps step 4's rules; the counter never moves back", () => {
+test("Production's fill puts the lab, and Data center's UPS and PDUs, on Never scan lists, so they are never found; the Lab's fill leaves Never scan empty", () => {
+  const inventory = buildInventory()
+  const labDevices = inventory.filter((d) => d.ip.startsWith('10.10.30.'))
+  expect(labDevices).toHaveLength(64)
+
+  // A simple setup: the setup's Never scan is the lab's /24, and discovery never finds its 64 devices.
+  const simple = fillSampleMonitor(connectAgentNow(started))
+  expect(simple.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
+  const foundSimple = foundDevices(skipDiscovery(startDiscovery(simple)))
+  expect(foundSimple).toHaveLength(inventory.length - 64)
+  expect(foundSimple.filter((d) => d.ip.startsWith('10.10.30.'))).toEqual([])
+
+  // An advanced setup: the same Never scan, and Data center's own list holds its 50 UPS and 32 PDUs, so
+  // none of those 82 is found either.
+  const advancedFill = fillSampleMonitor(connectAgentNow(startSetup({ ...initialState(), mode: 'advanced' })))
+  const [dc] = advancedFill.monitor.clusters
+  expect(advancedFill.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
+  expect(dc.neverScanText).toBe(DATA_CENTER_NEVER_SCAN)
+  const neverScanned = (text: string) =>
+    inventory.filter((d) => inTargets(parseTargets(text).entries, ipToNumber(d.ip)!)).map((d) => d.id)
+  const dataCenterNever = neverScanned(DATA_CENTER_NEVER_SCAN)
+  expect(dataCenterNever).toHaveLength(82)
+  const foundAdvanced = foundDevices(skipDiscovery(startDiscovery(advancedFill))).map((d) => d.id)
+  expect(foundAdvanced).toHaveLength(inventory.length - 64 - 82)
+  for (const id of [...dataCenterNever, ...labDevices.map((d) => d.id)]) expect(foundAdvanced).not.toContain(id)
+
+  // The Lab's fill (any setup but the first) leaves Never scan empty, even over a list that was typed,
+  // and so the lab's 64 devices are found there.
+  const lab = { ...startSetup(initialState()), id: 'setup-2' }
+  expect(fillSampleMonitor(lab).monitor.neverScanText).toBe('')
+  expect(fillSampleMonitor(setNeverScanText(lab, '192.168.0.0/24')).monitor.neverScanText).toBe('')
+  const labAdvanced = fillSampleMonitor({ ...startSetup({ ...initialState(), mode: 'advanced' }), id: 'setup-2' })
+  expect([labAdvanced.monitor.neverScanText, labAdvanced.monitor.clusters]).toEqual(['', []])
+})
+
+test("filling keeps step 4's rules and the rule counter as they are, and replaces step 2's Never scan", () => {
   const typed: ExclusionRule[] = [
-    { id: 'rule-1', kind: 'range', value: '192.168.0.0/24' },
+    { id: 'rule-5', kind: 'mac-vendor', value: 'Polycom' },
     { id: 'rule-6', kind: 'hostname', value: 'lab' },
   ]
-  const ruled: NetworkAgentState = { ...started, review: { ...started.review, rules: typed, nextRuleSeq: 7 } }
+  const ruled: NetworkAgentState = {
+    ...setNeverScanText(started, '192.168.0.0/24'),
+    review: { ...started.review, rules: typed, nextRuleSeq: 7 },
+  }
   const filled = fillSampleMonitor(ruled)
 
-  // The typed range goes, the hostname rule stays where it was, and the sample's range comes last.
-  expect(filled.review.rules).toEqual([
-    { id: 'rule-6', kind: 'hostname', value: 'lab' },
-    { id: 'rule-7', kind: 'range', value: '10.10.30.0/24' },
-  ])
-  expect(filled.review.nextRuleSeq).toBe(8) // past the id the sample's range took
+  // Step 4's rules stay where they were, and the counter does not move.
+  expect(filled.review).toEqual(ruled.review)
+  expect(filled.review.nextRuleSeq).toBe(7)
+  expect(filled.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
   expect(ruled.review.rules).toEqual(typed) // the state that went in is not changed
-  // Step 2 filled in already, but with another IP exclusion: the fill sets that and nothing else.
+  expect(ruled.monitor.neverScanText).toBe('192.168.0.0/24')
+  // Step 2 filled in already, with rules after it: the fill changes nothing.
   const sameStep2 = fillSampleMonitor({ ...fillSampleMonitor(started), review: ruled.review })
   expect(sameStep2.review).toEqual(filled.review)
   expect(sameStep2.monitor).toEqual(filled.monitor)
 })
 
-test('a step 2 filled in, its IP exclusion too, changes nothing', () => {
+test("a step 2 filled in changes nothing, whatever step 4 holds", () => {
   const filled = fillSampleMonitor(started)
   expect(fillSampleMonitor(filled)).toBe(filled)
 
-  // The sample's range typed another way is the same rule, and is kept as it was typed.
-  const typed: ExclusionRule = { id: 'rule-1', kind: 'range', value: '10.10.30.9/24' }
-  const retyped: NetworkAgentState = { ...filled, review: { ...filled.review, rules: [typed] } }
-  expect(fillSampleMonitor(retyped)).toBe(retyped)
-  // Another rule before it does not matter: the range stays in its place.
-  const hostname: ExclusionRule = { id: 'rule-2', kind: 'hostname', value: 'printer' }
-  const behind: NetworkAgentState = {
-    ...filled, review: { ...filled.review, rules: [hostname, typed], nextRuleSeq: 3 },
+  // A rule of step 4 beside it does not matter.
+  const hostname: ExclusionRule = { id: 'rule-1', kind: 'hostname', value: 'printer' }
+  const ruled: NetworkAgentState = {
+    ...filled, review: { ...filled.review, rules: [hostname], nextRuleSeq: 2 },
   }
-  expect(fillSampleMonitor(behind)).toBe(behind)
+  expect(fillSampleMonitor(ruled)).toBe(ruled)
 })
 
 test('after the fill alone discovery leaves 10,150 devices to monitor', () => {
-  // The 64 devices of 10.10.30.0/24 are out; the printers and the cameras are monitored until step 4.
+  // The 64 devices of 10.10.30.0/24 are never scanned, so never found; the printers and the cameras are monitored until step 4.
   const found = skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(started))))
 
-  expect(excludeCounts(found)).toEqual({ found: 10214, monitored: 10150, excluded: 64 })
+  expect(excludeCounts(found)).toEqual({ found: 10150, monitored: 10150, excluded: 0 })
 })
 
 const NOT_A_TARGET = 'Not an IP address, CIDR range or start–end range'
@@ -423,10 +460,13 @@ test('counts the sample targets and estimates the discovery time', () => {
 
   expect(t.entries.map((e) => e.text)).toEqual(['10.10.0.0/16', '10.64.0.0/16', '10.200.0.0/16'])
   expect(t.problems).toEqual([])
-  expect(t.excluded).toEqual({ entries: [], problems: [] })
-  expect(t.ipCount).toBe(196608)
-  expect(t.skipped).toBe(0) // the sample has no never-scan list
-  expect(t.estimate).toBe('≈1 h 30 min')
+  // The sample's never-scan list is the lab's /24: 256 of the 196,608 addresses are not scanned.
+  expect(t.excluded.entries.map((e) => e.text)).toEqual([SAMPLE_NEVER_SCAN])
+  expect(t.excluded.problems).toEqual([])
+  expect(t.skipped).toBe(256)
+  expect(t.neverScanSkipped).toBe(256)
+  expect(t.ipCount).toBe(196608 - 256)
+  expect(t.estimate).toBe('≈1 h 30 min') // the 256 addresses are too few to move the rounded estimate
 
   // With nothing typed there is nothing to scan, nothing skipped and no estimate.
   expect(monitorTargets(started)).toEqual({
@@ -721,7 +761,7 @@ test('step 2\'s counts are the size of the scan the snapshot makes, clusters\' N
 })
 
 test('a line that can\'t be read in a cluster\'s lists is a line to correct', () => {
-  const s = withCluster(filledSample(startSetup(initialState())), testCluster('west', 'West', '10.30.0.0/24', { excludeText: '10.30.0' }))
+  const s = withCluster(filledSample(startSetup(initialState())), testCluster('west', 'West', '10.30.0.0/24', { neverScanText: '10.30.0' }))
   expect(startDiscoveryProblem(s)).toBe('Fix the lines marked in red.')
 })
 

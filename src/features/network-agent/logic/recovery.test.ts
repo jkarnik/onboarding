@@ -290,11 +290,11 @@ const replacingTwo = lazy(() => startReplacement(failedTwo(), TWO))
 // The same once the replacement has joined: it waits REPLACE_WAIT_TICKS ticks, and the last joins it.
 const backTwo = lazy(() => tick(replacingTwo(), REPLACE_WAIT_TICKS))
 
-// What the screen says about the replacement of the second machine in the sample: the history has eight
-// versions before it (installed, step 2, discovery, the sample's three rules, the start and the two
+// What the screen says about the replacement of the second machine in the sample: the history has seven
+// versions before it (installed, step 2, discovery, the sample's two rules, the start and the two
 // machines that joined, which are one version).
 const RESTORED_SAMPLE =
-  'Restored from your saved setup (version 8, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.'
 
 test('replace machine asks for a replacement of a machine that failed, waiting from no ticks', () => {
   const s = failedTwo()
@@ -377,7 +377,7 @@ test('replace: six ticks later the machine is back under its name, with its work
   // The sixth tick joins it, in its place.
   const back = advance(waiting)
   expect(back.recovery).toEqual({
-    failed: [], replacing: null, shareWithSupport: false, restored: { version: 8, machine: TWO },
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 7, machine: TWO },
     replaced: [TWO], takeovers: [],
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE])
@@ -422,19 +422,19 @@ test('restored text: names the newest version before the replacement, which the 
   const history = setupHistory(backTwo())
 
   expect(history.slice(-2)).toEqual([
-    { version: 8, what: '2 machines joined', when: '2 days ago' },
-    { version: 9, what: 'Replaced nyc-netagent-02', when: 'today' },
+    { version: 7, what: '2 machines joined', when: '2 days ago' },
+    { version: 8, what: 'Replaced nyc-netagent-02', when: 'today' },
   ])
   expect(restoredText(backTwo())).toBe(RESTORED_SAMPLE)
 })
 
 // "When" is looked up by the version, so it follows the history: an older version was saved longer ago.
 test.each([
-  [1, '9 days ago'],
-  [3, '7 days ago'],
-  [5, '5 days ago'],
-  [8, '2 days ago'],
-])('restored text: version %i of eight was saved %s', (version, when) => {
+  [1, '8 days ago'],
+  [3, '6 days ago'],
+  [5, '4 days ago'],
+  [7, '2 days ago'],
+])('restored text: version %i of seven was saved %s', (version, when) => {
   const s = threeMachines()
   const restored = { ...s, recovery: { ...s.recovery, restored: { version, machine: TWO } } }
 
@@ -456,26 +456,26 @@ function replaceRecorded(s: NetworkAgentState, name: string): NetworkAgentState 
   )
 }
 
-// The full sample journey has 16 versions, the newest saved 2 days ago: the spec's example, with the
-// sample's three rules among its versions.
+// The full sample journey has 15 versions, the newest saved 2 days ago: the spec's example, with the
+// sample's two rules among its versions.
 const RESTORED_FULL =
-  'Restored from your saved setup (version 16, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 15, saved 2 days ago). No re-discovery needed.'
 
 // The setup history is a log that only grows, so the version a replacement was restored from keeps its
 // place and its date whatever is saved after the replacement.
 test('the restored sentence never moves, whatever is saved after the replacement', () => {
   const back = replaceRecorded(fullJourney(), TWO)
 
-  expect(back.recovery.restored).toEqual({ version: 16, machine: TWO })
+  expect(back.recovery.restored).toEqual({ version: 15, machine: TWO })
   expect(setupHistory(back).slice(-2)).toEqual([
-    { version: 16, what: 'Upgraded to 2.4.1', when: '2 days ago' },
-    { version: 17, what: 'Replaced nyc-netagent-02', when: 'today' },
+    { version: 15, what: 'Upgraded to 2.4.1', when: '2 days ago' },
+    { version: 16, what: 'Replaced nyc-netagent-02', when: 'today' },
   ])
   expect(restoredText(back)).toBe(RESTORED_FULL)
 
   // A rule removed, a profile Reset, a rule added and a machine added: each is a version at the end.
   const then: Array<[string, Change]> = [
-    ['Stopped excluding phones by MAC vendor Polycom', (s) => removeExclusionRule(s, 'rule-4')],
+    ['Stopped excluding phones by MAC vendor Polycom', (s) => removeExclusionRule(s, 'rule-3')],
     ['Reset the Ruckus ICX profile', (s) => resetProfile(s, 'ruckus-icx')],
     [
       'Excluded printers by MAC vendor Zebra Technologies',
@@ -487,14 +487,14 @@ test('the restored sentence never moves, whatever is saved after the replacement
   then.forEach(([what, change], i) => {
     now = recorded(now, change)
 
-    expect(setupHistory(now)).toHaveLength(18 + i)
-    expect(setupHistory(now)[17 + i]).toEqual({ version: 18 + i, what, when: 'today' })
+    expect(setupHistory(now)).toHaveLength(17 + i)
+    expect(setupHistory(now)[16 + i]).toEqual({ version: 17 + i, what, when: 'today' })
     expect(restoredText(now)).toBe(RESTORED_FULL)
   })
 })
 
 // A version that the history does not have can not be said to have been saved at any time.
-test.each([9, 99])('restored text: none for version %i, which the history does not have', (version) => {
+test.each([8, 99])('restored text: none for version %i, which the history does not have', (version) => {
   const s = threeMachines()
 
   expect(restoredText({ ...s, recovery: { ...s.recovery, restored: { version, machine: TWO } } })).toBeNull()
@@ -517,16 +517,16 @@ test.each([
   const first = replaceRecorded(fourMachines(), one)
   const second = replaceRecorded(first, two)
 
-  expect(first.recovery.restored).toEqual({ version: 8, machine: one })
-  expect(second.recovery.restored).toEqual({ version: 9, machine: two })
+  expect(first.recovery.restored).toEqual({ version: 7, machine: one })
+  expect(second.recovery.restored).toEqual({ version: 8, machine: two })
   expect(second.recovery.replaced).toEqual([one, two])
   expect(setupHistory(second).slice(-3)).toEqual([
-    { version: 8, what: '3 machines joined', when: '2 days ago' },
-    { version: 9, what: `Replaced ${one}`, when: 'today' },
-    { version: 10, what: `Replaced ${two}`, when: 'today' },
+    { version: 7, what: '3 machines joined', when: '2 days ago' },
+    { version: 8, what: `Replaced ${one}`, when: 'today' },
+    { version: 9, what: `Replaced ${two}`, when: 'today' },
   ])
   expect(restoredText(second)).toBe(
-    'Restored from your saved setup (version 9, saved today). No re-discovery needed.',
+    'Restored from your saved setup (version 8, saved today). No re-discovery needed.',
   )
 })
 
@@ -536,7 +536,7 @@ test("a second replacement clears the first's line until it joins", () => {
   const both = recorded(fourMachines(), (s) => failMachine(s, TWO), (s) => failMachine(s, THREE), advance)
   const first = recorded(both, (s) => startReplacement(s, TWO), ...tickChanges(REPLACE_WAIT_TICKS))
   expect(restoredText(first)).toBe(
-    'Restored from your saved setup (version 8, saved 2 days ago). No re-discovery needed.',
+    'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.',
   )
 
   const asked = recorded(first, (s) => startReplacement(s, THREE))
@@ -547,7 +547,7 @@ test("a second replacement clears the first's line until it joins", () => {
   expect(restoredText(waiting)).toBeNull()
 
   expect(restoredText(recorded(waiting, advance))).toBe(
-    'Restored from your saved setup (version 9, saved today). No re-discovery needed.',
+    'Restored from your saved setup (version 8, saved today). No re-discovery needed.',
   )
 })
 
@@ -563,7 +563,7 @@ test('a machine added meanwhile is named as usual, and does not end the replacem
 
   const back = tick(added, REPLACE_WAIT_TICKS - 2)
   expect(back.recovery).toEqual({
-    failed: [], replacing: null, shareWithSupport: false, restored: { version: 8, machine: TWO },
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 7, machine: TWO },
     replaced: [TWO], takeovers: [],
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE, FOUR])
@@ -575,7 +575,7 @@ test('a machine added meanwhile is named as usual, and does not end the replacem
   expect(workWaits(end)).toBe(false)
   expect(needsAttention(end)).toBe(false)
   expect(restoredText(end)).toBe(
-    'Restored from your saved setup (version 8, saved 2 days ago). No re-discovery needed.',
+    'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.',
   )
 })
 
@@ -587,7 +587,7 @@ test('two failed: replacing one leaves the other down, and its turn comes after'
 
   expect(first.recovery.failed).toEqual([THREE])
   expect(first.recovery.replacing).toBeNull()
-  expect(first.recovery.restored).toEqual({ version: 8, machine: TWO })
+  expect(first.recovery.restored).toEqual({ version: 7, machine: TWO })
   expect([TWO, THREE].map((name) => isMachineFailed(first, name))).toEqual([false, true])
   expect(fleetMachineRows(first).map(({ status }) => status)).toEqual(['Online', 'Online', 'Offline', 'Online'])
 
@@ -596,15 +596,15 @@ test('two failed: replacing one leaves the other down, and its turn comes after'
   expect(fleetMachineRows(second).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online', 'Online'])
   // The message is about the last replacement. It was restored from the newest version of the setup
   // before it, which is the first replacement's, saved today, and the history ends with this one.
-  expect(second.recovery.restored).toEqual({ version: 9, machine: THREE })
+  expect(second.recovery.restored).toEqual({ version: 8, machine: THREE })
   expect(second.recovery.replaced).toEqual([TWO, THREE])
   expect(setupHistory(second).slice(-3)).toEqual([
-    { version: 8, what: '3 machines joined', when: '2 days ago' },
-    { version: 9, what: 'Replaced nyc-netagent-02', when: 'today' },
-    { version: 10, what: 'Replaced nyc-netagent-03', when: 'today' },
+    { version: 7, what: '3 machines joined', when: '2 days ago' },
+    { version: 8, what: 'Replaced nyc-netagent-02', when: 'today' },
+    { version: 9, what: 'Replaced nyc-netagent-03', when: 'today' },
   ])
   expect(restoredText(second)).toBe(
-    'Restored from your saved setup (version 9, saved today). No re-discovery needed.',
+    'Restored from your saved setup (version 8, saved today). No re-discovery needed.',
   )
 })
 
@@ -617,7 +617,7 @@ test('the first machine: when it is replaced the banner goes', () => {
   expect(failureBanners(back)).toEqual([])
   expect(roleOf(back, ONE)).toEqual({ role: 'snmp', slot: 0 })
   expect(workWaits(back)).toBe(false)
-  expect(back.recovery.restored).toEqual({ version: 8, machine: ONE })
+  expect(back.recovery.restored).toEqual({ version: 7, machine: ONE })
   expect(needsAttention(back)).toBe(false)
 })
 

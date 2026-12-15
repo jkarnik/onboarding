@@ -5,14 +5,13 @@ import { clusterShares } from './clusterPlan'
 import { keptVolumeProblem, overlapMessage } from './clusters'
 import {
   addCluster, addClusterCredential, addOwnCredential, clusterIdShown, clusterLine, clusterNameProblem,
-  clusterProblem, draftExcludeCounts, draftOverlap, moveClusterCredential, moveOwnCredential,
+  clusterProblem, draftOverlap, moveClusterCredential, moveOwnCredential,
   newClusterDraft, removeCluster, removeClusterCredential, removeOwnCredential, renameCluster,
   replaceClusterCredential, replaceOwnCredential, saveCluster, setClusterCredentials,
-  setClusterExclude, setClusterFlow, setClusterFlowRate, setClusterNeverScan, setClusterSyslog,
-  setClusterSyslogRate, setClusterTargets, withClusterDraft,
+  setClusterFlow, setClusterFlowRate, setClusterNeverScan, setClusterSyslog, setClusterSyslogRate,
+  setClusterTargets, withClusterDraft,
 } from './clusterEdits'
-import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { addExclusionRule, excludeDevices, includeDevice, removeExclusionRule } from './exclusions'
+import { applyLiveMonitor } from './discovery'
 import { joinMachine } from './joining'
 import { setFlow } from './monitor'
 import { collectorPlan } from './plan'
@@ -25,7 +24,7 @@ import {
 test('a cluster gets its id from its name, and keeps it when renamed', () => {
   const s = addCluster(initialState(), 'West stores')
   expect(s.monitor.clusters).toEqual([{ id: 'west-stores', name: 'West stores', seq: 1, targetsText: '',
-    neverScanText: '', excludeText: '', credentials: 'setup', ownCredentials: [], nextCredentialSeq: 1,
+    neverScanText: '', credentials: 'setup', ownCredentials: [], nextCredentialSeq: 1,
     flow: false, flowRate: '', syslog: false, syslogRate: '' }])
   expect(s.monitor.nextClusterSeq).toBe(2)
   expect(renameCluster(s, 'west-stores', 'Pacific stores').monitor.clusters[0]).toMatchObject({ id: 'west-stores', name: 'Pacific stores' })
@@ -50,12 +49,12 @@ test('removing a cluster frees its id for a new one, but never its number', () =
   const s = removeCluster(addCluster(initialState(), 'West stores'), 'west-stores')
   expect(addCluster(s, 'West stores').monitor.clusters[0]).toMatchObject({ id: 'west-stores', seq: 2 })
 })
-test('a cluster\'s own lists, flow and syslog are kept as typed', () => {
+test('a cluster\'s own Never scan list, flow and syslog are kept as typed', () => {
   let s = addCluster(initialState(), 'Data center')
-  s = setClusterExclude(setClusterNeverScan(s, 'data-center', '10.10.9.0/24'), 'data-center', '10.10.12.0/24')
+  s = setClusterNeverScan(s, 'data-center', '10.10.9.0/24')
   s = setClusterFlowRate(setClusterFlow(s, 'data-center', true), 'data-center', '4,000')
   s = setClusterSyslogRate(setClusterSyslog(s, 'data-center', true), 'data-center', '800')
-  expect(s.monitor.clusters[0]).toMatchObject({ neverScanText: '10.10.9.0/24', excludeText: '10.10.12.0/24',
+  expect(s.monitor.clusters[0]).toMatchObject({ neverScanText: '10.10.9.0/24',
     flow: true, flowRate: '4,000', syslog: true, syslogRate: '800' })
   expect(setClusterFlow(s, 'data-center', false).monitor.clusters[0]).toMatchObject({ flow: false, flowRate: '4,000' })
   expect(setClusterFlow(s, 'nowhere', false)).toBe(s)
@@ -126,7 +125,7 @@ test('Save cluster on an edit keeps the id and the number', () => {
 test.each([
   [{ name: ' ' }, 'Enter a name.'],
   [{ targetsText: '' }, 'Add at least one IP range or address.'],
-  [{ excludeText: '10.10.12' }, 'Fix the lines marked in red.'],
+  [{ neverScanText: '10.10.12' }, 'Fix the lines marked in red.'],
   [{ credentials: 'own' as const }, 'Add at least one complete SNMP credential.'],
   [{ flow: true, flowRate: '' }, 'Enter the flow records you expect each second.'],
   [{ syslog: true, syslogRate: 'lots' }, 'Enter the syslog messages you expect each second.'],
@@ -146,12 +145,6 @@ test('the screen previews an overlap and clusters\' volumes, which don\'t stop S
     .toBe('Clusters keep 13,000 flow records a second, more than the 12,000 expected in all.')
   expect(clusterProblem(s, north)).toBeNull()
   expect(saveCluster(s, north).monitor.clusters).toHaveLength(2)
-})
-test('once discovery is done, each of the draft\'s IP exclusions counts the devices it takes', () => {
-  const draft = dc({ excludeText: '10.10.19.0/27\n10.10.30.0/24' })
-  expect(draftExcludeCounts(filled(), draft)).toBeNull()
-  expect(draftExcludeCounts(skipDiscovery(startDiscovery(filled())), draft))
-    .toEqual([{ entry: '10.10.19.0/27', removes: 32 }, { entry: '10.10.30.0/24', removes: 0 }])
 })
 test('a new cluster\'s own credentials take their ids from the final id and keep their numbers', () => {
   let draft = addOwnCredential(addOwnCredential(dc({ credentials: 'own' }), 'v2c'), 'v3')
@@ -188,31 +181,6 @@ test('the preview puts the draft in place, and a saved cluster is not an overlap
   expect(withClusterDraft(s, newClusterDraft()).monitor.clusters.map((c) => c.id)).toEqual(['data-center', 'stores', ''])
   expect(s.monitor.clusters).toHaveLength(2)
 })
-test('the draft\'s IP exclusions leave out what comes first in step 4', () => {
-  const found = () => skipDiscovery(startDiscovery(filled()))
-  const draft = dc({ excludeText: '10.10.19.0/27\n10.10.19.0/28\n10.10.19.16/28' })
-  expect(draftExcludeCounts(found(), draft)).toEqual([
-    { entry: '10.10.19.0/27', removes: 32 }, { entry: '10.10.19.0/28', removes: 0 }, { entry: '10.10.19.16/28', removes: 0 },
-  ])
-  const inside = foundDevices(found()).filter((d) => d.ip.startsWith('10.10.19.') && Number(d.ip.split('.')[3]) < 32)
-  const counts = (s: ReturnType<typeof found>) => draftExcludeCounts(s, dc({ excludeText: '10.10.19.0/27' }))![0].removes
-  // A device the customer excluded, and one a rule takes, are left out; an exception is too.
-  const byYou = excludeDevices(found(), [inside[0].id])
-  expect(counts(byYou)).toBe(31)
-  const byRule = addExclusionRule(byYou, 'range', '10.10.19.0/28')
-  expect(counts(byRule)).toBe(16)
-  // An exception stays one when its rule goes, and the line leaves it out too.
-  const excepted = includeDevice(byRule, inside[1].id)
-  const ruleGone = removeExclusionRule(excepted, byRule.review.rules[byRule.review.rules.length - 1].id)
-  expect(excepted.review.included).toEqual([inside[1].id])
-  expect(counts(ruleGone)).toBe(30)
-})
-test('a line outside the draft\'s ranges takes none, and a line that can\'t be read is no entry', () => {
-  const done = skipDiscovery(startDiscovery(filled()))
-  const draft = dc({ targetsText: '10.10.16.0/21', excludeText: '10.10.2.0/24\nnot an address\n10.10.17.0/24' })
-  expect(draftExcludeCounts(done, draft)).toEqual([{ entry: '10.10.2.0/24', removes: 0 }, { entry: '10.10.17.0/24', removes: 256 }])
-})
-
 // Step 2's line for a cluster.
 test.each([
   [{ credentials: 'own' as const, flow: true, syslog: true }, 'Data center · 10.10.0.0/20 + 1 more · own credentials, flow and syslog'],

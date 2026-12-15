@@ -441,12 +441,12 @@ test('keeps listing a router that an exclusion rule removed or the customer excl
   discovered()
   render(<FlowTab />)
 
-  // A rule on the first router's address, and the second router excluded by the customer. Both are
+  // A rule on the first router's hostname, and the second router excluded by the customer. Both are
   // about whether a device is monitored with SNMP. The flow list is the devices that send flow, so
   // both stay.
-  act(() => updateState((s) => addExclusionRule(s, 'range', '10.10.24.1')))
+  act(() => updateState((s) => addExclusionRule(s, 'hostname', ROUTER)))
   act(() => updateState((s) => excludeDevices(s, ['dev-2'])))
-  expect(rulePreviews(getState()).map(({ removes }) => removes)).toEqual([38, 242, 64, 1]) // after the sample's three
+  expect(rulePreviews(getState()).map(({ removes }) => removes)).toEqual([38, 242, 1]) // after the sample's two
   expect(getState().review.excluded).toEqual(['dev-2'])
 
   expect(screen.getAllByRole('group')).toHaveLength(37)

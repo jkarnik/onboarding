@@ -37,7 +37,7 @@ const CUSTOMIZED: CustomizedProfile = {
   customMetrics: 3,
 }
 
-// The sample journey, twelve versions: the install, step 2, the discovery, the sample's three rules,
+// The sample journey, eleven versions: the install, step 2, the discovery, the sample's two rules,
 // a Polycom rule, the Ruckus ICX profile customized, the Ruckus 8200's pull request merged, the start,
 // two more machines, which are one version, and the 14 devices of a scheduled discovery added. The
 // presenter's three machines are already running, so the versions that are facts of the state (a rule,
@@ -75,18 +75,17 @@ test('lists the versions newest first', () => {
   render(<SavedSetup />)
 
   expect(versions()).toEqual([
-    'Version 12 · Added 14 devices · 2 days ago',
-    'Version 11 · 2 machines joined · 3 days ago',
-    'Version 10 · Started monitoring · 4 days ago',
-    'Version 9 · PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile · 5 days ago',
-    'Version 8 · Customized the Ruckus ICX profile · 6 days ago',
-    'Version 7 · Excluded phones by MAC vendor Polycom · 7 days ago',
-    'Version 6 · Excluded devices by IP range 10.10.30.0/24 · 8 days ago',
-    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 9 days ago',
-    'Version 4 · Excluded printers with hostnames containing printer · 10 days ago',
-    'Version 3 · Discovered 10,214 devices · 11 days ago',
-    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 12 days ago',
-    'Version 1 · Installed the agent on nyc-netagent-01 · 13 days ago',
+    'Version 11 · Added 14 devices · 2 days ago',
+    'Version 10 · 2 machines joined · 3 days ago',
+    'Version 9 · Started monitoring · 4 days ago',
+    'Version 8 · PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile · 5 days ago',
+    'Version 7 · Customized the Ruckus ICX profile · 6 days ago',
+    'Version 6 · Excluded phones by MAC vendor Polycom · 7 days ago',
+    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 8 days ago',
+    'Version 4 · Excluded printers with hostnames containing printer · 9 days ago',
+    'Version 3 · Discovered 10,150 devices · 10 days ago',
+    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 11 days ago',
+    'Version 1 · Installed the agent on nyc-netagent-01 · 12 days ago',
   ])
 })
 
@@ -100,7 +99,7 @@ test('turns the list around on a copy, so the history stays oldest first for eve
 
   expect(versions()).toEqual(newestFirst)
   expect(setupHistory(getState()).map(({ version }) => version)).toEqual(
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
   )
 })
 
@@ -163,11 +162,11 @@ test('a replacement is the newest version, saved today, and the version it resto
   render(<SavedSetup />)
 
   const [newest, below] = versions()
-  expect(newest).toBe('Version 9 · Replaced nyc-netagent-02 · today')
-  expect(below).toBe('Version 8 · 2 machines joined · 2 days ago')
-  // The screen says it restored version 8, saved 2 days ago: the same line as the list has.
+  expect(newest).toBe('Version 8 · Replaced nyc-netagent-02 · today')
+  expect(below).toBe('Version 7 · 2 machines joined · 2 days ago')
+  // The screen says it restored version 7, saved 2 days ago: the same line as the list has.
   expect(restoredText(getState())).toBe(
-    'Restored from your saved setup (version 8, saved 2 days ago). No re-discovery needed.',
+    'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.',
   )
 })
 
