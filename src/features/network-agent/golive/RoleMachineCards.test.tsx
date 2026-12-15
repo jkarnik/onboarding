@@ -5,9 +5,10 @@ import { newClusterDraft, saveCluster } from '../logic/clusterEdits'
 import { clusterPlans } from '../logic/clusterPlan'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from '../logic/containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { failMachine } from '../logic/failover'
+import { failMachine, putInOtherNetwork } from '../logic/failover'
 import { advanceJoining, addEveryMachine, joinMachine } from '../logic/joining'
 import { setFlowRate, setSyslog } from '../logic/monitor'
+import { clusterMachines } from '../logic/places'
 import { settleRoles } from '../logic/roles'
 import { roleNeeds, totalNeeded } from '../logic/sizing'
 import {
@@ -675,4 +676,29 @@ test("a failed cluster machine with no failover machine to stand in keeps its on
   expect(inGroup).toHaveLength(3)
   expect(screen.getAllByText(f0)).toHaveLength(1)
   expect(within(inGroup[0]).getByText('Offline')).toBeInTheDocument()
+}, 20_000)
+
+// With Data center in another network than the failover machine's, the failover machine that stands in
+// at its first SNMP polling place can't take the cluster's trap address, so the machine that failed
+// keeps it (clusterHolder). Its Offline card says so, as the Overview's row for it does; with the
+// cluster in the failover machine's network the address goes with the place and the card holds nothing.
+test("a failed machine that keeps its cluster's trap address says so on its Offline card", () => {
+  const s = putInOtherNetwork(dcLive(), 'data-center'), [first] = clusterMachines(s, 'data-center')
+  renderWith(failMachine(s, first))
+
+  const failed = screen.getAllByRole('listitem').find((card) => within(card).queryByText(first) !== null)!
+  expect(within(failed).getByText('Offline')).toBeInTheDocument()
+  expect(within(failed).getByText("Also holds Data center's trap address")).toBeInTheDocument()
+  expect(screen.getAllByText("Also holds Data center's trap address")).toHaveLength(1)
+}, 20_000)
+
+test("a failed machine whose cluster's trap address went with the place has no trap line", () => {
+  const s = dcLive(), [first] = clusterMachines(s, 'data-center')
+  renderWith(failMachine(s, first))
+
+  const failed = screen.getAllByRole('listitem').find((card) => within(card).queryByText(first) !== null)!
+  expect(within(failed).getByText('Offline')).toBeInTheDocument()
+  expect(within(failed).queryByText(/Also holds/)).not.toBeInTheDocument()
+  // The machine standing in holds it, on both of its cards: its place's and the failover group's.
+  expect(screen.getAllByText("Also holds Data center's trap address")).toHaveLength(2)
 }, 20_000)

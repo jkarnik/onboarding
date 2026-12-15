@@ -238,7 +238,8 @@ function groupsOf(state: NetworkAgentState): Group[] {
     }
     // The machine that failed where a failover machine stands in at a place of this group, as its own
     // card after the one that stands in. It is not connected, takes no part of the count, and holds
-    // nothing: the address and the container went with the place.
+    // no address or container, which went with the place. It keeps a trap address the machine standing
+    // in can't take, because the cluster is in another network (clusterHolder), so its trap line stays.
     const failedCard = (by: string | null): Slot[] => standIns.flatMap((takeover) => {
       if (takeover.role !== role || takeover.by !== by || role === 'failover') return []
       const clusterNamed = named.get(takeover.failed) ?? []
@@ -246,7 +247,7 @@ function groupsOf(state: NetworkAgentState): Group[] {
         name: takeover.failed,
         connected: false,
         address: null,
-        traps: [],
+        traps: trapLines.get(takeover.failed) ?? [],
         named: clusterNamed.length === 0 ? null : listOf(clusterNamed),
         standsInFor: null,
         stoodInBy: by,
