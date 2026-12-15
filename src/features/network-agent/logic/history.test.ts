@@ -92,7 +92,7 @@ test('the sample journey has eleven versions, in the order it happened', () => {
       what: 'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
     },
     // The lab's 64 devices are in Never scan, so they are never found: 10,214 less 64.
-    { version: 3, what: 'Discovered 10,150 devices', when: '10 days ago' },
+    { version: 3, what: 'Discovered 10,156 devices', when: '10 days ago' },
     // The sample's two rules, in the order of the list: a version each, named for the devices it
     // removes (the printers and the cameras).
     { version: 4, what: SAMPLE_RULE_VERSIONS[0], when: '9 days ago' },
@@ -142,7 +142,7 @@ test('step 2 is a version once discovery has started, and the discovery once it 
   expect(whats(done)).toEqual([
     'Installed the agent on nyc-netagent-01',
     'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
-    'Discovered 10,150 devices',
+    'Discovered 10,156 devices',
     ...SAMPLE_RULE_VERSIONS,
   ])
 })
@@ -497,7 +497,7 @@ test('one device found reads in the singular', () => {
   ])
 })
 
-test('the devices a scheduled discovery adds are one version, and the discovery still counts 10,150', () => {
+test('the devices a scheduled discovery adds are one version, and the discovery still counts 10,156', () => {
   const found = triggerScheduledDiscovery(startRoles(discovered()))
 
   const ignoredExcept = (s: NetworkAgentState, ids: readonly string[]) =>
@@ -513,7 +513,7 @@ test('the devices a scheduled discovery adds are one version, and the discovery 
   expect(afterStart(ignoreScheduled(found, DC_IDS))).toEqual([])
   expect(afterStart(addScheduled(ignoreScheduled(found, DC_IDS), HQ_IDS))).toEqual([])
   expect(afterStart(ignoredExcept(ignoreScheduled(found, DC_IDS), HQ_IDS))).toEqual(['Added 3 devices'])
-  expect(whats(addScheduled(found, DC_IDS))).toContain('Discovered 10,150 devices')
+  expect(whats(addScheduled(found, DC_IDS))).toContain('Discovered 10,156 devices')
 })
 
 test('the upgrade is a version once every machine that has joined runs the new version', () => {
@@ -543,7 +543,7 @@ test('every kind of version has its place in the journey, and a replacement come
   expect(setupHistory(full).map(({ what, when }) => [what, when])).toEqual([
     ['Installed the agent on nyc-netagent-01', '13 days ago'],
     ['Chose what to monitor: 3 ranges, 2 credentials, flow and syslog', '12 days ago'],
-    ['Discovered 10,150 devices', '11 days ago'],
+    ['Discovered 10,156 devices', '11 days ago'],
     [SAMPLE_RULE_VERSIONS[0], '10 days ago'],
     [SAMPLE_RULE_VERSIONS[1], '9 days ago'],
     ['Excluded phones by MAC vendor Polycom', '8 days ago'],
@@ -584,7 +584,7 @@ test('the log starts at go live and holds the versions worked out then, read as 
       version: 2, when: '9 days ago',
       what: 'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
     },
-    { version: 3, what: 'Discovered 10,150 devices', when: '8 days ago' },
+    { version: 3, what: 'Discovered 10,156 devices', when: '8 days ago' },
     { version: 4, what: SAMPLE_RULE_VERSIONS[0], when: '7 days ago' },
     { version: 5, what: SAMPLE_RULE_VERSIONS[1], when: '6 days ago' },
     { version: 6, what: 'Excluded phones by MAC vendor Polycom', when: '5 days ago' },
@@ -606,7 +606,7 @@ test('each version in the log is saved under its step and its key', () => {
       step: 'chose', key: 'chose', today: false,
       what: 'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
     },
-    { step: 'discovered', key: 'discovered', what: 'Discovered 10,150 devices', today: false },
+    { step: 'discovered', key: 'discovered', what: 'Discovered 10,156 devices', today: false },
     { step: 'excluded', key: 'rule-1', what: SAMPLE_RULE_VERSIONS[0], today: false },
     { step: 'excluded', key: 'rule-2', what: SAMPLE_RULE_VERSIONS[1], today: false },
     { step: 'excluded', key: 'rule-3', what: 'Excluded phones by MAC vendor Polycom', today: false },

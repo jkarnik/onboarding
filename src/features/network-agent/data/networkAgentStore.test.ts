@@ -1556,7 +1556,7 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 })
 
 // A demo in setup with the agent connected, the presenter's sample in step 2 and discovery run to
-// the end, so the 10,150 devices outside the Never scan list are found. The region is picked first, as a machine cannot join
+// the end, so the 10,156 devices outside the Never scan list are found. The region is picked first, as a machine cannot join
 // before it is, and a save with machines and none loads as US.
 const discovered = (): NetworkAgentState =>
   skipDiscovery(startDiscovery(filledSample(
@@ -1564,11 +1564,11 @@ const discovered = (): NetworkAgentState =>
   )))
 
 // All of the review at the size of the sample. The reducers each take every id at once, so the state
-// is built in a few calls and not in 10,150, and it is read back from its saved text as a reload does.
+// is built in a few calls and not in 10,156, and it is read back from its saved text as a reload does.
 test('keeps the devices excluded and the rules through a reload at full scale', () => {
   const found = discovered()
   const ids = foundDevices(found).map(({ id }) => id)
-  expect(ids).toHaveLength(10150) // the lab's 64 of the 10,214 are on the Never scan list, so never found
+  expect(ids).toHaveLength(10156) // the lab's 64 of the 10,214 are on the Never scan list, so never found
 
   let s = excludeDevices(found, ids.filter((_id, i) => i % 10 === 9)) // every tenth device
   s = excludeDevices(s, ids.slice(0, 100)) // and the first 100
@@ -1615,7 +1615,7 @@ test('keeps the devices excluded by the customer, and the exceptions, through a 
 
   expect(reloaded).not.toBe(s)
   expect(reloaded.review).toEqual(s.review)
-  expect(excludeCounts(reloaded)).toEqual({ found: 10150, monitored: 9868, excluded: 282 })
+  expect(excludeCounts(reloaded)).toEqual({ found: 10156, monitored: 9868, excluded: 288 })
   expect(exclusionOf(reloaded, printer)).toEqual({ kind: 'monitored' })
   expect(exclusionOf(reloaded, foundDevices(reloaded)[29])).toEqual({ kind: 'you' }) // dev-30
 })

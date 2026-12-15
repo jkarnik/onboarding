@@ -83,7 +83,7 @@ test('lists the versions newest first', () => {
     'Version 6 · Excluded phones by MAC vendor Polycom · 7 days ago',
     'Version 5 · Excluded cameras by MAC vendor Axis Communications · 8 days ago',
     'Version 4 · Excluded printers with hostnames containing printer · 9 days ago',
-    'Version 3 · Discovered 10,150 devices · 10 days ago',
+    'Version 3 · Discovered 10,156 devices · 10 days ago',
     'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 11 days ago',
     'Version 1 · Installed the agent on nyc-netagent-01 · 12 days ago',
   ])

@@ -323,8 +323,8 @@ describe('Skip discovery to the end', () => {
     expect(getState().discovery.status).toBe('done')
     expect(progress()).toHaveAttribute('aria-valuenow', '100')
     expect(screen.getByRole('status')).toHaveTextContent(
-      // The lab's 64 are never scanned, so 10,150 of the 10,214 SNMP devices answer, and the 542 that answer only ping are all found.
-      'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only',
+      // The lab's 64 are never scanned, so 10,156 of the 10,214 SNMP devices answer, and the 542 that answer only ping are all found.
+      'Discovery finished: 10,698 devices found · 10,156 answer SNMP · 542 answer ping only',
     )
     expect(button('Continue')).toBeEnabled()
     expect(button('Continue to Exclude devices')).toBeEnabled()
@@ -378,7 +378,7 @@ describe("Add Acme Retail's exclusion rules", () => {
     const user = userEvent.setup()
     updateState(() => discoveredAt('exclude'))
     renderStepFour()
-    expect(countLine('10,150 to monitor · 0 excluded')).toBeInTheDocument()
+    expect(countLine('10,150 to monitor · 6 excluded')).toBeInTheDocument()
 
     await user.click(button(ADD))
 
@@ -388,7 +388,7 @@ describe("Add Acme Retail's exclusion rules", () => {
     ])
     expect(screen.getByText('Hostname contains printer · removes 38 devices')).toBeInTheDocument()
     expect(screen.getByText('MAC vendor Axis Communications · removes 242 devices')).toBeInTheDocument()
-    expect(countLine('9,870 to monitor · 280 excluded')).toBeInTheDocument()
+    expect(countLine('9,870 to monitor · 286 excluded')).toBeInTheDocument()
     // Nothing is left to add.
     expect(button(ADD)).toBeDisabled()
   })

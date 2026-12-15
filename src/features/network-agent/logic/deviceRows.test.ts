@@ -19,7 +19,7 @@ import { startSetup } from './setup'
 const sampleReady = (): NetworkAgentState =>
   filledSample(connectInRegion(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 10,150 devices are found (the 64 of the lab, on the
+// The same demo with discovery run to the end, so all 10,156 devices are found (the 64 of the lab, on the
 // Never scan list, are not), 280 of them excluded by the sample's two rules. The drafts of the three new
 // device types are still waiting.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
@@ -63,7 +63,7 @@ test('builds a row per found device', () => {
   const s = discovered()
   const rows = deviceRows(s, '', 'all')
 
-  expect(rows).toHaveLength(10150)
+  expect(rows).toHaveLength(10156)
   expect(rows.map((row) => row.id)).toEqual(foundDevices(s).map((device) => device.id))
   expect(rows[0]).toEqual({
     id: 'dev-1',
@@ -86,7 +86,7 @@ test('lists only the devices found so far, none before discovery starts', () => 
   for (let i = 0; i < 30; i++) s = advanceDiscovery(s)
   const found = foundDevices(s)
   expect(found.length).toBeGreaterThan(0)
-  expect(found.length).toBeLessThan(10150)
+  expect(found.length).toBeLessThan(10156)
   expect(deviceRows(s, '', 'all').map((row) => row.id)).toEqual(found.map((device) => device.id))
   expect(deviceCounts(s).all).toBe(found.length)
 })
@@ -245,8 +245,8 @@ test('a device the customer excluded is not monitored, and an exception to a rul
   expect(rowOf(yours, 'dev-1')).toMatchObject({
     monitoring: '—', polling: '—', status: 'Excluded', excludedBy: 'you',
   })
-  expect(counts(yours)).toMatchObject({ all: 10150, snmp: 9869, excluded: 281 })
-  expect(deviceRows(yours, '', 'excluded')).toHaveLength(281)
+  expect(counts(yours)).toMatchObject({ all: 10156, snmp: 9869, excluded: 287 })
+  expect(deviceRows(yours, '', 'excluded')).toHaveLength(287)
   // Included again, it is monitored at its profile's interval.
   expect(how(includeDevice(yours, 'dev-1'), 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 60 })
 
@@ -260,7 +260,7 @@ test('a device the customer excluded is not monitored, and an exception to a rul
   expect(how(included, printer.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
   expect(rowOf(included, printer.id)).toMatchObject({ monitoring: 'SNMP', excludedBy: null })
   expect(rowOf(included, printer.id).status).not.toBe('Excluded')
-  expect(counts(included)).toMatchObject({ all: 10150, snmp: 9871, excluded: 279 })
+  expect(counts(included)).toMatchObject({ all: 10156, snmp: 9871, excluded: 285 })
 })
 
 test("a device polls at its profile's interval, if it is monitored at all", () => {
@@ -315,20 +315,22 @@ test('every row reads its monitoring and polling from how the device is monitore
   })
   expect(disagreements).toEqual([])
   // The answers add up to the counts beside the filters: 2 excluded by hand, 58 removed by the
-  // hostname rule and 280 by the sample's rules. Of the 5,030 phones, 42 are in that store, so 4,988 are
+  // hostname rule, 280 by the sample's rules and the 6 devices discovery cannot identify. Of the 5,030 phones, 42 are in that store, so 4,988 are
   // on Ping only.
   const counts = deviceCounts(s)
   expect(tally).toEqual({ snmp: counts.snmp, ping: counts.ping, none: counts.excluded })
-  expect(tally).toEqual({ snmp: 9870 - 2 - 58 - 4988, ping: 4988, none: 2 + 58 + 280 })
+  expect(tally).toEqual({ snmp: 9870 - 2 - 58 - 4988, ping: 4988, none: 2 + 58 + 280 + 6 })
 })
 
 test('names the first rule in the list that removes a device', () => {
   const base = discovered()
   const POLYCOM = 'MAC vendor Polycom'
   const STORE_RULE = `Hostname contains ${STORE}`
-  // The sample's two rules come first in the list, and name the 280 devices they remove.
+  // The sample's two rules come first in the list, and name the 280 devices they remove. The 6 devices
+  // discovery cannot identify are named for that, whatever the rules say.
   const SAMPLE: Array<[string | null, number]> = [
     ['Hostname contains printer', 38], ['MAC vendor Axis Communications', 242],
+    ['identity not resolved', 6],
   ]
   // How many rows name each label, and how many name none.
   const named = (s: NetworkAgentState) => {
@@ -354,7 +356,7 @@ test('names the first rule in the list that removes a device', () => {
     new Map([...SAMPLE, [null, 9870 - 58 - 4988], [STORE_RULE, 58], [POLYCOM, 4988]]),
   )
   expect(rulePreviews(storeFirst).map((preview) => preview.removes)).toEqual([38, 242, 58, 4988])
-  expect(deviceCounts(storeFirst).excluded).toBe(280 + 58 + 4988)
+  expect(deviceCounts(storeFirst).excluded).toBe(286 + 58 + 4988)
 })
 
 test('marks devices whose profile is still being built', () => {
@@ -436,7 +438,7 @@ test('searches and filters', () => {
   expect(deviceRows(base, '', 'snmp')).toHaveLength(9870)
   expect(deviceRows(base, '', 'ping')).toEqual([])
   expect(deviceCounts(base)).toEqual({
-    all: 10150, snmp: 9870, ping: 0, excluded: 280, building: 118,
+    all: 10156, snmp: 9870, ping: 0, excluded: 286, building: 118,
   })
 
   // The Poly phones with SNMP off are on Ping only, and the two filters share the 9,870 between them.
@@ -451,7 +453,7 @@ test('searches and filters', () => {
     phoneIds(deviceRows(base, 'kiosk', 'snmp')),
   )
   expect(deviceCounts(phones)).toEqual({
-    all: 10150, snmp: 9870 - 5030, ping: 5030, excluded: 280, building: 118,
+    all: 10156, snmp: 9870 - 5030, ping: 5030, excluded: 286, building: 118,
   })
 
   // Two devices excluded by hand and a hostname rule, on top of the sample's two. The rule takes every
@@ -460,11 +462,11 @@ test('searches and filters', () => {
   const yours = excludeDevices(base, ['dev-3', 'dev-4'])
   const mixed = addExclusionRule(yours, 'hostname', 'kiosk')
   expect(rowOf(mixed, kiosk.id)).toMatchObject({ monitoring: '—', status: 'Excluded' })
-  expect(deviceRows(mixed, '', 'excluded')).toHaveLength(280 + 2 + 58)
+  expect(deviceRows(mixed, '', 'excluded')).toHaveLength(286 + 2 + 58)
   expect(deviceRows(mixed, 'kiosk', 'excluded')).toHaveLength(60)
   expect(deviceRows(mixed, 'kiosk', 'snmp')).toEqual([])
   const { all, snmp, ping, excluded } = deviceCounts(mixed)
-  expect([snmp, ping, excluded]).toEqual([9870 - 2 - 58, 0, 280 + 2 + 58])
+  expect([snmp, ping, excluded]).toEqual([9870 - 2 - 58, 0, 286 + 2 + 58])
   expect(snmp + ping + excluded).toBe(all)
 })
 
@@ -472,11 +474,11 @@ test('a choice of Show that is none of the five is read as All', () => {
   const s = excludeDevices(discovered(), ['dev-1'])
   const all = deviceRows(s, '', 'all')
   const kiosks = deviceRows(s, 'kiosk', 'all')
-  expect(all).toHaveLength(10150)
+  expect(all).toHaveLength(10156)
   expect(kiosks).toHaveLength(60)
 
   // A select can hand over any text, and every object has names of its own, like "constructor".
-  // The answers are compared as the very same array, so a failure does not print 10,150 rows.
+  // The answers are compared as the very same array, so a failure does not print 10,156 rows.
   const odd = ['bogus', '', 'ALL', 'Ping', 'ping ', 'constructor', 'toString', '__proto__']
   for (const text of odd) {
     const show = text as DeviceShow
@@ -516,7 +518,7 @@ test('a search is trimmed, and finds text within one of four columns and no othe
   const base = discovered()
   const s = excludeDevices(base, ['dev-1'])
 
-  expect(deviceRows(s, '', 'all')).toHaveLength(10150)
+  expect(deviceRows(s, '', 'all')).toHaveLength(10156)
   expect(deviceRows(s, '   ', 'all')).toEqual(deviceRows(s, '', 'all'))
   expect(deviceRows(s, '  kiosk ', 'all')).toEqual(deviceRows(s, 'kiosk', 'all'))
   expect(deviceRows(s, 'no such device', 'all')).toEqual([])
@@ -535,21 +537,21 @@ test('a search is trimmed, and finds text within one of four columns and no othe
 test('counts add up to every device found', () => {
   const base = discovered()
   expect(deviceCounts(base)).toEqual({
-    all: 10150, snmp: 9870, ping: 0, excluded: 280, building: 118,
+    all: 10156, snmp: 9870, ping: 0, excluded: 286, building: 118,
   })
 
   const yours = excludeDevices(base, ['dev-1', 'dev-2', 'dev-3'])
   const mixed = addExclusionRule(yours, 'hostname', STORE)
   const counts = deviceCounts(mixed)
   expect(counts).toEqual({
-    all: 10150, snmp: 9870 - 3 - 58, ping: 0, excluded: 280 + 3 + 58, building: 118,
+    all: 10156, snmp: 9870 - 3 - 58, ping: 0, excluded: 286 + 3 + 58, building: 118,
   })
   expect(counts.snmp + counts.ping + counts.excluded).toBe(counts.all)
 
   // With the Poly phones on Ping only they add up the same way: 42 of the phones are in the store.
   const pinged = deviceCounts(setOverride(mixed, 'poly-vvx', 'snmp', 'off'))
   expect(pinged).toEqual({
-    all: 10150, snmp: 9870 - 3 - 58 - 4988, ping: 4988, excluded: 280 + 3 + 58, building: 118,
+    all: 10156, snmp: 9870 - 3 - 58 - 4988, ping: 4988, excluded: 286 + 3 + 58, building: 118,
   })
   expect(pinged.snmp + pinged.ping + pinged.excluded).toBe(pinged.all)
 
@@ -566,14 +568,14 @@ test('pages the rows', () => {
   expect(PAGE_SIZE).toBe(50)
 
   const first = pageOf(rows, 1)
-  expect(first).toMatchObject({ page: 1, pages: 203, from: 1, to: 50 })
+  expect(first).toMatchObject({ page: 1, pages: 204, from: 1, to: 50 })
   expect(first.rows).toEqual(rows.slice(0, 50))
 
-  // 10,150 rows are 203 whole pages, so the last page is full.
+  // 10,156 rows are 203 whole pages and 6 more, so the last page holds the 6.
   const last = pageOf(rows, 999)
-  expect(last).toMatchObject({ page: 203, pages: 203, from: 10101, to: 10150 })
-  expect(last.rows).toEqual(rows.slice(10100))
-  expect(last.rows).toHaveLength(50)
+  expect(last).toMatchObject({ page: 204, pages: 204, from: 10151, to: 10156 })
+  expect(last.rows).toEqual(rows.slice(10150))
+  expect(last.rows).toHaveLength(6)
 
   // The 60 rows of a search are a page and a part of one.
   const kiosks = deviceRows(discovered(), 'kiosk', 'all')
@@ -659,5 +661,5 @@ test("a device in a cluster's Never scan is not found, so the Devices page has n
   const s = skipDiscovery(startDiscovery(configured))
   expect(deviceRows(s, 'NJ-SEC-DC02-PDU278', 'all')).toEqual([])
   expect(deviceRows(s, 'NJ-SEC-DC02-PDU277', 'all')).toHaveLength(1)
-  expect(deviceCounts(s)).toMatchObject({ all: 10150 - 32, excluded: 0 })
+  expect(deviceCounts(s)).toMatchObject({ all: 10156 - 32, excluded: 6 })
 })

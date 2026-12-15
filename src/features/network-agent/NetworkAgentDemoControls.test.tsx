@@ -261,7 +261,7 @@ test.each<[string, NetworkAgentState]>([
 })
 
 // "Add Acme Retail's exclusion rules" is step 4's control. The fill of step 2 sets no rule, so until this
-// button runs, the sample has no rule and monitors all 10,150 devices it finds.
+// button runs, the sample has no rule and monitors all 10,156 devices it finds.
 // It is off until setup has reached step 4, and it adds the two rules of that step once.
 test("Add Acme Retail's exclusion rules is off until step 4 is reached in setup, then adds the two rules once", async () => {
   const user = userEvent.setup()

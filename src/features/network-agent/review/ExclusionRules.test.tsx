@@ -26,7 +26,7 @@ function filled(sampleRules = false) {
   if (!sampleRules) updateState((s) => ({ ...s, review: { ...s.review, rules: [], nextRuleSeq: 1 } }))
 }
 
-// The same demo with discovery run to the end, so all 10,150 devices are found (the lab's 64, on the
+// The same demo with discovery run to the end, so all 10,156 devices are found (the lab's 64, on the
 // Never scan list, are not).
 function discovered(sampleRules = false) {
   filled(sampleRules)
@@ -382,7 +382,7 @@ test('a name no device has removes none and can still be added', async () => {
 })
 
 // The sample's two rules (filledSample), as the card shows them once discovery is done: each with the
-// devices it removes, which add up to the 280 of the 10,150 found that are not monitored. The card
+// devices it removes, which add up to the 280 of the 10,156 found that are not monitored. The card
 // has no line for anything set in step 2.
 test("lists the sample's two rules, each with what it removes", () => {
   discovered(true)
@@ -523,7 +523,7 @@ test('a rule is edited in place', async () => {
   expect(hostname).toHaveFocus()
   expect(screen.queryByRole('button', { name: `Remove ${PRINTERS}` })).not.toBeInTheDocument()
 
-  // Saved, the rule is the first still, as rule-1, with the count of its new value: none of the 10,150
+  // Saved, the rule is the first still, as rule-1, with the count of its new value: none of the 10,156
   // devices has "plotter" in its name, so the 38 printers are monitored again.
   await enter(user, hostname, 'plotter')
   await user.click(saveButton(PRINTERS))

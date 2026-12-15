@@ -25,8 +25,8 @@ const LEAD =
   "Exclude what you don't want monitored. Excluded devices stay excluded in later discoveries."
 // The count line, with the devices that answer SNMP and those that answer only ping, and under it the
 // line of what is monitored and what is excluded, which says so of ping only when any device is.
-const FOUND_LINE = 'Discovery found 10,692 devices · 10,150 answer SNMP · 542 answer ping only'
-const COUNT_LINE = '9,870 to monitor · 280 excluded'
+const FOUND_LINE = 'Discovery found 10,698 devices · 10,156 answer SNMP · 542 answer ping only'
+const COUNT_LINE = '9,870 to monitor · 286 excluded'
 // The count line is made of spans, one for each count, so a count is never parted from what it counts. It is
 // found by its whole text.
 const foundLine = (text = FOUND_LINE) =>
@@ -53,7 +53,7 @@ function sampled() {
   updateState(filledSample)
 }
 
-// The sample with discovery run to the end, so all 10,150 devices are found (the lab's 64, on the Never
+// The sample with discovery run to the end, so all 10,156 devices are found (the lab's 64, on the Never
 // scan list, are not), 280 of them excluded by the sample's two rules.
 function discovered() {
   sampled()
@@ -119,8 +119,8 @@ test('shows the count line, the rules and the devices', () => {
   expect(within(rows[0]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
     '', ROUTER_1, '10.10.24.1', 'Cisco', 'ISR4451-X', 'SNMPv3 user nr-poller', 'Monitored',
   ])
-  // The 542 devices that answer only ping follow the 10,150 that answer SNMP.
-  expect(screen.getByText('Showing 1–50 of 10,692')).toBeInTheDocument()
+  // The 542 devices that answer only ping follow the 10,156 that answer SNMP.
+  expect(screen.getByText('Showing 1–50 of 10,698')).toBeInTheDocument()
   expect(search()).toBeInTheDocument()
   expect(rangeBox()).toBeInTheDocument()
 })
@@ -167,7 +167,7 @@ const countRegion = () => foundLine().closest('[aria-live]') as HTMLElement
 test('the count line names the devices that answer only ping', () => {
   discovered()
   renderStep()
-  expect(foundLine('Discovery found 10,692 devices · 10,150 answer SNMP · 542 answer ping only'))
+  expect(foundLine('Discovery found 10,698 devices · 10,156 answer SNMP · 542 answer ping only'))
     .toBeInTheDocument()
   expect(screen.queryByText(/to monitor · \d[\d,]* excluded · /)).not.toBeInTheDocument()
 })
@@ -177,7 +177,7 @@ test('the count line names the devices that answer only ping', () => {
 test('each count of the count line keeps its words together', () => {
   discovered()
   renderStep()
-  for (const count of ['Discovery found 10,692 devices', '10,150 answer SNMP', '542 answer ping only']) {
+  for (const count of ['Discovery found 10,698 devices', '10,156 answer SNMP', '542 answer ping only']) {
     expect(screen.getByText(count)).toHaveStyle({ whiteSpace: 'nowrap' })
   }
 })
@@ -192,26 +192,26 @@ test('the count lines follow devices moved to ping only and those chosen from pi
   await user.click(box(ROUTER_2))
   await user.click(press('Ping only 2 selected'))
   expect(foundLine()).toBeInTheDocument()
-  expect(screen.getByText('9,870 to monitor · 280 excluded · 2 ping only')).toBeInTheDocument()
+  expect(screen.getByText('9,870 to monitor · 286 excluded · 2 ping only')).toBeInTheDocument()
 
   // One of those that answer only ping is chosen: it is one more to monitor, and one more ping only,
   // and the devices found and those that answer only ping do not move.
   await user.selectOptions(screen.getByLabelText('Show'), 'Answer only ping (542)')
   await user.click(screen.getAllByRole('button', { name: 'Monitor with ping only' })[0])
   expect(foundLine()).toBeInTheDocument()
-  expect(screen.getByText('9,871 to monitor · 280 excluded · 3 ping only')).toBeInTheDocument()
+  expect(screen.getByText('9,871 to monitor · 286 excluded · 3 ping only')).toBeInTheDocument()
 
   // Moved back, the router leaves the count.
   await user.selectOptions(screen.getByLabelText('Show'), 'Monitored (9,871)')
   await user.click(screen.getAllByRole('button', { name: 'SNMP again' })[0])
-  expect(screen.getByText('9,871 to monitor · 280 excluded · 2 ping only')).toBeInTheDocument()
+  expect(screen.getByText('9,871 to monitor · 286 excluded · 2 ping only')).toBeInTheDocument()
 
   // The device that was chosen is taken back: it is no longer monitored, and the lines are as they were
   // with the router still moved.
   await user.selectOptions(screen.getByLabelText('Show'), 'Answer only ping (542)')
   await user.click(screen.getByRole('button', { name: "Don't monitor" }))
   expect(foundLine()).toBeInTheDocument()
-  expect(screen.getByText('9,870 to monitor · 280 excluded · 1 ping only')).toBeInTheDocument()
+  expect(screen.getByText('9,870 to monitor · 286 excluded · 1 ping only')).toBeInTheDocument()
 })
 
 test('a device that answers only ping and is excluded by a rule is counted once, as excluded', async () => {
@@ -224,7 +224,7 @@ test('a device that answers only ping and is excluded by a rule is counted once,
   await enter(user, screen.getByLabelText('Hostname contains'), '10.10.2.199')
   await user.click(press('Add rule'))
   expect(foundLine()).toBeInTheDocument()
-  expect(screen.getByText('9,870 to monitor · 281 excluded')).toBeInTheDocument()
+  expect(screen.getByText('9,870 to monitor · 287 excluded')).toBeInTheDocument()
 })
 
 // Exclude and Include give no spoken confirmation of their own, so the lines that follow them are a
@@ -256,16 +256,16 @@ test('excluding updates the count lines at once', async () => {
   await user.click(box(ROUTER_1))
   await user.click(box(ROUTER_2))
   await user.click(press('Exclude 2 selected'))
-  says('9,868', '282')
+  says('9,868', '288')
   await user.click(press(`Include ${ROUTER_2}`))
-  says('9,869', '281')
+  says('9,869', '287')
 
   // A device a rule excludes says Excluded, and which rule in its tooltip, and included it is an exception
   // to the rule: monitored.
   await enter(user, search(), 'printer')
   expect(screen.getAllByTitle('Excluded by rule: hostname contains printer')).toHaveLength(38)
   await user.click(press(`Include ${PRINTER}`))
-  says('9,870', '280')
+  says('9,870', '286')
   expect(screen.getAllByTitle('Excluded by rule: hostname contains printer')).toHaveLength(37)
 
   // The monitored devices of a range, 232 of the 240 in it, selected together and excluded.
@@ -273,7 +273,7 @@ test('excluding updates the count lines at once', async () => {
   await enter(user, rangeBox(), '10.64.60.0/24')
   await user.click(press('Select'))
   await user.click(press('Exclude 232 selected'))
-  says('9,638', '512')
+  says('9,638', '518')
   expect(countRegion()).toBe(region)
 })
 
@@ -288,7 +288,7 @@ test('a rule added here is in the count line and in the table', async () => {
   await enter(user, screen.getByLabelText('Hostname contains'), 'kiosk')
   await user.click(press('Add rule'))
 
-  expect(countRegion()).toHaveTextContent('9,812 to monitor · 338 excluded')
+  expect(countRegion()).toHaveTextContent('9,812 to monitor · 344 excluded')
   expect(ruleLines()[2]).toBe('Hostname contains kiosk · removes 58 devices')
 
   // None of the kiosks is monitored now: the first page of them is all excluded by a rule.
@@ -329,7 +329,7 @@ test('Continue is always available', async () => {
   await enter(user, rangeBox(), '10.0.0.0/8')
   await user.click(press('Select'))
   await user.click(press('Exclude 9,870 selected'))
-  expect(screen.getByText('0 to monitor · 10,150 excluded')).toBeInTheDocument()
+  expect(screen.getByText('0 to monitor · 10,156 excluded')).toBeInTheDocument()
   expect(next).toBeEnabled()
   expect(next).not.toHaveAttribute('aria-describedby')
 
@@ -538,7 +538,7 @@ test("the count line is Production's as before with the Lab beside it", () => {
   // The Lab's 64 devices are on Production's Never scan list, so Production does not find them, and its
   // 4 switches are among the 9,870 it monitors, so nothing moves.
   expect(screen.getByText(COUNT_LINE)).toBeInTheDocument()
-  expect(screen.getByRole('option', { name: 'Excluded (280)' })).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'Excluded (286)' })).toBeInTheDocument()
   expect(screen.getByRole('option', { name: 'Monitored by more than one agent (6)' }))
     .toBeInTheDocument()
 })

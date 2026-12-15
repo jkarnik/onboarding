@@ -21,7 +21,7 @@ const PRODUCTION = 'Acme Retail – Production'
 const LAB = 'Acme Retail – Lab'
 
 // Production as the presenter's sample leaves it: live over the three /16 ranges, with the lab's
-// 10.10.30.0/24 on its Never scan list, so it finds 10,150 of the inventory's 10,214 devices (the lab's
+// 10.10.30.0/24 on its Never scan list, so it finds 10,156 of the inventory's 10,214 devices (the lab's
 // 64 are never found) and monitors 9,870 of them.
 const production = (): NetworkAgentState => liveOver(SAMPLE_TARGETS_TEXT, SAMPLE_NEVER_SCAN)
 

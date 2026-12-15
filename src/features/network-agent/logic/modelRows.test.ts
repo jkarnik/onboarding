@@ -4,6 +4,7 @@ import type { NetworkAgentState } from '../types'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { NO_PROFILE_MARK, modelRows, noProfileLine, noProfileModels } from './modelRows'
+import { NO_PROFILE_CAN_BE_BUILT } from './unidentified'
 import { saveCustomizedProfile } from './profileEditor'
 import { customizedOf, discovered, sampleReady } from './testStates'
 
@@ -12,13 +13,13 @@ beforeEach(() => localStorage.clear())
 const done = () => skipDiscovery(startDiscovery(sampleReady()))
 const rowOf = (s: NetworkAgentState, draft: string) => modelRows(s).find((r) => r.draft === draft)!
 
-test('32 models: the 3 with no profile first in pull request order, then the most devices first', () => {
+test('34 rows: the 3 models with no profile first in pull request order, the 2 kinds of device that cannot be identified, then the most devices first', () => {
   const rows = modelRows(done())
-  expect(rows.slice(0, 5).map((r) => [r.name, r.profile, r.devices.length])).toEqual([
+  expect([...rows.slice(0, 3), ...rows.slice(5, 7)].map((r) => [r.name, r.profile, r.devices.length])).toEqual([
     ['RUCKUS ICX 8200-48PF', NO_PROFILE_MARK, 48], ['Northlink LTE-200', NO_PROFILE_MARK, 30],
     ['Voltrix PDU-24', NO_PROFILE_MARK, 40], ['Poly VVX 450', 'Poly VVX phones · Standard', 5030],
     ['RUCKUS R650', 'Ruckus R-series access points · Standard', 720]])
-  expect([rows.length, rows.reduce((n, r) => n + r.devices.length, 0), noProfileModels(done())]).toEqual([32, 10150, 3])
+  expect([rows.length, rows.reduce((n, r) => n + r.devices.length, 0), noProfileModels(done())]).toEqual([34, 10156, 3])
   expect(rowOf(done(), 'ruckus-icx-8200-48pf').devices.slice(0, 3).map((d) => `${d.ip} ${d.hostname}`)).toEqual([
     '10.64.18.138 TX-AUS-STR165-SW1', '10.64.18.142 TX-AUS-STR165-SW2', '10.64.18.202 CA-LAX-STR166-SW1'])
   expect(NO_PROFILE_MARK).toBe('No profile · drafting one from an SNMP walk')
@@ -37,7 +38,7 @@ test('no rows before discovery starts, and fewer than all 32 after one tick', ()
   const count = modelRows(early).reduce((n, r) => n + r.devices.length, 0)
   expect(modelRows(early).length).toBeGreaterThan(0)
   expect(modelRows(early).length).toBeLessThan(32)
-  expect(count).toBeLessThan(10150)
+  expect(count).toBeLessThan(10156)
 })
 test('a customized standard profile shows as Local, with the name of the Local profile', () => {
   const s = saveCustomizedProfile(done(), 'ruckus-icx', customizedOf(113, 3))
@@ -64,4 +65,23 @@ test('the line counts 2 models once one merges, and every name is unique', () =>
   expect(noProfileLine(s)).toMatch(/^2 models have no profile\. For each, /)
   const names = modelRows(s).map((r) => r.name)
   expect(new Set(names).size).toBe(names.length)
+})
+
+// The devices discovery cannot identify are listed as rows of their own, one for each kind, with the
+// mark that no profile can be built, and after the three models whose profile is being drafted.
+test('the devices that cannot be identified are two more rows, "identity not resolved", after the drafted models', () => {
+  const rows = modelRows(done())
+  expect(rows).toHaveLength(34)
+  expect(rows.slice(3, 5).map((r) => [r.name, r.profile, r.devices.length, r.noProfile, r.draft, r.unresolved])).toEqual([
+    ['Identity not resolved · sysObjectID 0.0', NO_PROFILE_CAN_BE_BUILT, 3, false, null, true],
+    ['Identity not resolved · sysObjectID 1.3.6.1.4.1.8072.3.2.10', NO_PROFILE_CAN_BE_BUILT, 3, false, null, true],
+  ])
+  expect(rows.slice(3, 5).flatMap((r) => r.devices.map(({ hostname }) => hostname))).toEqual([
+    'NJ-SEC-DC02-ENV1', 'NJ-SEC-DC02-ENV2', 'NJ-SEC-DC02-ENV3',
+    'NY-NYC-HQ01-APPL1', 'NY-NYC-HQ01-APPL2', 'NY-NYC-HQ01-APPL3',
+  ])
+  expect(rows.filter((r) => r.unresolved)).toHaveLength(2)
+  expect(rows.reduce((n, r) => n + r.devices.length, 0)).toBe(10156)
+  // They carry no mark for a profile being drafted, so that line still counts 3.
+  expect(noProfileModels(done())).toBe(3)
 })

@@ -20,6 +20,7 @@ import { collectorPlan } from './plan'
 import { PING_RESPONDERS } from './pingResponders'
 import { profileRows } from './profiles'
 import { startSetup } from './setup'
+import { UNIDENTIFIED_DEVICES } from './unidentified'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, with its two
@@ -28,7 +29,7 @@ import { inTargets, ipToNumber, parseTargets } from './targets'
 const sampleReady = (): NetworkAgentState =>
   filledSample(connectInRegion(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so the 10,150 devices outside the Never scan list are
+// The same demo with discovery run to the end, so the 10,156 devices outside the Never scan list are
 // found: the 10,214 of the inventory less the lab's 64.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
@@ -218,7 +219,7 @@ test('a rule is edited in place, under the same id', () => {
   ])
   expect(out.review.nextRuleSeq).toBe(3) // the counter does not move
   expect(rulePreviews(out).map(({ removes }) => removes)).toEqual([38, 5030])
-  expect(excludeCounts(out)).toEqual({ found: 10150, monitored: 5082, excluded: 5068 })
+  expect(excludeCounts(out)).toEqual({ found: 10156, monitored: 5082, excluded: 5074 })
   // The state it was given is left alone, and nothing but the rule is touched.
   expect(s.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
   expect({ ...out, review: { ...out.review, rules: s.review.rules } }).toEqual(s)
@@ -240,7 +241,7 @@ test('an edit can change the kind, and the rule keeps its place among the others
   // names, which the kiosk rule has now as well as the 58 it had, and those in the Nevada Las Vegas
   // stores' 238 devices.
   expect(rulePreviews(out).map(({ removes }) => removes)).toEqual([38, 238, 60])
-  expect(excludeCounts(out)).toEqual({ found: 10150, monitored: 9814, excluded: 336 })
+  expect(excludeCounts(out)).toEqual({ found: 10156, monitored: 9814, excluded: 342 })
 })
 
 test('the rule being edited is not the same rule as itself', () => {
@@ -482,7 +483,7 @@ test('the sample rules exclude 280', () => {
     ['Hostname contains printer', 38],
     ['MAC vendor Axis Communications', 242],
   ])
-  expect(foundDevices(s)).toHaveLength(10150)
+  expect(foundDevices(s)).toHaveLength(10156)
   // 38 + 242 are out, and the 9,870 the rest of the sample is built on are monitored.
   expect(monitoredLoads(s)).toHaveLength(9870)
   // They are the first 9,870 of the inventory. Compared one by one, so a failure does not print them all.
@@ -509,8 +510,8 @@ test('the sample rules come with ids and a counter past them', () => {
 test('without the rules every device found is monitored', () => {
   const taken = ['rule-1', 'rule-2'].reduce(removeExclusionRule, discovered())
   expect(taken.review.rules).toEqual([])
-  expect(foundDevices(taken)).toHaveLength(10150)
-  expect(monitoredLoads(taken)).toHaveLength(10150)
+  expect(foundDevices(taken)).toHaveLength(10156)
+  expect(monitoredLoads(taken)).toHaveLength(10150) // the 6 that cannot be identified are not monitored
   expect(collectorPlan(taken)).toMatchObject({ devices: 10150 })
   // The cameras are monitored, so their profile is in the Profiles table.
   const cameras = profileRows(taken).find(({ name }) => name === 'Axis network cameras')
@@ -545,7 +546,7 @@ const lastRemoves = (s: NetworkAgentState): number | undefined => {
 }
 
 test('the sample excludes 280 and monitors 9,870', () => {
-  expect(excludeCounts(discovered())).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
+  expect(excludeCounts(discovered())).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
 })
 
 test('counts the devices found so far, and none before discovery starts', () => {
@@ -556,7 +557,7 @@ test('counts the devices found so far, and none before discovery starts', () => 
   const early = midway()
   const found = foundDevices(early).length
   expect(found).toBeGreaterThan(0)
-  expect(found).toBeLessThan(10150)
+  expect(found).toBeLessThan(10156)
   expect(excludeCounts(early)).toEqual({ found, monitored: found, excluded: 0 })
 })
 
@@ -570,7 +571,7 @@ test('excluding devices takes them out of the plan', () => {
   expect(collectorPlan(s)).toMatchObject({ devices: 9870 })
   expect(collectorPlan(out)).toMatchObject({ devices: 9865 })
   expect(monitoredLoads(out)).toHaveLength(9865)
-  expect(excludeCounts(out)).toEqual({ found: 10150, monitored: 9865, excluded: 285 })
+  expect(excludeCounts(out)).toEqual({ found: 10156, monitored: 9865, excluded: 291 })
   for (const id of five) expect(exclusionOf(out, device(id))).toEqual({ kind: 'you' })
   // They are out of the profiles too, and the rules' counts are as they were: no rule has them.
   expect(profileDevices(s)).toBe(9870)
@@ -595,7 +596,7 @@ test('including a rule-excluded device makes it an exception', () => {
   // The printer rule leaves it out of its count; the other rule, and the other printers, stay.
   expect(rulePreviews(out).map(({ removes }) => removes)).toEqual([37, 242])
   expect(exclusionOf(out, other)).toEqual({ kind: 'rule', rule: SAMPLE_EXCLUSION_RULES[0] })
-  expect(excludeCounts(out)).toEqual({ found: 10150, monitored: 9871, excluded: 279 })
+  expect(excludeCounts(out)).toEqual({ found: 10156, monitored: 9871, excluded: 285 })
   expect(collectorPlan(out)).toMatchObject({ devices: 9871 })
   expect(monitoredLoads(out).map(({ device: d }) => d.id)).toContain(printer.id)
   expect(profileDevices(out)).toBe(9871)
@@ -606,13 +607,13 @@ test('including a device you excluded takes it back', () => {
   const [id] = monitoredIds(s, 1)
   const gone = excludeDevices(s, [id])
   expect(exclusionOf(gone, device(id))).toEqual({ kind: 'you' })
-  expect(excludeCounts(gone)).toEqual({ found: 10150, monitored: 9869, excluded: 281 })
+  expect(excludeCounts(gone)).toEqual({ found: 10156, monitored: 9869, excluded: 287 })
 
   // No rule takes it, so there is no exception to make, and the review is as it was.
   const back = includeDevice(gone, id)
   expect(exclusionOf(back, device(id))).toEqual({ kind: 'monitored' })
   expect(back.review).toEqual(s.review)
-  expect(excludeCounts(back)).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
+  expect(excludeCounts(back)).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
 })
 
 test('including a device you excluded that a rule also excludes makes it an exception', () => {
@@ -623,7 +624,7 @@ test('including a device you excluded that a rule also excludes makes it an exce
   const yours = excludeDevices(s, [printer.id])
   expect(exclusionOf(yours, printer)).toEqual({ kind: 'you' })
   expect(rulePreviews(yours).map(({ removes }) => removes)).toEqual([37, 242])
-  expect(excludeCounts(yours)).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
+  expect(excludeCounts(yours)).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
 
   const back = includeDevice(yours, printer.id)
   expect(back.review).toMatchObject({ excluded: [], included: [printer.id] })
@@ -641,7 +642,7 @@ test('excluding an exception makes it excluded by you', () => {
   expect(exclusionOf(out, printer)).toEqual({ kind: 'you' })
   expect(excludingRule(out, printer)).toBeNull()
   // 280 are out again, but the rule counts 37 of them: this one is yours.
-  expect(excludeCounts(out)).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
+  expect(excludeCounts(out)).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
   expect(rulePreviews(out).map(({ removes }) => removes)).toEqual([37, 242])
 })
 
@@ -659,7 +660,7 @@ test('the excluded count is the devices exclusionOf says are not monitored', () 
   const kinds = foundDevices(s).map((device) => exclusionOf(s, device).kind)
   const tally = (kind: string) => kinds.filter((k) => k === kind).length
   expect(kinds.filter((kind) => kind !== 'monitored')).toHaveLength(excludeCounts(s).excluded)
-  expect(excludeCounts(s)).toEqual({ found: 10150, monitored: 9869, excluded: 281 })
+  expect(excludeCounts(s)).toEqual({ found: 10156, monitored: 9869, excluded: 287 })
   expect([tally('rule'), tally('you'), tally('monitored')]).toEqual([278, 3, 9869])
   // The rules' own counts leave out the exception and the two printers that are no longer theirs.
   expect(rulePreviews(s).map(({ removes }) => removes)).toEqual([36, 242])
@@ -688,7 +689,7 @@ test('an exception stays one when its rule is removed and added again', () => {
   const again = addExclusionRule(without, 'hostname', 'printer')
   expect(exclusionOf(again, printer)).toEqual({ kind: 'monitored' })
   expect(rulePreviews(again).map(({ removes }) => removes)).toEqual([242, 37])
-  expect(excludeCounts(again)).toEqual({ found: 10150, monitored: 9871, excluded: 279 })
+  expect(excludeCounts(again)).toEqual({ found: 10156, monitored: 9871, excluded: 285 })
 })
 
 test('an edited rule leaves the exceptions and the devices you excluded, as every rule does', () => {
@@ -715,7 +716,7 @@ test('280 excluded, then Include on 10, monitors 9,880 and plans for them', () =
   const out = ten.reduce(includeDevice, s)
 
   expect(out.review.included).toEqual([...ten].sort())
-  expect(excludeCounts(out)).toEqual({ found: 10150, monitored: 9880, excluded: 270 })
+  expect(excludeCounts(out)).toEqual({ found: 10156, monitored: 9880, excluded: 276 })
   expect(rulePreviews(out).map(({ removes }) => removes)).toEqual([28, 242])
   expect(collectorPlan(out)).toMatchObject({ devices: 9880 })
   expect(profileDevices(out)).toBe(9880)
@@ -795,7 +796,7 @@ test('an id in both lists is an exception, because the exceptions are asked firs
   }
 
   expect(exclusionOf(both, printer)).toEqual({ kind: 'monitored' })
-  expect(excludeCounts(both)).toEqual({ found: 10150, monitored: 9871, excluded: 279 })
+  expect(excludeCounts(both)).toEqual({ found: 10156, monitored: 9871, excluded: 285 })
 })
 
 // Only a rule, an exclusion by the customer or an exception takes a device out of monitoring: a device
@@ -814,7 +815,7 @@ test('the count of devices monitored is the number that are monitored', () => {
 
   const { monitored, excluded } = excludeCounts(s)
   expect(monitored).toBe(9870 - 2 + 1 - 58)
-  expect(excluded).toBe(10150 - monitored)
+  expect(excluded).toBe(10156 - monitored)
   expect(monitoredLoads(s)).toHaveLength(monitored)
   const counts = deviceCounts(s)
   expect(counts.snmp + counts.ping).toBe(monitored)
@@ -881,7 +882,7 @@ test("Add Acme Retail's exclusion rules is offered in step 4 during setup and ad
     { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
   ])
   expect(added.review.nextRuleSeq).toBe(3)
-  expect(excludeCounts(added)).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
+  expect(excludeCounts(added)).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
   expect(rulePreviews(added).map(({ removes }) => removes)).toEqual([38, 242])
   expect(atStep4.review.rules).toHaveLength(0) // the state that went in is not changed
   // Only the review slice moves.
@@ -1008,4 +1009,42 @@ test('Include passes over a device that answers only ping that nothing excludes,
   const waiting = addExclusionRule(startSetup(initialState()), 'hostname', inDc().ip)
   expect(includeDevice(waiting, id)).toBe(waiting)
   expect(includeDevice(s, 'dev-99999')).toBe(s)
+})
+
+// The devices discovery cannot identify (logic/unidentified.ts): found, because they answer SNMP, and
+// never monitored, because there is no profile to monitor them with. Nothing makes one monitored: not a
+// rule, not Include, and a customer who excludes one by hand changes nothing.
+const UNIDENTIFIED_IDS = UNIDENTIFIED_DEVICES.map(({ id }) => id)
+
+test('the devices discovery cannot identify are found and excluded, and the monitored count stays', () => {
+  const s = discovered()
+  expect(foundDevices(s).slice(-6).map(({ id }) => id)).toEqual(UNIDENTIFIED_IDS)
+  expect(excludeCounts(s)).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
+  expect(monitoredLoads(s)).toHaveLength(9870)
+  for (const device of UNIDENTIFIED_DEVICES) expect(exclusionOf(s, device)).toEqual({ kind: 'unidentified' })
+  // No rule counts them: the rules take what they took before, and the first rule that matches one by name
+  // finds none of them open.
+  expect(rulePreviews(s).map(({ removes }) => removes)).toEqual([38, 242])
+  expect(previewNewRule(s, 'hostname', 'APPL')).toBe(0)
+  expect(previewNewRule(s, 'hostname', 'ENV')).toBe(0)
+  expect(excludingRule(s, UNIDENTIFIED_DEVICES[0])).toBeNull()
+})
+
+test('nothing makes a device that cannot be identified monitored, or is kept of it', () => {
+  const s = discovered()
+  expect(excludeDevices(s, UNIDENTIFIED_IDS)).toBe(s)
+  expect(includeDevice(s, UNIDENTIFIED_IDS[0])).toBe(s)
+  const ruled = addExclusionRule(s, 'hostname', 'HQ01-APPL')
+  expect(exclusionOf(ruled, UNIDENTIFIED_DEVICES[0])).toEqual({ kind: 'unidentified' })
+  expect(rulePreviews(ruled).map(({ removes }) => removes)).toEqual([38, 242, 0])
+  expect(excludeCounts(ruled)).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
+  const exception: NetworkAgentState = { ...s, review: { ...s.review, included: [UNIDENTIFIED_IDS[0]] } }
+  expect(exclusionOf(exception, UNIDENTIFIED_DEVICES[0])).toEqual({ kind: 'unidentified' })
+  expect(excludeCounts(exception).monitored).toBe(9870)
+})
+
+test('the vendors to choose from are the owners of MAC blocks of devices that can be identified', () => {
+  const choices = macVendorChoices(discovered())
+  expect(choices.some(({ vendor }) => vendor === '')).toBe(false)
+  expect(choices.reduce((sum, { devices }) => sum + devices, 0)).toBe(10150)
 })

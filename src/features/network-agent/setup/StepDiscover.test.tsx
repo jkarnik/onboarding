@@ -32,9 +32,9 @@ const CONTINUE = 'Continue to Exclude devices'
 const STILL_RUNNING = 'Discovery is still running.'
 const START_FIRST = 'Start discovery in step 2 first.'
 const BUILDING_SUMMARY =
-  'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically'
+  'Discovery finished: 10,698 devices found · 10,156 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically'
 const BUILT_SUMMARY =
-  'Discovery finished: 10,692 devices found · 10,150 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically'
+  'Discovery finished: 10,698 devices found · 10,156 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically'
 const NOTHING_FOUND = 'No devices answered in these ranges.'
 // The line under the list by model, by how many models found so far have no profile.
 const RAISED = 'a pull request to the public profile library is raised automatically.'
@@ -172,7 +172,7 @@ test('the list by model is under the progress panel, with its line', () => {
   act(() => updateState(skipDiscovery))
   expect(line()?.textContent).toBe(THREE_MODELS)
   expect(heading('Found')).toBeInTheDocument()
-  expect(within(table()).getAllByRole('button', { expanded: false })).toHaveLength(32)
+  expect(within(table()).getAllByRole('button', { expanded: false })).toHaveLength(34)
 
   // The old list of the newest devices, and the line about drafts, are not on the step.
   expect(screen.queryByRole('table', { name: 'Devices found' })).not.toBeInTheDocument()

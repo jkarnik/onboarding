@@ -447,7 +447,7 @@ test('a live demo with no log starts it from the versions worked out, and the ed
   expect(whats(edited)).toEqual([
     'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
     // The lab is on the sample's Never scan list, so it is never found.
-    'Discovered 10,150 devices',
+    'Discovered 10,156 devices',
     ...SAMPLE_RULE_VERSIONS,
     'Started monitoring',
     'Stopped collecting syslog',

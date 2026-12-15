@@ -381,7 +381,7 @@ test("Production's fill puts the lab, and Data center's UPS and PDUs, on Never s
   const simple = fillSampleMonitor(connectAgentNow(started))
   expect(simple.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
   const foundSimple = foundDevices(skipDiscovery(startDiscovery(simple)))
-  expect(foundSimple).toHaveLength(inventory.length - 64)
+  expect(foundSimple).toHaveLength(inventory.length - 64 + 6) // and the 6 devices discovery cannot identify
   expect(foundSimple.filter((d) => d.ip.startsWith('10.10.30.'))).toEqual([])
 
   // An advanced setup: the same Never scan, and Data center's own list holds its 50 UPS and 32 PDUs, so
@@ -395,7 +395,7 @@ test("Production's fill puts the lab, and Data center's UPS and PDUs, on Never s
   const dataCenterNever = neverScanned(DATA_CENTER_NEVER_SCAN)
   expect(dataCenterNever).toHaveLength(82)
   const foundAdvanced = foundDevices(skipDiscovery(startDiscovery(advancedFill))).map((d) => d.id)
-  expect(foundAdvanced).toHaveLength(inventory.length - 64 - 82)
+  expect(foundAdvanced).toHaveLength(inventory.length - 64 - 82 + 6) // and the 6 that cannot be identified
   for (const id of [...dataCenterNever, ...labDevices.map((d) => d.id)]) expect(foundAdvanced).not.toContain(id)
 
   // The Lab's fill (any setup but the first) leaves Never scan empty, even over a list that was typed,
@@ -442,11 +442,11 @@ test("a step 2 filled in changes nothing, whatever step 4 holds", () => {
   expect(fillSampleMonitor(ruled)).toBe(ruled)
 })
 
-test('after the fill alone discovery leaves 10,150 devices to monitor', () => {
+test('after the fill alone discovery finds 10,156 devices and leaves 10,150 to monitor', () => {
   // The 64 devices of 10.10.30.0/24 are never scanned, so never found; the printers and the cameras are monitored until step 4.
   const found = skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(started))))
 
-  expect(excludeCounts(found)).toEqual({ found: 10150, monitored: 10150, excluded: 0 })
+  expect(excludeCounts(found)).toEqual({ found: 10156, monitored: 10150, excluded: 6 })
 })
 
 const NOT_A_TARGET = 'Not an IP address, CIDR range or start–end range'

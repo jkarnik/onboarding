@@ -74,13 +74,13 @@ const fleet = byMode((mode) => settle(startRoles(settle(addEveryMachine(ruled(mo
 
 // ---- Simple ----
 
-test('simple: the fill alone never scans the lab (64), so it finds and monitors 10,150 of the 10,214 devices', () => {
+test('simple: the fill alone never scans the lab (64), so it finds 10,156 devices and monitors the 10,150 it can identify', () => {
   const s = discovered('simple')
 
   expect(s.monitor.neverScanText).toBe(SAMPLE_NEVER_SCAN)
   expect(s.review.rules).toEqual([])
-  expect(excludeCounts(s)).toEqual({ found: 10150, monitored: 10150, excluded: 0 })
-  expect(foundDevices(s)).toHaveLength(10150)
+  expect(excludeCounts(s)).toEqual({ found: 10156, monitored: 10150, excluded: 6 })
+  expect(foundDevices(s)).toHaveLength(10156)
   expect(monitoredDevices(s)).toBe(10150)
   // The 64 are in the inventory, in 10.10.30.0/24, and none of them is found.
   const lab = buildInventory().filter(({ ip }) => ip.startsWith('10.10.30.'))
@@ -100,7 +100,7 @@ test("simple: Add Acme Retail's exclusion rules waits for step 4, then takes the
   expect(rulePreviews(s).map(({ rule, removes }) => [rule.value, removes])).toEqual([
     ['printer', 38], ['Axis Communications', 242],
   ])
-  expect(excludeCounts(s)).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
+  expect(excludeCounts(s)).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
   expect(monitoredDevices(s)).toBe(9870)
 }, SLOW)
 
@@ -144,9 +144,9 @@ test('simple: monitoring the 542 devices that answer only ping and moving 58 PDU
 
   // Step 4 still counts the 9,870 that answer SNMP, and the Ping only row has 600: the 542 and the
   // 58, which come off SNMP polling (9,870 less 58). Monitored is the 9,870 and the 542 together.
-  expect(excludeCounts(pinged)).toEqual({ found: 10150, monitored: 9870, excluded: 280 })
+  expect(excludeCounts(pinged)).toEqual({ found: 10156, monitored: 9870, excluded: 286 })
   expect(monitoredDevices(pinged)).toBe(10412)
-  expect(excludeLineCounts(pinged)).toMatchObject({ monitored: 10412, excluded: 280, pingOnly: 600 })
+  expect(excludeLineCounts(pinged)).toMatchObject({ monitored: 10412, excluded: 286, pingOnly: 600 })
   const rows = provisionRows(pinged).map(({ role, load, machines }) => [role, load, machines])
   expect(rows).toEqual([
     ['snmp', '9,812 devices', '12'],
@@ -176,7 +176,7 @@ const inventoryIn = (text: string) => {
 const [DC_UPS_LINE, DC_PDU_LINE] = DATA_CENTER_NEVER_SCAN.split('\n')
 const NEVER_SCANNED = (): ReturnType<typeof inventoryIn> => inventoryIn(DATA_CENTER_NEVER_SCAN)
 
-test("advanced: Data center's Never scan keeps its 50 UPS units and 32 PDUs from discovery, which finds 10,068 devices", () => {
+test("advanced: Data center's Never scan keeps its 50 UPS units and 32 PDUs from discovery, which finds 10,074 devices", () => {
   const s = discovered('advanced')
   const neverScanned = NEVER_SCANNED()
 
@@ -188,19 +188,20 @@ test("advanced: Data center's Never scan keeps its 50 UPS units and 32 PDUs from
   )
   expect(neverScanned).toHaveLength(82)
   expect(inventoryIn(DATA_CENTER.targetsText)).toHaveLength(2280)
-  // The lab's 64 are never scanned either (the setup's Never scan), so 10,214 less 64 and 82.
-  expect(foundDevices(s)).toHaveLength(10068)
+  // The lab's 64 are never scanned either (the setup's Never scan), so 10,214 less 64 and 82, and the 6
+  // devices discovery cannot identify, which sit outside every Never scan list.
+  expect(foundDevices(s)).toHaveLength(10074)
   const found = new Set(idsOf(foundDevices(s)))
   expect(neverScanned.filter(({ id }) => found.has(id))).toEqual([])
   expect(inventoryIn(SAMPLE_NEVER_SCAN).filter(({ id }) => found.has(id))).toEqual([])
-  // Nothing found is excluded before step 4's rules.
-  expect(excludeCounts(s)).toEqual({ found: 10068, monitored: 10068, excluded: 0 })
+  // Nothing found is excluded before step 4's rules, but the 6 that cannot be identified.
+  expect(excludeCounts(s)).toEqual({ found: 10074, monitored: 10068, excluded: 6 })
 }, SLOW)
 
 test('advanced: 280 excluded by the two rules, and 9,788 monitored', () => {
   const s = ruled('advanced')
 
-  expect(excludeCounts(s)).toEqual({ found: 10068, monitored: 9788, excluded: 280 })
+  expect(excludeCounts(s)).toEqual({ found: 10074, monitored: 9788, excluded: 286 })
   expect(monitoredDevices(s)).toBe(9788)
   expect(rulePreviews(s).map(({ rule, removes }) => [rule.value, removes])).toEqual([
     ['printer', 38], ['Axis Communications', 242],

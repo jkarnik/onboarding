@@ -22,6 +22,7 @@ import { stepIndex } from './setup'
 import { machineName } from './setupNames'
 import { answerCounts, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
+import { IDENTITY_NOT_RESOLVED, UNIDENTIFIED_DEVICES, isUnidentified } from './unidentified'
 
 // Step 3, "Discover": a simulated discovery of the Acme Retail network, about an hour and a half of
 // work shown in half a minute. Only the progress is saved (see DiscoveryState in types.ts). Which
@@ -68,7 +69,10 @@ interface Scope {
   totalTicks: number
   /** The inventory devices the scan visits (scopeRuns) that answer to a credential, in inventory order. */
   devices: ReadonlyArray<Readonly<Device>>
-  /** `unrecognizedIn[n]` is how many of the first n devices are of a model with no profile. */
+  /**
+   * `unrecognizedIn[n]` is how many of the first n devices are of a model with no profile, or are devices
+   * discovery cannot identify at all.
+   */
   unrecognizedIn: Uint32Array
   /**
    * The different models with no profile that the devices are of, each once. Their number is how many
@@ -88,13 +92,22 @@ interface Scope {
   separateNetworks: string[]
 }
 
-// The address of each inventory device as a number, in inventory order. The inventory never
-// changes, so this is worked out once.
+// The devices a scan can find by SNMP, in the order it finds them: the inventory, then the devices it
+// cannot identify (logic/unidentified.ts), which answer SNMP too. Fixed, so worked out once.
+let scannable: ReadonlyArray<Readonly<Device>> | null = null
+
+function scannableDevices(): ReadonlyArray<Readonly<Device>> {
+  if (scannable === null) scannable = [...buildInventory(), ...UNIDENTIFIED_DEVICES]
+  return scannable
+}
+
+// The address of each of those devices as a number, in the same order. The devices never change, so
+// this is worked out once.
 let inventoryAddresses: number[] | null = null
 
 function addressesOfInventory(): number[] {
   if (inventoryAddresses === null) {
-    inventoryAddresses = buildInventory().map((device) => ipToNumber(device.ip) ?? -1)
+    inventoryAddresses = scannableDevices().map((device) => ipToNumber(device.ip) ?? -1)
   }
   return inventoryAddresses
 }
@@ -130,7 +143,8 @@ type DevicesPart = Pick<Scope, 'devices' | 'unrecognizedIn' | 'newModels'>
 function devicesPart(devices: ReadonlyArray<Readonly<Device>>): DevicesPart {
   const unrecognizedIn = new Uint32Array(devices.length + 1)
   devices.forEach((device, i) => {
-    unrecognizedIn[i + 1] = unrecognizedIn[i] + (device.draftModelId === null ? 0 : 1)
+    const unrecognized = device.draftModelId !== null || isUnidentified(device)
+    unrecognizedIn[i + 1] = unrecognizedIn[i] + (unrecognized ? 1 : 0)
   })
   const models = new Set(devices.map((device) => device.draftModelId).filter((id) => id !== null))
   return { devices, unrecognizedIn, newModels: [...models] }
@@ -161,7 +175,7 @@ function buildScope(snapshot: DiscoverySnapshot): Scope {
   const targets = parseTargets(snapshot.targetsText).entries
   const scanned = scannedRuns(targets, parseTargets(snapshot.neverScanText).entries, clusters)
   const addresses = addressesOfInventory()
-  const devices = buildInventory().filter(
+  const devices = scannableDevices().filter(
     (device, i) =>
       inRuns(scanned, addresses[i]) && answersToCredential(device, addresses[i], snapshot, clusters),
   )
@@ -552,6 +566,7 @@ export function isMerged(progress: DraftProgress): boolean {
 // automatically" until the model is monitoring with its draft, and the draft's name from then on,
 // "(draft)" included until the draft's pull request merges and the profile is a standard one.
 export function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentState['drafts']): string {
+  if (isUnidentified(device)) return IDENTITY_NOT_RESOLVED
   if (device.profileId !== null) return PROFILE_NAMES.get(device.profileId) ?? device.profileId
   const model = device.draftModelId
   if (model === null || drafts[model].stage !== 'monitoring') return BUILDING_PROFILE
@@ -661,7 +676,7 @@ function withBaselineKept(
   const scanned = scopeRuns(snapshot)
   const inScope = new Set(scope.devices.map(({ id }) => id))
   const addresses = addressesOfInventory()
-  const devices = buildInventory().filter(
+  const devices = scannableDevices().filter(
     (device, i) => inScope.has(device.id) || (found.has(device.id) && inRuns(scanned, addresses[i])),
   )
   const result = devices.length === scope.devices.length ? scope : { ...scope, ...devicesPart(devices) }

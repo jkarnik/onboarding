@@ -11,6 +11,7 @@ import { profilePolling } from './polling'
 import { profileIdOf } from './profiles'
 import { answeredToNow } from './secretAccess'
 import type { AlsoBy } from './sharedDevices'
+import { CANT_IDENTIFY } from './unidentified'
 
 // Step 4's table of devices: a row for each device discovery has found, in the order it found them,
 // searched and filtered by Show. Nothing here is saved. A row says who excludes its device by
@@ -58,7 +59,9 @@ export interface ExcludeRow {
   vendor: string
   model: string
   kind: 'snmp' | 'ping-responder'
-  status: 'monitored' | 'rule' | 'you' | 'ping-you' | 'ping-profile' | 'ping-added' | 'not-monitored'
+  status:
+    | 'monitored' | 'rule' | 'you' | 'unidentified' | 'ping-you' | 'ping-profile' | 'ping-added'
+    | 'not-monitored'
   statusWord: StatusWord
   statusText: string
   alsoBy: string | null
@@ -74,7 +77,7 @@ export type StatusWord = 'Monitored' | 'Excluded' | 'Not monitored'
 // The word for a status: the two that exclude say Excluded, an unchosen device that answers only ping says
 // that it is not monitored, and every other, ping only included, says Monitored.
 function statusWordOf(status: ExcludeRow['status']): StatusWord {
-  if (status === 'rule' || status === 'you') return 'Excluded'
+  if (status === 'rule' || status === 'you' || status === 'unidentified') return 'Excluded'
   return status === 'not-monitored' ? 'Not monitored' : 'Monitored'
 }
 
@@ -89,6 +92,8 @@ function excludedText(exclusion: Exclude<DeviceExclusion, { kind: 'monitored' }>
       return `Excluded by rule: ${ruleText(exclusion.rule)}`
     case 'you':
       return 'Excluded by you'
+    case 'unidentified':
+      return CANT_IDENTIFY
   }
 }
 
@@ -137,8 +142,7 @@ function statusOf(
 ): Pick<ExcludeRow, 'status' | 'statusText' | 'alsoBy'> {
   const exclusion = exclusionOf(s, subject)
   if (exclusion.kind !== 'monitored') {
-    const status = exclusion.kind === 'you' ? 'you' : 'rule'
-    return { status, statusText: excludedText(exclusion), alsoBy: null }
+    return { status: exclusion.kind, statusText: excludedText(exclusion), alsoBy: null }
   }
   const how = monitoring(s, device, subject.id)
   const others = how.status === 'not-monitored' ? undefined : alsoBy.get(subject.id)
@@ -198,8 +202,10 @@ function responderRowOf(s: NetworkAgentState, responder: Readonly<PingResponder>
   }
 }
 
-// An excluded row: excluded by a rule or by the customer, whatever else is true of it.
-const isExcluded = (row: ExcludeRow): boolean => row.status === 'rule' || row.status === 'you'
+// An excluded row: excluded by a rule or by the customer, or a device discovery cannot identify, whatever
+// else is true of it.
+const isExcluded = (row: ExcludeRow): boolean =>
+  row.status === 'rule' || row.status === 'you' || row.status === 'unidentified'
 
 // What each choice of "Show" keeps. Built as a record keyed by the type, so a choice added to the
 // type and left out of the record fails to compile, and the choices are listed from it. Monitored and

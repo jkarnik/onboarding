@@ -7,6 +7,7 @@ import { buildInventory, type Device } from './inventory'
 import { oncePerState } from './memo'
 import { PING_RESPONDERS, type PingResponder } from './pingResponders'
 import { isStepReachable } from './setup'
+import { isUnidentified } from './unidentified'
 
 // The exclusion rules of step 4: a customer takes devices out of monitoring by MAC vendor or by a part
 // of the hostname, and each rule shows how many devices it removes. The rules are
@@ -20,6 +21,10 @@ import { isStepReachable } from './setup'
 // One list holds all the rules, all made in step 4 once the devices are found. Step 2 has no exclusion
 // of its own: what a customer never wants touched goes on the Never scan list, and discovery does not
 // find it at all.
+//
+// A device discovery cannot identify (logic/unidentified.ts) has no profile, so nothing makes it
+// monitored: it is excluded before anything else is asked, whatever the rules say and whatever the
+// customer chose, and no rule counts it.
 //
 // The customer also decides about single devices, and what they decide comes before the rules. They
 // exclude a device themselves ("Excluded by you"), and they include a device a rule excludes, which
@@ -210,7 +215,8 @@ const decisionsOf = oncePerState(
 
 // What the rules and the customer's decisions do to the devices found, worked out in one pass over
 // them. `found` is how many there are, and `monitored` how many of them are monitored: the ones no
-// rule removes and the customer did not exclude, and the exceptions to the rules. `removes` is, for
+// rule removes and the customer did not exclude, and the exceptions to the rules, and none of the
+// devices discovery cannot identify, which are found and never monitored. `removes` is, for
 // each rule in the list, the found devices it removes: those it is the first to match, less the
 // exceptions and the devices the customer excluded, which no rule counts. `ruleIndexOf` has an
 // entry for every found device, when there are rules: the place in the list of the first rule that
@@ -230,10 +236,11 @@ function computeMatching(s: NetworkAgentState): Matching {
   const { rules } = s.review
   const { excluded, included } = decisionsOf(s)
   const found = foundDevices(s)
-  // Nothing to decide with: every device found is monitored, and a rule added now could take any.
+  // Nothing to decide with: every device found that has a profile is monitored, and a rule added now
+  // could take any.
   if (rules.length === 0 && excluded.size === 0 && included.size === 0) {
-    const all = found.length
-    return { found: all, monitored: all, removes: [], ruleIndexOf: new Map(), open: found }
+    const open = found.filter((device) => !isUnidentified(device))
+    return { found: found.length, monitored: open.length, removes: [], ruleIndexOf: new Map(), open }
   }
   const matchers = rules.map((rule) => matcherFor(rule.kind, rule.value))
   const removes = rules.map(() => 0)
@@ -241,6 +248,8 @@ function computeMatching(s: NetworkAgentState): Matching {
   const open: RuleTarget[] = []
   let monitored = 0
   for (const device of found) {
+    // A device that cannot be identified is out whatever else is asked, and no rule counts it.
+    if (isUnidentified(device)) continue
     const index = matchers.findIndex((matches) => matches(device))
     ruleIndexOf.set(device.id, index)
     // The same order as exclusionOf: an exception first, then a device the customer excluded, which
@@ -271,22 +280,27 @@ function matchingRule(s: NetworkAgentState, device: RuleTarget): ExclusionRule |
 }
 
 // Whether a device is monitored as far as exclusions go, and if it is not, who excluded it: a rule
-// (`rule`, the first that matches it) or the customer (`you`). The answers are shared, so they are
-// read-only.
+// (`rule`, the first that matches it), the customer (`you`), or nobody: it is a device discovery cannot
+// identify (`unidentified`), which has no profile to be monitored with. The answers are shared, so they
+// are read-only.
 export type DeviceExclusion =
   | Readonly<{ kind: 'monitored' }>
   | Readonly<{ kind: 'rule'; rule: ExclusionRule }>
   | Readonly<{ kind: 'you' }>
+  | Readonly<{ kind: 'unidentified' }>
 
 const MONITORED: DeviceExclusion = { kind: 'monitored' }
 const BY_YOU: DeviceExclusion = { kind: 'you' }
+const UNIDENTIFIED: DeviceExclusion = { kind: 'unidentified' }
 
-// Who excludes a device, the first of these that applies: the customer included it, as an exception
-// to the rules, so it is monitored; the customer excluded it; a rule matches it, and the first rule
-// that does excludes it; and none of that, so it is monitored. What the customer decided comes before
+// Who excludes a device, the first of these that applies: discovery cannot identify it, so no profile
+// can monitor it; the customer included it, as an exception to the rules, so it is monitored; the
+// customer excluded it; a rule matches it, and the first rule that does excludes it; and none of that,
+// so it is monitored. What the customer decided comes before
 // the rules, and an exception before an exclusion, though the reducers never leave an id in both
 // lists. This is the one place that says so: the table, the loads and the profiles ask here.
 export function exclusionOf(s: NetworkAgentState, device: RuleTarget): DeviceExclusion {
+  if (isUnidentified(device)) return UNIDENTIFIED
   const { excluded, included } = decisionsOf(s)
   if (included.has(device.id)) return MONITORED
   if (excluded.has(device.id)) return BY_YOU
@@ -343,9 +357,12 @@ export function excludeCounts(
 // is excluded by the customer too, so it stays out if its rule goes. An id that is none of the
 // devices found is passed over, since only a device that is found can be selected. The list stays
 // sorted and holds each id once, so the order of the clicks leaves no trace in the save. The very
-// state comes back when no device would change.
+// state comes back when no device would change. A device discovery cannot identify is passed over: it is
+// excluded already, and no choice of the customer's is kept of it.
 export function excludeDevices(s: NetworkAgentState, ids: readonly string[]): NetworkAgentState {
-  const found = new Set(foundDevices(s).map((device) => device.id))
+  const found = new Set(
+    foundDevices(s).filter((device) => !isUnidentified(device)).map((device) => device.id),
+  )
   const { excluded, included } = decisionsOf(s)
   const chosen = new Set(ids.filter((id) => found.has(id)))
   const adding = [...chosen].filter((id) => !excluded.has(id))
@@ -374,8 +391,10 @@ const responderTarget = ({ id, ip }: Readonly<PingResponder>): RuleTarget =>
 // The device is one found by SNMP (foundDevices) or one found that answers only ping
 // (pingRespondersFound), which a rule may exclude as well, and which is not monitored when it is
 // included until the customer chooses it. An id that is none of the devices found is passed over, and
-// so is a device that nothing excludes. The very state comes back when nothing would change.
+// so is a device that nothing excludes, and so is a device discovery cannot identify, which has no
+// profile to be monitored with. The very state comes back when nothing would change.
 export function includeDevice(s: NetworkAgentState, id: string): NetworkAgentState {
+  if (isUnidentified({ id })) return s
   const found = foundDevices(s).find((device) => device.id === id)
   const responder = found === undefined ? pingRespondersFound(s).find((r) => r.id === id) : undefined
   const device: RuleTarget | undefined = found ?? (responder && responderTarget(responder))
@@ -466,6 +485,8 @@ function computeVendorChoices(
 ): ReadonlyArray<Readonly<{ vendor: string; devices: number }>> {
   const counts = new Map<string, number>()
   for (const device of foundDevices(s)) {
+    // A device discovery cannot identify has no vendor to make a rule of.
+    if (isUnidentified(device)) continue
     const vendor = macVendorOf(device)
     counts.set(vendor, (counts.get(vendor) ?? 0) + 1)
   }

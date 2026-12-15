@@ -19,7 +19,7 @@ import { connectInRegion, filledSample, pollEvery } from './testStates'
 const sampleReady = (): NetworkAgentState =>
   filledSample(connectInRegion(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so the 10,150 devices outside the lab (never scanned)
+// The same demo with discovery run to the end, so the 10,156 devices outside the lab (never scanned)
 // are found. The sample's rules exclude the last 280 of them, so 9,870 are monitored.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
@@ -92,7 +92,7 @@ test('only the devices found so far have a load, none before discovery starts', 
   for (let i = 0; i < 30; i++) s = advanceDiscovery(s)
   const found = foundDevices(s)
   expect(found.length).toBeGreaterThan(0)
-  expect(found.length).toBeLessThan(10150)
+  expect(found.length).toBeLessThan(10156)
   expect(monitoredLoads(s).map(({ device }) => device.id)).toEqual(found.map((d) => d.id))
 })
 

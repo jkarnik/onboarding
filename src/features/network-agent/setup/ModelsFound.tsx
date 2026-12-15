@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
+import { Modal } from '../../../components/ui/Modal'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import { discoveryView, standardNameOf } from '../logic/discovery'
@@ -11,6 +12,7 @@ import { modelRows, noProfileLine } from '../logic/modelRows'
 import type { ModelRow } from '../logic/modelRows'
 import { setupPath } from '../logic/setup'
 import { countOf, formatCount, ipToNumber } from '../logic/targets'
+import { CANT_IDENTIFY, snmpwalkOf } from '../logic/unidentified'
 import { HeaderRow } from '../overview/HeaderRow'
 import { CELL, MUTED, TABLE_BOX, tableStyle } from '../overview/tableStyles'
 
@@ -87,6 +89,24 @@ const HOSTNAME: CSSProperties = { overflowWrap: 'anywhere' }
 
 const ACTIONS: CSSProperties = { marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 8 }
 
+// The error under the name of a row of devices that cannot be identified, in the amber of the mark that a
+// model has no profile, and the sample snmpwalk output in the panel, in the text of a terminal.
+const ERROR: CSSProperties = { margin: '0 0 8px', color: 'var(--amber)', fontSize: 13 }
+
+const WALK: CSSProperties = {
+  margin: '12px 0 0', padding: 12, overflowX: 'auto', fontSize: 12, lineHeight: 1.5,
+  background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+}
+
+// A device's line in the list of a row of devices that cannot be identified: its address and hostname as
+// the others have them, and the link to its snmpwalk output at the end.
+const DEVICE_WITH_LINK: CSSProperties = { ...DEVICE, gridTemplateColumns: '9em 1fr auto', alignItems: 'baseline' }
+
+// The link: a button that opens a panel, in the look of a link, as its words are.
+const LINK: CSSProperties = {
+  padding: 0, border: 'none', background: 'none', color: 'var(--blue)', font: 'inherit',
+  textDecoration: 'underline', cursor: 'pointer', whiteSpace: 'nowrap',
+}
 // The devices of a model by address and then hostname, which is not the order they were found in.
 // An address is compared as the number it stands for, so 10.10.18.9 comes before 10.10.18.19; one
 // that is not an address comes last.
@@ -102,18 +122,36 @@ function byAddress(devices: ReadonlyArray<Readonly<Device>>): ReadonlyArray<Read
 function RowDetails({ row, shown, onMore }: { row: ModelRow; shown: number; onMore: () => void }) {
   const navigate = useNavigate()
   const devices = useMemo(() => byAddress(row.devices), [row.devices])
+  const [walked, setWalked] = useState<Readonly<Device> | null>(null)
   const left = devices.length - shown
   const draft = row.draft
   return (
     <>
+      {row.unresolved && <p style={ERROR}>{CANT_IDENTIFY}</p>}
       <ul aria-label={`Devices of ${row.name}`} style={DEVICE_LIST}>
         {devices.slice(0, shown).map((device) => (
-          <li key={device.id} style={DEVICE}>
+          <li key={device.id} style={row.unresolved ? DEVICE_WITH_LINK : DEVICE}>
             <span>{device.ip}</span>
             <span style={HOSTNAME}>{device.hostname}</span>
+            {row.unresolved && (
+              <button
+                type="button"
+                aria-label={`View snmpwalk output of ${device.hostname}`}
+                onClick={() => setWalked(device)}
+                style={LINK}
+              >
+                View snmpwalk output
+              </button>
+            )}
           </li>
         ))}
       </ul>
+      {walked !== null && (
+        <Modal open title={`snmpwalk output · ${walked.hostname} (${walked.ip})`} onClose={() => setWalked(null)}>
+          <p style={{ ...ERROR, fontSize: 14 }}>{CANT_IDENTIFY}</p>
+          <pre style={WALK}>{snmpwalkOf(walked).join('\n')}</pre>
+        </Modal>
+      )}
       {(left > 0 || draft !== null) && (
         <div style={ACTIONS}>
           {left > 0 && (
@@ -166,7 +204,7 @@ function ModelBody(props: {
             {row.name}
           </button>
         </td>
-        <td style={row.noProfile ? { ...CELL, color: 'var(--amber)' } : CELL}>{row.profile}</td>
+        <td style={row.noProfile || row.unresolved ? { ...CELL, color: 'var(--amber)' } : CELL}>{row.profile}</td>
         <td style={DEVICES}>{countOf(row.devices.length, 'device')}</td>
       </tr>
       {open && (

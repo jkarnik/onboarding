@@ -17,6 +17,7 @@ export type DeviceCategory =
   | 'ip-phone'
   | 'printer'
   | 'camera'
+  | 'unknown'
 
 export interface ProfileDef {
   id: string

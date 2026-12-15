@@ -68,15 +68,16 @@ test('one row per model, the drafts first with their mark', () => {
   renderList(finished())
 
   const buttons = within(table()).getAllByRole('button')
-  expect(buttons).toHaveLength(32)
+  // The 32 models, and the 2 kinds of device that cannot be identified.
+  expect(buttons).toHaveLength(34)
   expect(buttons[0]).toHaveAccessibleName(ICX)
   expect(buttons[0]).toHaveAttribute('aria-expanded', 'false')
   expect(within(buttons[0]).getByText('▸')).toHaveAttribute('aria-hidden', 'true')
-  expect(bodies()).toHaveLength(32)
+  expect(bodies()).toHaveLength(34)
   const first = within(bodies()[0])
   expect(first.getByText(NO_PROFILE_MARK)).toHaveStyle({ color: 'var(--amber)' })
   expect(first.getByText('48 devices')).toBeInTheDocument()
-  const poly = within(bodies()[3])
+  const poly = within(bodies()[5])
   expect(poly.getByText('Poly VVX phones · Standard')).not.toHaveStyle({ color: 'var(--amber)' })
   expect(poly.getByText('5,030 devices')).toBeInTheDocument()
   expect(poly.queryByText(NO_PROFILE_MARK)).not.toBeInTheDocument()
@@ -238,7 +239,7 @@ test('closing a row and opening it again keeps the devices it showed', async () 
 test('the line under the list, the heading and the empty texts', () => {
   const done = renderList(finished())
   expect(screen.getByRole('heading', { level: 3, name: 'Found' })).toBeInTheDocument()
-  expect(screen.getByText('10,150 devices')).toBeInTheDocument()
+  expect(screen.getByText('10,156 devices')).toBeInTheDocument()
   expect(screen.getByText(THREE_MODELS)).toBeInTheDocument()
   done.unmount()
 
@@ -263,3 +264,75 @@ test('the line under the list, the heading and the empty texts', () => {
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   expect(screen.queryByText(/have no profile|has no profile/)).not.toBeInTheDocument()
 })
+
+// The devices discovery cannot identify are rows of their own, "Identity not resolved", each with the answer
+// that matched no profile. Each device has a link to its snmpwalk output, and the error says what to do.
+const NET_SNMP_ROW = 'Identity not resolved · sysObjectID 1.3.6.1.4.1.8072.3.2.10'
+const ZERO_OID_ROW = 'Identity not resolved · sysObjectID 0.0'
+const CANT_IDENTIFY =
+  "We couldn't identify these devices, so we can't build a profile for them. Send the snmpwalk output " +
+  'to your Account Executive along with the device Vendor, Model, and MIBs for help creating a profile.'
+
+test('devices that cannot be identified are two rows that say no profile can be built, after the drafts', () => {
+  renderList(finished())
+
+  const names = within(table()).getAllByRole('button').map((button) => button.textContent)
+  expect(names.slice(0, 5)).toEqual([
+    `▸${ICX}`, '▸Northlink LTE-200', '▸Voltrix PDU-24', `▸${ZERO_OID_ROW}`, `▸${NET_SNMP_ROW}`,
+  ])
+  const row = within(bodies()[4])
+  expect(row.getByText('No profile can be built')).toHaveStyle({ color: 'var(--amber)' })
+  expect(row.getByText('3 devices')).toBeInTheDocument()
+  expect(row.queryByText(NO_PROFILE_MARK)).not.toBeInTheDocument()
+  // The line under the list is still about the 3 models whose profile is being drafted.
+  expect(screen.getByText(THREE_MODELS)).toBeInTheDocument()
+})
+
+test('an open row of devices that cannot be identified says the error, and each device has its snmpwalk link', async () => {
+  const user = userEvent.setup()
+  renderList(finished())
+
+  await user.click(modelButton(NET_SNMP_ROW))
+
+  expect(listed(NET_SNMP_ROW)).toEqual([
+    '10.10.27.200NY-NYC-HQ01-APPL1View snmpwalk output', '10.10.27.201NY-NYC-HQ01-APPL2View snmpwalk output',
+    '10.10.27.202NY-NYC-HQ01-APPL3View snmpwalk output',
+  ])
+  const details = document.getElementById(modelButton(NET_SNMP_ROW).getAttribute('aria-controls')!)!
+  expect(within(details).getByText(CANT_IDENTIFY)).toBeInTheDocument()
+  const links = within(details).getAllByRole('button', { name: /^View snmpwalk output/ })
+  expect(links.map((link) => link.textContent)).toEqual(Array(3).fill('View snmpwalk output'))
+  expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+    'View snmpwalk output of NY-NYC-HQ01-APPL1', 'View snmpwalk output of NY-NYC-HQ01-APPL2',
+    'View snmpwalk output of NY-NYC-HQ01-APPL3',
+  ])
+  // A model with a profile has none of this.
+  await user.click(modelButton(ICX))
+  expect(screen.queryAllByRole('button', { name: /^View snmpwalk output/ })).toHaveLength(3)
+  expect(screen.getAllByText(CANT_IDENTIFY)).toHaveLength(1)
+})
+
+test('the link opens a panel with the device\'s snmpwalk output and the error, and Escape closes it', async () => {
+  const user = userEvent.setup()
+  renderList(finished())
+  await user.click(modelButton(ZERO_OID_ROW))
+
+  await user.click(screen.getByRole('button', { name: 'View snmpwalk output of NJ-SEC-DC02-ENV2' }))
+
+  const panel = screen.getByRole('dialog', { name: 'snmpwalk output · NJ-SEC-DC02-ENV2 (10.10.19.201)' })
+  expect(within(panel).getByText(CANT_IDENTIFY)).toBeInTheDocument()
+  expect(panel.querySelector('pre')?.textContent).toBe([
+    'SNMPv2-MIB::sysDescr.0 = STRING: ',
+    'SNMPv2-MIB::sysObjectID.0 = OID: 0.0',
+    'SNMPv2-MIB::sysName.0 = STRING: NJ-SEC-DC02-ENV2',
+    'IF-MIB::ifDescr.1 = STRING: eth0',
+    'IF-MIB::ifDescr.2 = STRING: eth1',
+  ].join('\n'))
+
+  await user.keyboard('{Escape}')
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  // The focus goes back to the link that opened it.
+  expect(screen.getByRole('button', { name: 'View snmpwalk output of NJ-SEC-DC02-ENV2' })).toHaveFocus()
+})
+

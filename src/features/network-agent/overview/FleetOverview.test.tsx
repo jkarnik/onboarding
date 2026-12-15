@@ -543,7 +543,7 @@ test('the saved setup is the last section: what is saved, the versions newest fi
     'Version 6 · Started monitoring · 3 days ago',
     'Version 5 · Excluded cameras by MAC vendor Axis Communications · 4 days ago',
     'Version 4 · Excluded printers with hostnames containing printer · 5 days ago',
-    'Version 3 · Discovered 10,150 devices · 6 days ago',
+    'Version 3 · Discovered 10,156 devices · 6 days ago',
     'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 7 days ago',
     'Version 1 · Installed the agent on nyc-netagent-01 · 8 days ago',
   ])

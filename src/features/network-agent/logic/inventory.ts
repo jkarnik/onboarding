@@ -32,8 +32,24 @@ export interface Device {
   model: string
   /** The standard profile the device matches. Null while its model has no profile. */
   profileId: string | null
-  /** The draft model the device belongs to. Set exactly when `profileId` is null. */
+  /**
+   * The draft model the device belongs to. Set exactly when `profileId` is null, except for a device
+   * whose identity discovery could not resolve (`unidentified`), which has neither.
+   */
   draftModelId: DraftModelId | null
+  /**
+   * What a device discovery could not identify answered with, which matches no profile, so none can be
+   * drafted for it (logic/unidentified.ts). Absent for every other device.
+   */
+  unidentified?: UnidentifiedAnswer
+}
+
+/** What a device that discovery cannot identify answers to SNMP, which no profile matches. */
+export interface UnidentifiedAnswer {
+  sysObjectId: string
+  sysDescr: string
+  /** The `ifDescr` of its first interfaces, which its snmpwalk output shows. */
+  interfaces: readonly string[]
 }
 
 // What a device takes from its profile or draft model. Both kinds of id sit in one map: no

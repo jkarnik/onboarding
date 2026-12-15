@@ -41,11 +41,11 @@ test('shows the five running counts', () => {
   render(<DiscoveryProgress />)
 
   // Half of the 196,352 addresses the sample scans (its 196,608 less the lab's 256, on its Never scan
-  // list) and half of the 10,150 devices found; 271 more answer a ping, and 70 of the found have no profile.
+  // list) and half of the 10,156 devices found; 271 more answer a ping, and 70 of the found have no profile.
   expect(countOf('IPs scanned')).toBe('98,176 of 196,352')
-  expect(countOf('Responding')).toBe('5,346')
-  expect(countOf('Reachable over SNMP')).toBe('5,075')
-  expect(countOf('Identified')).toBe('5,005')
+  expect(countOf('Responding')).toBe('5,349')
+  expect(countOf('Reachable over SNMP')).toBe('5,078')
+  expect(countOf('Identified')).toBe('5,008')
 })
 
 test('counts the models with no profile yet in the last tile', () => {
@@ -98,8 +98,8 @@ test('says Finished at the end', () => {
   expect(screen.getByText('Discovered 3 ranges')).toBeInTheDocument()
   expect(bar()).toHaveAttribute('aria-valuenow', '100')
   expect(countOf('IPs scanned')).toBe('196,352 of 196,352')
-  expect(countOf('Responding')).toBe('10,692')
-  expect(countOf('Reachable over SNMP')).toBe('10,150')
+  expect(countOf('Responding')).toBe('10,698')
+  expect(countOf('Reachable over SNMP')).toBe('10,156')
   expect(countOf('Identified')).toBe('10,032')
   expect(countOf('No profile yet')).toBe('3 models')
 })
@@ -125,7 +125,7 @@ test('moves along as the simulation ticks', () => {
   })
 
   expect(bar()).toHaveAttribute('aria-valuenow', '50')
-  expect(countOf('Responding')).toBe('5,346')
+  expect(countOf('Responding')).toBe('5,349')
 })
 
 // A demo in setup with the sample in step 2 replaced by `targets`, discovery started.

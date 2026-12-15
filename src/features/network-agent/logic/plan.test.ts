@@ -16,12 +16,13 @@ import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
 import { ipToNumber } from './targets'
 import { connectInRegion, filledSample, pollEvery } from './testStates'
+import { isUnidentified } from './unidentified'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
   filledSample(connectInRegion(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so the 10,150 devices outside the lab (never scanned) are found, 9,870 of them monitored.
+// The same demo with discovery run to the end, so the 10,156 devices outside the lab (never scanned) are found, 9,870 of them monitored.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
 // The sample's DC01 range, which holds 1,420 devices in two halves of 710.
@@ -123,7 +124,11 @@ const DC01_PARTS = [
 
 test("left-out devices don't count", () => {
   const base = discovered()
-  const dc02 = devicesInRange(base, '10.10.16.0/21') ?? []
+  // DC02's range holds 863 devices found: its 860 and the 3 that discovery cannot identify, which are not
+  // monitored and so are in no unit.
+  const inDc02 = devicesInRange(base, '10.10.16.0/21') ?? []
+  expect(inDc02).toHaveLength(863)
+  const dc02 = inDc02.filter((id) => !isUnidentified({ id }))
   expect(dc02).toHaveLength(860)
 
   // Every device of DC02 excluded: its range has no unit, and the other twelve are as they were.

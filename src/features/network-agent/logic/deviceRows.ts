@@ -22,7 +22,8 @@ export type DeviceStatus = 'Excluded' | 'Building profile' | 'Ready'
 // `polling` read "—". Otherwise `polling` is "60 s", the interval of its profile: its SNMP interval, or
 // its Ping interval for a device that is only pinged. Both columns are written from
 // `effectiveMonitoring`. `excludedBy` is the label of the rule that removes the device, like
-// "MAC vendor Axis Communications", "you" for a device the customer excluded, and null when neither does.
+// "MAC vendor Axis Communications", "you" for a device the customer excluded, "identity not resolved" for
+// a device discovery cannot identify, and null when none of them does.
 export interface DeviceRow {
   id: string
   hostname: string
@@ -99,14 +100,16 @@ function statusOf(exclusion: DeviceExclusion, profileName: string): DeviceStatus
   return profileName === BUILDING_PROFILE ? 'Building profile' : 'Ready'
 }
 
-// Who excludes a device, as a row says it: the label of the rule, "you" for the customer, or null for a
-// device nobody excludes.
+// Who excludes a device, as a row says it: the label of the rule, "you" for the customer, "identity not
+// resolved" for a device discovery cannot identify, or null for a device nobody excludes.
 function excludedByOf(exclusion: DeviceExclusion): string | null {
   switch (exclusion.kind) {
     case 'rule':
       return ruleLabel(exclusion.rule)
     case 'you':
       return 'you'
+    case 'unidentified':
+      return 'identity not resolved'
     case 'monitored':
       return null
   }

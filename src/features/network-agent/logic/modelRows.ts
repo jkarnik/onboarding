@@ -5,6 +5,7 @@ import { foundDevices, isMerged, standardNameOf } from './discovery'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { LOCAL_SUFFIX, draftTurnedStandard } from './profileEditor'
+import { NO_PROFILE_CAN_BE_BUILT, isUnidentified, unidentifiedKindName } from './unidentified'
 
 // Step 3's list of the devices found, by model: one row for each device model discovery has found a
 // device of, with the devices of the model and the profile they are monitored with. A model with no
@@ -18,13 +19,16 @@ export const NO_PROFILE_MARK = 'No profile · drafting one from an SNMP walk'
 // One row of the list. `name` is the model's vendor and model, "RUCKUS ICX 8200-48PF", and no two
 // rows have the same one. `draft` is the model's id when it is one of DRAFT_MODELS (a model that had
 // no profile), whether or not its pull request has merged, and null for a model of the catalog.
-// `noProfile` is whether the row still carries the mark. `profile` is what the Profile cell says: the
-// mark, or the profile's name and " · Standard" or " · Local". `devices` are the model's devices found
-// so far, in the order they were found.
+// `noProfile` is whether the row still carries the mark. `unresolved` is whether the row is of devices
+// discovery cannot identify (logic/unidentified.ts), which have no model: its name is "Identity not
+// resolved" and the answer they give, and no profile can be built for them. `profile` is what the
+// Profile cell says: the mark, or the profile's name and " · Standard" or " · Local", or that no profile
+// can be built. `devices` are the model's devices found so far, in the order they were found.
 export interface ModelRow {
   name: string
   draft: DraftModelId | null
   noProfile: boolean
+  unresolved: boolean
   profile: string
   devices: ReadonlyArray<Readonly<Device>>
 }
@@ -53,28 +57,33 @@ function profileCell(s: NetworkAgentState, device: Readonly<Device>): string {
 }
 
 // The rows for a state: the models with the mark first, in the order of their pull requests so a
-// presenter finds them, then the model with the most devices first, a tie by name. The rows are
-// worked out from the devices found so far, so they grow and may change places while a scan fills
+// presenter finds them, then the rows of devices that cannot be identified by name, then the model with
+// the most devices first, a tie by name. The rows are worked out from the devices found so far, so they grow and may change places while a scan fills
 // them in.
 function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ModelRow>> {
   const byName = new Map<string, Array<Readonly<Device>>>()
   for (const device of foundDevices(s)) {
-    const name = `${device.vendor} ${device.model}`
+    // A device discovery cannot identify has no vendor and model: it is listed by what it answers.
+    const name = isUnidentified(device) ? unidentifiedKindName(device) : `${device.vendor} ${device.model}`
     const devices = byName.get(name)
     if (devices === undefined) byName.set(name, [device])
     else devices.push(device)
   }
   const rows: ModelRow[] = []
   for (const [name, devices] of byName) {
-    const profile = profileCell(s, devices[0])
+    const unresolved = isUnidentified(devices[0])
+    const profile = unresolved ? NO_PROFILE_CAN_BE_BUILT : profileCell(s, devices[0])
     rows.push({
-      name, draft: devices[0].draftModelId, noProfile: profile === NO_PROFILE_MARK, profile, devices,
+      name, draft: devices[0].draftModelId, noProfile: profile === NO_PROFILE_MARK, unresolved, profile,
+      devices,
     })
   }
   const prOrder = (row: ModelRow) => (row.draft === null ? 0 : PR_ORDER.get(row.draft) ?? 0)
   return rows.sort((a, b) => {
     if (a.noProfile !== b.noProfile) return a.noProfile ? -1 : 1
     if (a.noProfile) return prOrder(a) - prOrder(b)
+    if (a.unresolved !== b.unresolved) return a.unresolved ? -1 : 1
+    if (a.unresolved) return a.name.localeCompare(b.name, 'en')
     return b.devices.length - a.devices.length || a.name.localeCompare(b.name, 'en')
   })
 }

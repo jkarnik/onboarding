@@ -107,7 +107,7 @@ test('the sections in order', () => {
     {
       id: 'excluded',
       title: 'Excluded devices',
-      lines: ['280 devices excluded · 2 rules · 0 by you · 0 exceptions'],
+      lines: ['286 devices excluded · 2 rules · 0 by you · 0 exceptions'],
       links: [{ label: 'Edit', to: '/network-agent/setup/exclude', name: 'Edit excluded devices' }],
     },
     {
@@ -416,12 +416,12 @@ test('step 2 edited and not saved: the lines show what is saved, and a note says
   const edited = setTargetsText(running(), '10.10.0.0/16\n10.200.0.0/16')
   expect(section(edited, 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
   expect(notesOf(edited)).toEqual([UNSAVED])
-  expect(excludedLine(edited)).toMatch(/^280 devices excluded · /)
+  expect(excludedLine(edited)).toMatch(/^286 devices excluded · /)
 
   const done = applyLiveMonitor(edited)
   expect(answersOf(done)).toEqual(['2 ranges: 10.10.0.0/16, 10.200.0.0/16', NEVER_SCAN_LAB, '2 credentials'])
   expect(notesOf(done)).toEqual([])
-  expect(excludedLine(done)).toMatch(/^40 devices excluded · /)
+  expect(excludedLine(done)).toMatch(/^46 devices excluded · /)
 })
 
 // Every kind of change step 2 can save is one, and none of them shows in the lines before it is saved.
@@ -474,11 +474,11 @@ test('a scan lists its ranges together, and its devices count in Excluded device
   const base = liveOver('10.10.0.0/16\n10.200.0.0/16')
   const during = scanned(base, '10.64.0.0/16\n10.30.0.0/16', EXTRA_SCAN_TICKS - 1)
   expect(scanNote(during)).toBe('Discovering new devices in 10.64.0.0/16, 10.30.0.0/16…')
-  expect(excludedLine(during)).toMatch(/^40 devices excluded · /)
+  expect(excludedLine(during)).toMatch(/^46 devices excluded · /)
 
   const ended = advanceExtraScan(during)
   expect(scanNote(ended)).toBe('Found 7,190 new devices in 10.64.0.0/16, 10.30.0.0/16.')
-  expect(excludedLine(ended)).toMatch(/^280 devices excluded · /)
+  expect(excludedLine(ended)).toMatch(/^286 devices excluded · /)
 })
 
 test('one device found is "1 new device"', () => {
@@ -608,29 +608,29 @@ test('excluded devices count rules, yours and exceptions', () => {
   const stay = found.filter((device) => excludingRule(base, device) === null)
   const byRule = found.filter((device) => excludingRule(base, device) !== null)
   // The rules counted are step 4's two (the hostname and the MAC vendor): the 280 devices are the 38
-  // printers and the 242 cameras of the 10,150 found.
-  expect(excludedLine(base)).toBe('280 devices excluded · 2 rules · 0 by you · 0 exceptions')
+  // printers and the 242 cameras of the 10,156 found.
+  expect(excludedLine(base)).toBe('286 devices excluded · 2 rules · 0 by you · 0 exceptions')
 
   // Two devices the customer excludes themselves are two more, and no rule's.
   const yours = excludeDevices(base, idsOf(stay.slice(0, 2)))
-  expect(excludedLine(yours)).toBe('282 devices excluded · 2 rules · 2 by you · 0 exceptions')
+  expect(excludedLine(yours)).toBe('288 devices excluded · 2 rules · 2 by you · 0 exceptions')
 
   // Including a device a rule excludes makes it an exception to the rule, and monitors it.
   const exception = includeDevice(base, byRule[0].id)
-  expect(excludedLine(exception)).toBe('279 devices excluded · 2 rules · 0 by you · 1 exception')
+  expect(excludedLine(exception)).toBe('285 devices excluded · 2 rules · 0 by you · 1 exception')
 
   const both = addExclusionRule(includeDevice(yours, byRule[0].id), ...NO_DEVICES_RULE)
-  expect(excludedLine(both)).toBe('281 devices excluded · 3 rules · 2 by you · 1 exception')
+  expect(excludedLine(both)).toBe('287 devices excluded · 3 rules · 2 by you · 1 exception')
 })
 
 // The rules in the count are the ones step 4 makes, every one of them, whether it removes a device or not.
 test('excluded devices counts the rules made in step 4', () => {
   const base = acme()
-  expect(excludedLine(base)).toBe('280 devices excluded · 2 rules · 0 by you · 0 exceptions')
+  expect(excludedLine(base)).toBe('286 devices excluded · 2 rules · 0 by you · 0 exceptions')
   // A hostname rule that nothing found has is a rule, though it removes no device.
   const rules = (s: NetworkAgentState) => excludedLine(s).split(' · ')[1]
   expect(rules(addExclusionRule(base, ...NO_DEVICES_RULE))).toBe('3 rules')
-  expect(excludedLine(addExclusionRule(base, ...NO_DEVICES_RULE))).toMatch(/^280 devices excluded · /)
+  expect(excludedLine(addExclusionRule(base, ...NO_DEVICES_RULE))).toMatch(/^286 devices excluded · /)
 })
 
 // A device made an exception stays on the list when its rule goes, so it is an exception again if the
@@ -659,9 +659,9 @@ test('an exception is counted only while a rule still excludes the device', () =
 
 test('excluded devices with one of each, and with none: the singular forms', () => {
   const none = withoutRules(acme())
-  expect(excludedLine(none)).toBe('0 devices excluded · 0 rules · 0 by you · 0 exceptions')
+  expect(excludedLine(none)).toBe('6 devices excluded · 0 rules · 0 by you · 0 exceptions')
   const alone = excludeDevices(addExclusionRule(none, ...NO_DEVICES_RULE), idsOf(foundDevices(none)).slice(0, 1))
-  expect(excludedLine(alone)).toBe('1 device excluded · 1 rule · 1 by you · 0 exceptions')
+  expect(excludedLine(alone)).toBe('7 devices excluded · 1 rule · 1 by you · 0 exceptions')
 })
 
 // A choice about a device is kept for a later discovery, but it is not among the devices excluded until
@@ -671,9 +671,9 @@ test('a decision about a device that is not found yet counts once the device is 
   if (store === undefined) throw new Error('No flow sender sits in 10.64.0.0/16')
   const base = liveOver('10.10.0.0/16\n10.200.0.0/16')
   const decided = { ...base, review: { ...base.review, excluded: [store.deviceId] } }
-  expect(excludedLine(decided)).toBe('40 devices excluded · 2 rules · 0 by you · 0 exceptions')
+  expect(excludedLine(decided)).toBe('46 devices excluded · 2 rules · 0 by you · 0 exceptions')
   const found = scanned(decided, '10.64.0.0/16', EXTRA_SCAN_TICKS)
-  expect(excludedLine(found)).toBe('281 devices excluded · 2 rules · 1 by you · 0 exceptions')
+  expect(excludedLine(found)).toBe('287 devices excluded · 2 rules · 1 by you · 0 exceptions')
 })
 
 // The lines of Profiles and polling: the polling line (the defaults and the offline count), then the

@@ -128,6 +128,7 @@ const KIND_NOUNS: Readonly<Record<DeviceCategory, string>> = {
   'ip-phone': 'phones',
   printer: 'printers',
   camera: 'cameras',
+  unknown: 'devices',
 }
 
 // The nouns longest first, so that a profile ending with "LTE routers" loses both words and not only

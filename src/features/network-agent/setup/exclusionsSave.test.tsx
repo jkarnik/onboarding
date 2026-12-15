@@ -12,7 +12,7 @@ import { StepMonitor } from './StepMonitor'
 
 beforeEach(() => localStorage.clear())
 
-const COUNT_LINE = '9,870 to monitor · 280 excluded'
+const COUNT_LINE = '9,870 to monitor · 286 excluded'
 
 // What a demo saved before 2026-11-30 holds, for a customer who got as far as step 4: one setup, saved
 // in the shape from before an account had setups, with the sample's two rules in the one list

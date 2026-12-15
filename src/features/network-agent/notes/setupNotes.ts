@@ -486,14 +486,20 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
         text:
           'Devices are grouped by the model they report, filled in as discovery identifies ' +
           'them. A model that no profile matches is marked, and gets a profile drafted from an ' +
-          'SNMP walk of one of its devices, used at once.',
+          'SNMP walk of one of its devices, used at once. A device whose sysObjectID and ' +
+          'sysDescr match no model at all is listed as identity not resolved, with a link to ' +
+          'its snmpwalk output: no profile can be drafted for it, so step 4 lists it as ' +
+          'excluded until one exists.',
       },
       {
         label: 'Backend',
         text:
           "Each device's sysObjectID gives its model and the profile that matches it. For a " +
           "model with none, the control plane pulls one device's SNMP walk, drafts a profile " +
-          'from it and raises a pull request to the public profile library.',
+          'from it and raises a pull request to the public profile library. A device that ' +
+          "answers with a generic agent's sysObjectID (Net-SNMP's) or with 0.0 names no " +
+          "model, so there's nothing to draft from: the customer sends the walk to their " +
+          'Account Executive.',
       },
     ],
   },
@@ -555,7 +561,9 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
           'Rules by MAC vendor or hostname are made only here, once discovery has found the ' +
           'devices, and later discoveries apply them. Excluding devices one at a time catches ' +
           'what the rules miss. Excluded devices drop out of the profiles and the plan at ' +
-          "once, and can be included again. After go live, the setup summary's Edit opens this " +
+          "once, and can be included again. A device discovery couldn't identify is listed " +
+          'as excluded too, with the reason in its Status tooltip and no Include: it is not ' +
+          "monitored until a profile exists. After go live, the setup summary's Edit opens this " +
           'same step.',
       },
       {

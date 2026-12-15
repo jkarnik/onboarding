@@ -459,8 +459,9 @@ function Pager({
 
 // One device: its box when nobody excludes it, then a cell for each column. An excluded device has no
 // box, since it can't be selected, and an Include after its status instead. A device that another
-// agent monitors too is monitored here, so it has its box and no Include, and its status is amber.
-// A device that answers SNMP and not ping has "Doesn't answer ping" under its address. A device that
+// agent monitors too is monitored here, so it has its box and no Include, and its status is amber. A
+// device discovery cannot identify is as muted as an excluded one, with no box and no Include: no profile
+// can be built for it, so it cannot be monitored. A device that answers SNMP and not ping has "Doesn't answer ping" under its address. A device that
 // answers only ping has no hostname, and no vendor or model, so those cells are the muted "–" as the
 // credential's and the cluster's are for none (its row keeps the address as its hostname, for the search
 // and the rules). It says "Answers ping, not SNMP" in its Answered to cell, where the others say the
@@ -498,9 +499,13 @@ function BodyRow({
   onDontMonitor: (id: string, button: HTMLButtonElement) => void
 }) {
   const cellId = useId()
-  // Only a device a rule or the customer excludes is muted and can be included. Any other has its box,
-  // one that answers only ping and is not chosen as well: it is selected to be chosen.
-  const excluded = row.status === 'rule' || row.status === 'you'
+  // Only a device a rule or the customer excludes is muted and can be included, and a device discovery
+  // cannot identify is muted without an Include: it has no profile, so nothing the customer presses would
+  // monitor it. Any other has its box, one that answers only ping and is not chosen as well: it is
+  // selected to be chosen.
+  const unidentified = row.status === 'unidentified'
+  const excluded = row.status === 'rule' || row.status === 'you' || unidentified
+  const canInclude = excluded && !unidentified
   const responder = row.kind === 'ping-responder'
   const action = row.status === 'not-monitored'
     ? { label: 'Monitor with ping only', onClick: onPingOnly, mark: {} }
@@ -509,7 +514,7 @@ function BodyRow({
       : chosen
         ? { label: "Don't monitor", onClick: onDontMonitor, mark: { 'data-dont-monitor': row.id } }
         : null
-  const withButton = action !== null || excluded
+  const withButton = action !== null || canInclude
   const actionText = statusActionText(density)
   const textStyle = row.alsoBy !== null ? STATUS_ALSO : withButton ? actionText : STATUS_TEXT
   const { padding } = DENSITIES[density]
@@ -567,7 +572,7 @@ function BodyRow({
               </Button>
             </span>
           )}
-          {excluded && (
+          {canInclude && (
             <span style={INCLUDE}>
               <Button
                 type="button"

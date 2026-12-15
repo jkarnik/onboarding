@@ -12,7 +12,7 @@ import {
 const LAB = 'Acme Retail – Lab'
 
 // Production as the presenter's sample leaves it: live over the three /16 ranges, with the lab's
-// 10.10.30.0/24 on its Never scan list, so it finds 10,150 of the 10,214 devices and monitors 9,870.
+// 10.10.30.0/24 on its Never scan list, so it finds 10,156 of the 10,214 devices and monitors 9,870.
 const production = (): NetworkAgentState => liveOver()
 
 // The lab: live over 10.10.30.0/24 with no rule, so it monitors the 64 devices Production never scans.

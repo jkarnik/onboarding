@@ -18,6 +18,7 @@ import type { ProfileRow } from './profiles'
 import { profileIdOf, profileRows, resetProfile } from './profiles'
 import { startSetup } from './setup'
 import { connectInRegion, customizedOf, filledSample, withoutRules } from './testStates'
+import { isUnidentified } from './unidentified'
 
 // The repo has no type definitions for Node, so its modules are loaded without types.
 const node = (name: string): Promise<any> => import(/* @vite-ignore */ name)
@@ -35,7 +36,7 @@ function dataOf(s: NetworkAgentState, profileId: string): OidData {
   return JSON.parse(readFileSync(resolve(ROOT, `public${target.dataFile}`), 'utf8'))
 }
 
-// A demo with the agent connected and the sample in step 2, and discovery run to the end so the 10,150
+// A demo with the agent connected and the sample in step 2, and discovery run to the end so the 10,156
 // devices outside the lab are found (the lab's 64 are on Never scan), 9,870 of them monitored.
 const discovered = (): NetworkAgentState =>
   skipDiscovery(startDiscovery(filledSample(connectInRegion(startSetup(initialState())))))
@@ -47,14 +48,15 @@ const usesRuckus = (device: Readonly<Device>) => device.profileId === RUCKUS
 const isLte = (device: Readonly<Device>) => device.draftModelId === LTE
 
 // The different texts the Polling column has for the devices that `isIn` picks, and for the rest. The
-// devices a rule removes are left out: they poll at no interval, and say so with a dash. Each device is
+// devices a rule removes, and those discovery cannot identify, are left out: they poll at no interval, and
+// say so with a dash. Each device is
 // paired with its row by the device's id, so the order of the rows does not matter.
 function textsOf(s: NetworkAgentState, isIn: (device: Readonly<Device>) => boolean) {
   const textById = new Map(deviceRows(s, '', 'all').map((row) => [row.id, row.polling]))
   const inside = new Set<string>()
   const outside = new Set<string>()
   for (const device of foundDevices(s)) {
-    if (excludingRule(s, device) !== null) continue
+    if (excludingRule(s, device) !== null || isUnidentified(device)) continue
     const text = textById.get(device.id)
     if (text === undefined) throw new Error(`The table has no row for ${device.id}`)
     const group = isIn(device) ? inside : outside
@@ -108,8 +110,10 @@ test('names the profile of a device: its profile, else its draft model', () => {
   expect(profileIdOf(standard)).toBe('ruckus-icx')
   expect(profileIdOf(draft)).toBe('northlink-lte-200')
   // The profiles of the devices found are the 29 standard ones and the 3 draft models, 32 in all. The
-  // cameras' is used only by devices the sample's rules exclude, so the table lists the other 31.
-  expect(new Set(found.map(profileIdOf)).size).toBe(32)
+  // cameras' is used only by devices the sample's rules exclude, so the table lists the other 31. The 6
+  // devices discovery cannot identify have no profile at all (the empty id).
+  expect(new Set(found.map(profileIdOf)).size).toBe(33)
+  expect(new Set(found.filter((device) => !isUnidentified(device)).map(profileIdOf)).size).toBe(32)
 })
 
 test("saving a Customized profile or resetting it leaves the profile's override alone", () => {
@@ -175,11 +179,12 @@ test('lists the 31 profiles in use', () => {
     ['apc-rack-pdu', 'apc-smart-ups', 'cisco-isr-1100', 'fortinet-fortigate', 'zebra-zt'],
   )
   // Every device monitored is used by one profile. The customer has excluded none here, and the
-  // sample's rules remove the last 280 of the 10,150 devices found.
+  // sample's rules remove 280 of the 10,156 devices found, and 6 that discovery cannot identify are not
+  // monitored either.
   const monitored = deviceRows(discovered(), '', 'all').filter((row) => row.monitoring !== '—')
   expect(rows.reduce((sum, row) => sum + row.devices, 0)).toBe(monitored.length)
-  expect(monitored).toHaveLength(foundDevices(discovered()).length - 280)
-  expect(foundDevices(discovered())).toHaveLength(10150)
+  expect(monitored).toHaveLength(foundDevices(discovered()).length - 280 - 6)
+  expect(foundDevices(discovered())).toHaveLength(10156)
   expect(monitored).toHaveLength(9870)
 })
 
@@ -565,7 +570,7 @@ test('keeps a Local profile with no device found', () => {
   const narrow = built(scan, LTE)
   const ids = (s: NetworkAgentState) => profileRows(s).map((row) => row.id)
 
-  expect(foundDevices(narrow)).toHaveLength(2960)
+  expect(foundDevices(narrow)).toHaveLength(2966)
   expect(profileRows(narrow)).toHaveLength(20)
   expect(ids(narrow)).toContain('voltrix-pdu-24')
   for (const id of [RUCKUS, 'poly-vvx', LTE, 'ruckus-icx-8200-48pf']) expect(ids(narrow)).not.toContain(id)
