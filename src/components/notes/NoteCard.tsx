@@ -143,7 +143,8 @@ const TOGGLE: CSSProperties = {
 // fits has no button. Whether it fits is read from the page, when it is folded and as the rail changes
 // its width: the box that clips the lines is taller than the room it has. jsdom does no layout, so
 // there nothing is cut and no card has a button. The button is outside the note, so a note's text is
-// its card's own.
+// its card's own. The rail can fold several cards, so each button's name says whose card it opens
+// ("Show more of note 3: Title"), as the card's own name does, and starts with its visible words.
 export function RailNoteCard({ note, number }: { note: Note; number: number }) {
   const [open, setOpen] = useState(false)
   const [cut, setCut] = useState(false)
@@ -174,6 +175,7 @@ export function RailNoteCard({ note, number }: { note: Note; number: number }) {
         <div style={{ ...TOGGLE_ROW, background: tint, borderLeft: `4px solid ${edge}` }}>
           <button
             type="button" data-fold={open ? 'open' : 'folded'} style={TOGGLE}
+            aria-label={`${open ? 'Show less' : 'Show more'} of note ${number}: ${note.title}`}
             aria-expanded={open} onClick={() => setOpen(!open)}
           >
             {open ? 'Show less' : 'Show more'}

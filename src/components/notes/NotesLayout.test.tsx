@@ -927,15 +927,21 @@ test('a long card in the rail folds, and opening it moves the cards under it dow
   const slotOf = (name: string) => screen.getByRole('note', { name }).parentElement!
   expect(slotOf('Note 1: First').style.top).toBe('0px')
   expect(slotOf('Note 2: Second').style.top).toBe('102px')
-  const [first] = screen.getAllByRole('button', { name: 'Show more' })
+  // Both cards fold, and each button names its own card, so a screen reader can tell them apart.
+  const buttons = screen.getAllByRole('button', { name: /^Show more/ })
+  expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Show more of note 1: First', 'Show more of note 2: Second',
+  ])
+  expect(buttons.map((b) => b.textContent)).toEqual(['Show more', 'Show more'])
+  const [first] = buttons
 
   await user.click(first)
   move({ tops: [0, 20], heights: [300, 90] })
   act(() => { window.dispatchEvent(new Event('resize')) })
-  expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Show less of note 1: First' })).toBeInTheDocument()
   expect(slotOf('Note 2: Second').style.top).toBe('312px')
 
-  await user.click(screen.getByRole('button', { name: 'Show less' }))
+  await user.click(screen.getByRole('button', { name: 'Show less of note 1: First' }))
   move({ tops: [0, 20], heights: [90, 90] })
   act(() => { window.dispatchEvent(new Event('resize')) })
   expect(slotOf('Note 2: Second').style.top).toBe('102px')

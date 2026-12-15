@@ -177,18 +177,18 @@ test('a long card folds to its first lines, keeps its whole text, and opens and 
     'Open question: Does the third part fit in the first few lines of the card?',
   )
   expect(card.firstElementChild?.getAttribute('style')).toContain(`-webkit-line-clamp: ${FOLD_LINES}`)
-  const more = screen.getByRole('button', { name: 'Show more' })
+  const more = screen.getByRole('button', { name: 'Show more of note 3: A long note' })
   expect(more).toHaveAttribute('aria-expanded', 'false')
   expect(card).not.toContainElement(more)
 
   await user.click(more)
-  const less = screen.getByRole('button', { name: 'Show less' })
+  const less = screen.getByRole('button', { name: 'Show less of note 3: A long note' })
   expect(less).toHaveAttribute('aria-expanded', 'true')
   expect(card.firstElementChild?.getAttribute('style') ?? '').not.toContain('line-clamp')
   expect(card.textContent).toContain('Does the third part fit')
 
   await user.click(less)
-  expect(screen.getByRole('button', { name: 'Show more' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Show more of note 3: A long note' })).toBeInTheDocument()
   expect(card.firstElementChild?.getAttribute('style')).toContain('-webkit-line-clamp')
 })
 
