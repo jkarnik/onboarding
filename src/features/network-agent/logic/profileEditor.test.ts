@@ -80,6 +80,39 @@ test('walks from a Ruckus switch of the inventory before discovery has found one
   expect(target?.device.sysObjectId).toBe('')
 })
 
+// Every standard profile opens in the editor, on the one OID list there is (the Ruckus walk's), under its own
+// name and with the device line of its own model.
+test('every standard profile opens on the same OID data, under its own name', () => {
+  const s = discovered()
+  expect(STANDARD_PROFILES).toHaveLength(29)
+  for (const profile of STANDARD_PROFILES) {
+    const target = editorTargetFor(s, profile.id)
+    expect(target, profile.id).not.toBeNull()
+    expect(target).toMatchObject({
+      profileId: profile.id,
+      name: profile.name,
+      dataFile: RUCKUS_FILE,
+      selection: null,
+      merged: false,
+    })
+    expect(target?.device.name).toBe(`${profile.vendor} ${profile.model}`)
+    expect(target?.device.sysObjectId).toBe('')
+    expect(target?.device.detail).toMatch(/^walk from [A-Za-z0-9_-]+ \(\d+\.\d+\.\d+\.\d+\)$/)
+  }
+})
+
+test('a standard profile other than Ruckus keeps its own copy: saved, reopened under its Local name and reset', () => {
+  const saved = customizedOf()
+  const s = saveCustomizedProfile(discovered(), 'cisco-isr-4000', saved)
+
+  expect(editorTargetFor(s, 'cisco-isr-4000')?.selection).toEqual(saved.selection)
+  expect(editorTargetFor(s, 'cisco-isr-4000')?.name).toBe('Cisco ISR 4000 routers (Acme)')
+  // Another profile on the same data is not touched by it.
+  expect(editorTargetFor(s, 'juniper-mx')?.selection).toBeNull()
+  expect(editorTargetFor(s, 'ruckus-icx')?.selection).toBeNull()
+  expect(editorTargetFor(resetToStandard(s, 'cisco-isr-4000'), 'cisco-isr-4000')?.name).toBe('Cisco ISR 4000 routers')
+})
+
 test('reopens a Customized profile', () => {
   const saved = customizedOf()
   const s = saveCustomizedProfile(discovered(), 'ruckus-icx', saved)
@@ -219,13 +252,9 @@ test('a merged flag saved at an earlier stage is not a merge, so the draft opens
   expect(loadingLine(target)).toBe('Opening the draft…')
 })
 
-test('has no target for other profiles', () => {
+test('has no target for an id that is no profile', () => {
   const s = discovered()
-  const others = STANDARD_PROFILES.filter((profile) => profile.id !== 'ruckus-icx')
-
-  expect(others).toHaveLength(STANDARD_PROFILES.length - 1)
-  for (const profile of others) expect(editorTargetFor(s, profile.id)).toBeNull()
-  // Nor for an id nothing has, including the names every object has.
+  // Not for an id nothing has, including the names every object has.
   for (const id of ['', 'nope', 'constructor', '__proto__', 'toString', 'RUCKUS-ICX']) {
     expect(editorTargetFor(s, id)).toBeNull()
   }

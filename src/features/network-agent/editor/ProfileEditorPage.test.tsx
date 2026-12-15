@@ -485,6 +485,26 @@ test("saves a draft's changes as a Customized copy under its own id", async () =
   expect(landing()).toBe('/network-agent/profiles {"notice":"Saved to your account"}')
 })
 
+// Every standard profile opens, on the one OID data file there is (the Ruckus walk's), and its changes are
+// kept under its own id.
+test('a standard profile other than Ruckus opens on the same data file and saves under its own id', async () => {
+  const fetchMock = answerWith(DATA)
+  renderAt('/network-agent/profiles/cisco-asa/edit')
+  const post = framePosts()
+  await settle()
+  fromEditor(READY)
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Cisco ASA firewalls' })).toBeInTheDocument()
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock).toHaveBeenCalledWith('/profile-editor/oid-data/ruckus-icx-8200-48pf.json')
+  expect(post).toHaveBeenCalled()
+
+  const selection = { ...SELECTION, device: 'Cisco ASA 5516-X' }
+  fromEditor(saveMessage(selection))
+  expect(getState().profiles.customized).toEqual({ 'cisco-asa': { selection, ...COUNTS } })
+  expect(landing()).toBe('/network-agent/profiles {"notice":"Saved to your account"}')
+})
+
 test('ignores messages from elsewhere', async () => {
   answerWith(DATA)
   renderAt('/network-agent/profiles/ruckus-icx/edit')
@@ -558,7 +578,7 @@ test('ignores a save it cannot use', async () => {
   expect(Object.keys(getState().profiles.customized)).toEqual(['ruckus-icx'])
 })
 
-test.each(['cisco-asa', 'nope', 'constructor'])("says when a profile can't be opened: %s", (profileId) => {
+test.each(['nope', 'constructor'])("says when a profile can't be opened: %s", (profileId) => {
   const fetchMock = answerWith(DATA)
   renderAt(`/network-agent/profiles/${profileId}/edit`)
 

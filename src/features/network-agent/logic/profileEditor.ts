@@ -155,9 +155,10 @@ export interface EditorTarget {
 
 const DATA_DIR = '/profile-editor/oid-data'
 
-// The standard profiles that open in the editor, with the OID data each opens with. Ruckus ICX is
-// the one profile the sample has walked, and the walk of its 8200 draft is the data it uses too.
-const STANDARD_DATA: ReadonlyMap<string, string> = new Map([['ruckus-icx', 'ruckus-icx-8200-48pf']])
+// The OID data every standard profile opens with: one list for all of them. Ruckus ICX is the one profile
+// the sample has walked, so the walk of its 8200 draft is the data each standard profile uses, whatever its
+// own devices are.
+const STANDARD_DATA = 'ruckus-icx-8200-48pf'
 
 // The device a standard profile's walk is pulled from: the first device found with that profile, in
 // the order discovery found them. A page opened before discovery has found one (a saved link, or a
@@ -169,15 +170,14 @@ function walkSource(s: NetworkAgentState, profileId: string): Readonly<Device> |
 }
 
 function standardTarget(s: NetworkAgentState, profileId: string): Omit<EditorTarget, 'selection'> | null {
-  const data = STANDARD_DATA.get(profileId)
   const profile = STANDARD_PROFILES.find(({ id }) => id === profileId)
-  if (data === undefined || profile === undefined) return null
+  if (profile === undefined) return null
   const source = walkSource(s, profileId)
   if (source === null) return null
   return {
     profileId,
     name: customizedOf(s, profileId) === undefined ? profile.name : `${profile.name}${LOCAL_SUFFIX}`,
-    dataFile: `${DATA_DIR}/${data}.json`,
+    dataFile: `${DATA_DIR}/${STANDARD_DATA}.json`,
     device: {
       name: `${profile.vendor} ${profile.model}`,
       detail: `walk from ${source.hostname} (${source.ip})`,
@@ -240,9 +240,9 @@ export function draftTurnedStandard(s: NetworkAgentState, modelId: DraftModelId)
 }
 
 // What the editor opens for a profile, or null when the profile does not open in it. The profiles
-// that do are the standard Ruckus ICX switches and the three drafts, and the rest return null. A
-// profile the customer has changed opens from the selection they saved, and any other from the
-// data's own start. A draft's Customized copy is kept under the draft's own id, and is still its
+// that do are every standard profile and the draft models, and any other id returns null (as does a
+// standard profile no device has, which has no walk to open from). A profile the customer has changed
+// opens from the selection they saved, and any other from the data's own start. A draft's Customized copy is kept under the draft's own id, and is still its
 // copy after the draft's pull request has merged, when the draft opens under the standard name.
 export function editorTargetFor(s: NetworkAgentState, profileId: string): EditorTarget | null {
   const target = standardTarget(s, profileId) ?? draftTarget(s, profileId)

@@ -249,10 +249,13 @@ test('a draft that is in use says it is proposed to the library, and has Edit', 
   expect(cellsOf(rowOf(LTE_NAME))[0].textContent)
     .toBe(`${LTE_NAME}drafted for you from an SNMP walk · proposed to New Relic's library`)
   expect(actionsOf(LTE_NAME)).toEqual(['View drafted profile', 'Edit'])
-  // Only the profiles the editor opens, and the drafts' screens, have a button: the Ruckus ICX switches
-  // and the three drafts, which each have both.
+  // Every standard profile has Customize, the three drafts have Edit, and the drafts' screens have a button
+  // of their own.
   const buttons = bodyRows().flatMap((row) => within(row).queryAllByRole('button').map((b) => b.textContent))
-  expect(buttons.sort()).toEqual(['Customize', 'Edit', 'Edit', 'Edit', 'View drafted profile', 'View drafted profile', 'View drafted profile'])
+  expect(buttons.sort()).toEqual([
+    ...Array(28).fill('Customize'), 'Edit', 'Edit', 'Edit',
+    'View drafted profile', 'View drafted profile', 'View drafted profile',
+  ])
 })
 
 test('an override changes the row and re-sizes the plan', async () => {
@@ -284,7 +287,7 @@ test('an override changes the row and re-sizes the plan', async () => {
   const [, type, , metrics] = cellsOf(rowOf(POLY_NAME))
   expect(type).toHaveTextContent(/^Standard$/)
   expect(metrics.textContent).toBe(shipped)
-  expect(actionsOf(POLY_NAME)).toEqual([])
+  expect(actionsOf(POLY_NAME)).toEqual(['Customize'])
   expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Default')
   expect(pingOf(POLY_NAME)).toHaveDisplayValue('Default')
 
@@ -567,6 +570,39 @@ test.each([REVIEW, PROFILES])('Customize opens the editor, and Back leads to the
   expect(backOf()).toBe(page)
 })
 
+// Every standard profile has Customize, not only the Ruckus ICX switches, and it opens the editor for that
+// profile. What is saved comes back as that profile's Local row, with Edit and Reset to standard.
+test.each([[POLY_NAME, POLY], ['Cisco ASA firewalls', 'cisco-asa']])('Customize on %s opens the editor for it', async (name, id) => {
+  const user = userEvent.setup()
+  discovered()
+  renderTable()
+
+  expect(actionsOf(name)).toEqual(['Customize'])
+  await user.click(within(rowOf(name)).getByRole('button', { name: 'Customize' }))
+
+  expect(where()).toMatch(new RegExp(`^/network-agent/profiles/${id}/edit\\?back=`))
+  expect(backOf()).toBe(REVIEW)
+})
+
+test("a customized profile other than Ruckus is a Local row with Edit and Reset to standard, and Reset gives it back", async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => saveCustomizedProfile(s, POLY, customizedOf(80, 3)))
+  renderTable()
+
+  const local = `${POLY_NAME} (Acme)`
+  expect(cellsOf(rowOf(local))[1]).toHaveTextContent(/^Local$/)
+  expect(cellsOf(rowOf(local))[3]).toHaveTextContent(/^80\+3 added$/)
+  expect(actionsOf(local)).toEqual(['Edit', 'Reset to standard'])
+  // The standard row stays under it, greyed, with nothing to press.
+  expect(actionsOf(POLY_NAME)).toEqual([])
+
+  await user.click(within(rowOf(local)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(screen.getByRole('button', { name: 'Reset' }))
+  expect(getState().profiles.customized).toEqual({})
+  expect(actionsOf(POLY_NAME)).toEqual(['Customize'])
+})
+
 test('Edit on a draft opens it in the editor', async () => {
   const user = userEvent.setup()
   discovered(ALL_MONITORING)
@@ -628,7 +664,7 @@ test('a merged draft keeps it; a library profile and a greyed row have none', ()
   expect(actionsOf(LTE_NAME)).toEqual([VIEW, 'Customize'])
   expect(cellsOf(rowOf('RUCKUS ICX 8200-48PF'))[1]).toHaveTextContent(/^Local$/)
   expect(actionsOf('RUCKUS ICX 8200-48PF')).toEqual([VIEW, 'Edit'])
-  expect(actionsOf(POLY_NAME)).toEqual([])
+  expect(actionsOf(POLY_NAME)).toEqual(['Customize'])
   expect(actionsOf(RUCKUS_LOCAL)).toEqual(['Edit', 'Reset to standard'])
   expect(actionsOf(RUCKUS_NAME)).toEqual([])
 })

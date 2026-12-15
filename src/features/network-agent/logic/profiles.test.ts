@@ -259,9 +259,9 @@ test('a standard profile is a Standard row with Customize', () => {
     metrics: 110, customMetrics: 0, ping: 'Default', snmp: 'Default', greyed: false,
     action: 'customize', resettable: false,
   })
-  // The editor opens one standard profile of the sample, so the others have a row and no button.
+  // The editor opens every standard profile, on the same OID data, so each has the button.
   expect(rowOf(base, 'poly-vvx')).toMatchObject({
-    type: 'standard', detail: null, devices: 5030, action: null, resettable: false,
+    type: 'standard', detail: null, devices: 5030, action: 'customize', resettable: false,
   })
 })
 
@@ -426,27 +426,27 @@ test("a merged flag saved at the draft stage leaves the row a draft's", () => {
   expect(rowOf(early, ruckus.id)).toEqual(rowOf(base, ruckus.id))
 })
 
-test("rows that can't open in the editor have no action", () => {
+test('every standard row has Customize, and a draft has Edit once it is monitoring', () => {
   const s = built(discovered(), ...MODELS)
   const rows = profileRows(s)
-  const closed = rows.filter((row) => editorTargetFor(s, row.id) === null)
 
-  // The editor opens the Ruckus ICX switches and the three drafts, so 27 of the 31 rows are not its.
+  // The editor opens every standard profile, and the three drafts, so every one of the 31 rows is its.
   expect(rows).toHaveLength(31)
-  expect(closed).toHaveLength(27)
-  expect(closed.every((row) => row.action === null)).toBe(true)
-  // The four that open have a button: Edit for each draft, which is Local, and Customize for the
-  // standard profile.
-  expect(rows.filter((row) => row.action !== null).map((row) => [row.id, row.action])).toEqual([
-    ['ruckus-icx-8200-48pf', 'edit'], ['northlink-lte-200', 'edit'],
-    ['voltrix-pdu-24', 'edit'], ['ruckus-icx', 'customize'],
+  expect(rows.every((row) => editorTargetFor(s, row.id) !== null)).toBe(true)
+  const standard = rows.filter((row) => row.type === 'standard')
+  expect(standard).toHaveLength(28)
+  expect(standard.every((row) => row.action === 'customize')).toBe(true)
+  // A draft is Local and has Edit.
+  expect(rows.filter((row) => row.type === 'local').map((row) => [row.id, row.action])).toEqual([
+    ['ruckus-icx-8200-48pf', 'edit'], ['northlink-lte-200', 'edit'], ['voltrix-pdu-24', 'edit'],
   ])
-  // A Local profile made from one of the others has none either, though it can be reset to standard.
+  // A Local profile made from any other has Edit too, and can be reset to standard.
   const changed = saveCustomizedProfile(s, 'cisco-asa', customizedOf(60, 2))
-  expect(rowOf(changed, 'cisco-asa')).toMatchObject({ type: 'local', action: null, resettable: true })
-  // Before the drafts are built, only the standard profile has a button.
+  expect(rowOf(changed, 'cisco-asa')).toMatchObject({ type: 'local', action: 'edit', resettable: true })
+  // Before the drafts are built, a draft has nothing to edit yet, and every standard profile has its button.
   const early = profileRows(discovered())
-  expect(early.filter((row) => row.action !== null).map((row) => row.id)).toEqual(['ruckus-icx'])
+  expect(early.filter((row) => row.action !== null).map((row) => row.type))
+    .toEqual(Array(28).fill('standard'))
 })
 
 // The pull requests of these drafts merge. A model has to be monitoring for that, which a state that
