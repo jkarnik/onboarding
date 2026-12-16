@@ -352,7 +352,7 @@ walks in the running app (`/network-agent`). It is two passes, each from the Dem
 the order of the clicks. The simple pass covers every screen a simple setup has, then a second setup,
 the Lab. The advanced pass adds what only an advanced setup has: clusters, the company's registry and
 an SNMPv3 credential kept in a secret manager. Names of buttons and labels, and the counts, are the
-app's as of 2026-12-13; where the app shows something else at the click-through, the app wins and the
+app's as of 2026-12-16; where the app shows something else at the click-through, the app wins and the
 difference goes in the progress file.
 
 The click-through runs both passes at 1280 and 1366 pixels wide, with notes on and off; the path
@@ -371,7 +371,10 @@ the route as written: another pick, such as moving other devices to ping only, g
    region to see the command." and Continue is off ("Choose a data region first"). The Demo's
    "Connect the agent now" is off too, with the same reason under it.
 2. Pick "EU" in Data region: the firewall rules appear for the EU endpoints (metric-api.eu.newrelic.com,
-   network-agent.service.eu.newrelic.com), with "Copy rules", and the command appears.
+   insights-collector.eu01.nr-data.net, log-api.eu.newrelic.com and network-agent.service.eu.newrelic.com),
+   then "Outbound TCP 443 to Docker Hub", "Outbound UDP 161 and ICMP echo (ping) to the devices" and
+   "Inbound UDP 162 from the devices (traps)", with "Copy rules". The command appears and ends in
+   `newrelic/network-agent:latest`.
 3. Type `http://proxy.acme.com:3128` in "Send data through a proxy (optional)": each 443 rule now reads
    "through the proxy (http://proxy.acme.com:3128)" and the command gains
    `-e HTTPS_PROXY=http://proxy.acme.com:3128`.
@@ -384,66 +387,87 @@ the route as written: another pick, such as moving other devices to ping only, g
 #### Step 2, What to monitor
 
 1. Demo: "Fill in Acme Retail's ranges and credentials". Step 2 shows three ranges (10.10.0.0/16,
-   10.64.0.0/16, 10.200.0.0/16: "196,608 IPs to scan · Discovery ≈1 h 30 min"), one IP exclusion
-   (10.10.30.0/24, "Applies as devices are found") and under it the line "Rules by MAC vendor or
-   hostname come in step 4, once devices are found.", two credentials, and flow, syslog and traps all
-   on ("Yes"). A simple setup has no Clusters section and no "In your secret manager" choice on its
-   credentials.
+   10.64.0.0/16, 10.200.0.0/16), "Never scan (optional)" holding 10.10.30.0/24, and "196,352 IPs to
+   scan · Discovery ≈1 h 30 min" with "Never scan skips 256 IPs". Both credentials (an SNMPv2c community
+   and the SNMPv3 user nr-poller) say "Kept in New Relic". Flow and syslog are on ("Yes", 12,000 records
+   and 3,000 messages a second). There is no "Exclude IP ranges" box and no question about traps: they
+   are always received. A simple setup has no Clusters section and no "In your secret manager" choice
+   on its credentials.
 2. Click "Start discovery".
 
 #### Step 3, Discover
 
 1. While it runs: "Discovering 3 ranges · split across 4 containers to finish faster", a time left (about
-   1 h 23 min early on), and the devices found so far by model, a count that rises as the scan runs.
-2. Demo: "Skip discovery to the end". The banner reads "Discovery finished: 10,756 devices found ·
-   10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted
+   1 h 25 min early on), and the devices found so far by model, a count that rises as the scan runs.
+2. Demo: "Skip discovery to the end". The banner reads "Discovery finished: 10,698 devices found ·
+   10,156 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted
    automatically", with "Continue to Exclude devices". Under it 10.200.0.0/16 "didn't answer from
    nyc-netagent-01. It looks like a separate network. Install an agent inside it." with the command.
-3. The table "Model / Profile / Devices" lists the three models with no profile first, each "No profile ·
-   drafting one from an SNMP walk": RUCKUS ICX 8200-48PF (48 devices), Northlink LTE-200 (30) and
-   Voltrix PDU-24 (40). Expand "Poly VVX 450": three devices and "+ 5,027 more" (5,030 in all).
-4. Expand RUCKUS ICX 8200-48PF: three devices, "+ 45 more" and "View drafted profile". Click it.
-5. "Drafted profile: RUCKUS ICX 8200-48PF" reads "From an SNMP walk of FL-TPA-STR173-SW2
+3. The table "Model / Profile / Devices" (headed "Found 10,156 devices") lists the three models with no
+   profile first, each "No profile · drafting one from an SNMP walk": RUCKUS ICX 8200-48PF (48
+   devices), Northlink LTE-200 (30) and Voltrix PDU-24 (40). Then two rows "Identity not resolved ·
+   sysObjectID 0.0" and "Identity not resolved · sysObjectID 1.3.6.1.4.1.8072.3.2.10", each "No profile
+   can be built · 3 devices". Expand both: each says "We couldn't identify these devices, so we can't
+   build a profile for them. Send the snmpwalk output to your Account Executive along with the device
+   Vendor, Model, and MIBs for help creating a profile." and lists its devices with "View snmpwalk
+   output": NJ-SEC-DC02-ENV1 to ENV3 (10.10.19.200 to .202, data center 2) under 0.0 and
+   NY-NYC-HQ01-APPL1 to APPL3 (10.10.27.200 to .202, the HQ's Linux appliances) under the Net-SNMP
+   one. Click "View snmpwalk output" on ENV1: a window shows its sysDescr (empty), sysObjectID 0.0,
+   sysName and two ifDescr lines. Close it with "✕".
+4. Expand "Poly VVX 450": three devices and "+ 5,027 more" (5,030 in all).
+5. Expand RUCKUS ICX 8200-48PF: three devices, "+ 45 more" and "View drafted profile". Click it.
+6. "Drafted profile: RUCKUS ICX 8200-48PF" reads "From an SNMP walk of FL-TPA-STR173-SW2
    (10.64.21.14)", "Found in the walk: 9 MIBs · 110 metrics · 31 tags", "In use now · Local · 48 devices
    polled with it" and the pull request "Raised automatically · public profile library · #482 · In
    review", with Drafted, In use and Pull request raised ticked and Merged not yet. There is "View
    pull request" and no "Edit in profile builder": a simple setup has none. Click "← Back to Discover".
-6. Click "Continue to Exclude devices" in the finish banner.
+7. Click "Continue to Exclude devices" in the finish banner.
 
 #### Step 4, Exclude devices
 
-1. The counts read "Discovery found 10,756 devices · 10,214 answer SNMP · 542 answer ping only" and
-   "10,150 to monitor · 64 excluded". Above the rules, "Also excluded: 64 devices in 10.10.30.0/24, set
-   in step 2." is step 2's exclusion.
+1. The counts read "Discovery found 10,698 devices · 10,156 answer SNMP · 542 answer ping only" and
+   "10,150 to monitor · 548 excluded": the 542 that answer only ping and the 6 devices step 3 couldn't
+   identify all read Excluded. There is no "Also excluded" line: step 2's exclusion is now in Never scan.
 2. Demo: "Add Acme Retail's exclusion rules" adds "Hostname contains printer · removes 38 devices" and
-   "MAC vendor Axis Communications · removes 242 devices": "9,870 to monitor · 344 excluded".
+   "MAC vendor Axis Communications · removes 242 devices": "9,870 to monitor · 828 excluded".
 3. On the printer rule click "Edit", change the text to `label` and "Save": it removes 0 devices
-   and 9,908 are monitored. Click "Remove" on it, then add it back: Rule type "Hostname contains",
-   `printer`, "Add rule". It comes back after the Axis rule, removing 38, with 9,870 again.
-4. Show "Monitored by more than one agent (2)": NJ-SEC-DC02-RTR1 and NJ-SEC-DC02-RTR2 (10.10.16.1 and
-   10.10.16.2) read "Also monitored by an agent outside your setups", and the line above the rules
-   says "2 devices are also monitored by another agent · their data is sent once by each".
+   and 9,908 are monitored (790 excluded). Click "Remove" on it, then add it back: Rule type "Hostname
+   contains", `printer`, "Add rule". It comes back after the Axis rule, removing 38, with 9,870 again.
+4. The table has the columns Hostname, IP, Vendor, Model, Answered to and Status, and Status is
+   "Monitored" or "Excluded". Show "Monitored by more than one agent (2)": NJ-SEC-DC02-RTR1 and
+   NJ-SEC-DC02-RTR2 (10.10.16.1 and 10.10.16.2, Cisco ASR 1001-X) read "Monitored" in amber, and the
+   line above the rules says "2 devices are also monitored by another agent · their data is sent once
+   by each". "Also monitored by an agent outside your setups" shows only when the pointer rests on the
+   status.
 5. The "Answered to" column names the credential each device answered to: "SNMPv3 user nr-poller"
    on the HQ routers, "SNMPv2c community 1" on the HQ PDUs.
 6. Ping only on some PDUs: type `10.10.24.141-10.10.24.160` in "Select by range" and press "Select"
    ("Selected 20 monitored devices in 10.10.24.141-10.10.24.160", NY-NYC-HQ01-PDU1 to PDU20, Raritan
-   PX3-5190R), then "Ping only 20 selected".
-7. Show "Answer only ping (542)": each row reads "Answers ping, not SNMP · Not monitored" with "Monitor
-   with ping only". Press it on the first row: "Ping only · added by you" with "Don't monitor". The
-   counts read "9,871 to monitor · 344 excluded · 21 ping only". The other 541 can be ticked a page of
-   50 at a time and moved with "Ping only N selected"; the sample's 10,412 monitored and a Ping only row
-   of 600 (all 542, plus 58 PDUs) are pinned by tests, not clicked.
-8. Click "Continue".
+   PX3-5190R), then "Ping only 20 selected". The counts read "9,870 to monitor · 828 excluded · 20 ping
+   only".
+7. Show "Answer only ping (542)": each row reads "Answers ping, not SNMP", status "Excluded", with
+   "Monitor with ping only". Press it on the first row: status "Monitored" with "Don't monitor" ("Ping
+   only · added by you" shows on hover). The counts read "9,871 to monitor · 827 excluded · 21 ping
+   only". The other 541 can be ticked a page of 50 at a time and moved with "Ping only N selected"; the
+   sample's 10,412 monitored and a Ping only row of 600 (all 542, plus 58 PDUs) are pinned by tests,
+   not clicked.
+8. Show "Excluded (827)" and type `APPL` in "Search devices": NY-NYC-HQ01-APPL1 to APPL3 (10.10.27.200
+   to .202) read "Excluded" with no button, and so do NJ-SEC-DC02-ENV1 to ENV3 (search `ENV`): the
+   devices step 3 couldn't identify can't be monitored or included. A device a rule removed, such as
+   printer-hq-01, reads "Excluded" with "Include". Why each is excluded shows on hover. Clear the search
+   and set Show back to "All".
+9. Click "Continue".
 
 #### Step 5, Review and customize
 
 1. Under "How every device is monitored", Ping says "Ping is always on, since it decides whether a
    device is online or offline." (no switch). "A device is offline after" 3 missed pings, with "About
    3 min with Ping every 1 min. One answered ping brings it back online." Pick 5 missed pings: the
-   hint follows, "About 5 min with Ping every 1 min." Put it back to 3.
+   hint follows, "About 5 min with Ping every 1 min. One answered ping brings it back online." Put it
+   back to 3.
 2. In the profile table the three drafts are type "Local", "drafted for you from an SNMP walk · proposed
    to New Relic's library", each with "View drafted profile". Open one and come back with "← Back to
-   Review and customize".
+   Review and customize". A simple setup has no "Customize" on any profile.
 3. Click "Continue".
 
 #### Step 6, Go live
@@ -453,21 +477,29 @@ the route as written: another pick, such as moving other devices to ping only, g
    second on 2, Failover on 1.
 2. Demo: "Add every machine the plan needs" (about a minute) until "Machines · 24 of 24 connected":
    `-01` to `-12` poll SNMP, `-13` is Ping only, `-14` to `-21` take flow, `-22` and `-23` syslog and
-   `-24` is the failover machine (all `nyc-netagent-NN`).
+   `-24` is the failover machine (all `nyc-netagent-NN`). `-01`'s card reads "Also holds the trap
+   address".
 3. The flow card reads "8 machines · ~1,500 records a second each" with "10.20.0.31 to 10.20.0.38 UDP
    9995", and under it each machine at its own address, with Copy (10.20.0.31 on `-14`, 10.20.0.32 on
    `-15`, and so on). The syslog card has 10.20.0.41 and 10.20.0.42 UDP 514 (`-22`, `-23`). The diagrams
    above them draw the same machines. With notes on, the engineering note "An address per flow and
    syslog machine" sits on these cards: what kTranslate customers do today, what the plan does, and
    what is still open.
-4. The trap address reads "10.20.0.23 UDP 162" on `nyc-netagent-01`. "Addresses your devices must
-   allow" lists "All devices" with 10.21.0.1 to 10.21.0.24 and "Copy addresses for all devices".
-5. Click "Start monitoring (9,871 devices)".
+4. The trap address reads "10.20.0.23 UDP 162" on `nyc-netagent-01`, with "Copy 10.20.0.23". "Addresses
+   your devices must allow" lists "All devices" with 10.21.0.1 to 10.21.0.24 and "Copy addresses for
+   all devices".
+5. Click "Start monitoring (9,871 devices)". Each machine reads "Starting…" and, after a few seconds,
+   "Running · first data received", and the page says "Monitoring has started. Machines that join later
+   start on their own." with "Go to the network dashboard" and "Back to setup summary".
 
 #### The Overview and the Profiles page
 
 1. Open Network Agent, Overview. The devices line reads "9,871 devices · 9,871 online · 0 offline ·
-   online or offline comes from ping, offline after 3 missed pings in a row".
+   online or offline comes from ping, offline after 3 missed pings in a row", then "Traps · 0 today,
+   each tied to its device". Two problems are there from the start: "6 devices in 10.64.21.0/26 aren't
+   answering polls." and "TX-DAL-DC01-FW1 and TX-DAL-DC01-FW2 don't answer ping, so their status comes
+   from their SNMP data until you allow ping from your machines." with "See them". In the machine
+   table `nyc-netagent-01`'s role reads "SNMP polling · holds 10.20.0.23 UDP 162".
 2. Demo: "Take some devices offline". The line reads "9,839 online · 32 offline" and the problem
    "32 devices are offline: they missed 3 pings in a row." has "See them". Open Profiles, set "A device
    is offline after" to 5 missed pings (it applies at once), and back on the Overview the line and the
@@ -475,17 +507,22 @@ the route as written: another pick, such as moving other devices to ping only, g
 3. Demo: "Stop SNMP on a device that still answers ping": "1 device is online but stopped answering
    SNMP, so its metrics stopped." Demo: "Change a credential on the devices": "NY-NYC-HQ01-SW1 stopped
    answering to SNMPv3 user nr-poller. It answers to SNMPv2c community 1, which polling now uses." and
-   "NY-NYC-HQ01-UPS1 no longer answers to any of the setup's credentials." with "Edit credentials".
+   "NY-NYC-HQ01-UPS1 no longer answers to any of the setup's credentials." with "Edit credentials" (the
+   same sentence is also listed again as a "Device or network issue" below).
    Demo: "Send traps": "Traps · 1,204 today, each tied to its device · 4 devices sent traps but aren't
    monitored · Review".
 4. Demo: pick `nyc-netagent-14` in "Machine to fail" and press "Fail". The alert reads "nyc-netagent-14
    stopped responding. nyc-netagent-24 took over its flow processing (1,500 records a second) and its
-   flow address 10.20.0.31". The failover machine takes the address, so no device is re-pointed.
-   Press "Replace machine": "Restored from your saved setup". The machine put back takes the failover
-   role, so the next failure is covered by it and not by `-24`.
+   flow address 10.20.0.31, restored from your saved setup (version 9, saved today). No re-discovery
+   needed." The failover machine takes the address, so no device is re-pointed. Press "Replace
+   machine": "Replacing nyc-netagent-14. Run this command on the new machine: it joins as the new
+   failover machine." with the command, and a few seconds later the alert reads "Restored from your
+   saved setup (version 9, saved today). No re-discovery needed." The machine put back takes the
+   failover role, so the next failure is covered by it and not by `-24`.
 5. Pick `nyc-netagent-03`, a polling machine, and "Fail". The alert reads "nyc-netagent-03 stopped
-   responding. nyc-netagent-14 took over its SNMP polling (860 devices)" and "Their online or offline
-   status was unknown until nyc-netagent-14 took over": the devices line never shows them offline.
+   responding. nyc-netagent-14 took over its SNMP polling (860 devices), restored from your saved setup
+   (version 10, saved today). No re-discovery needed." and "Their online or offline status was unknown
+   until nyc-netagent-14 took over": the devices line never shows them offline.
    To see the unknown count itself, fail `-03` while `-24` still stands in for `-14` (skip the first
    "Replace machine"): the line reads "8,979 online · 32 offline · 860 unknown", the 860 never counted
    offline, and the alert "Its SNMP polling (860 devices) waits for a replacement" stays until
@@ -493,16 +530,19 @@ the route as written: another pick, such as moving other devices to ping only, g
 6. Demo: "Raise flow volume" (flow 12,000 to 15,000 records a second). The alert reads "Flow is at 94%
    of what its 8 machines take", names the machines over what one takes, and says "Point some of their
    devices at the machine you add, once it connects." with an "Add a machine" button that shows the
-   command. Demo: "Add a machine": `nyc-netagent-25` joins at 10.20.0.39 UDP 9995, the flow card reads
-   "9 machines · ~1,667 records a second each" and the alert goes.
+   command ("Run this command on the new machine: it joins and takes on part of the flow processing.").
+   The Demo panel has its own "Add a machine" too: press that one. `nyc-netagent-25` joins at 10.20.0.39
+   UDP 9995, the flow card reads "9 machines · ~1,667 records a second each" and the alert goes.
 7. Profiles: the table's draft rows have "View drafted profile". Open the RUCKUS ICX 8200-48PF one
    ("← Back to profiles" returns). Demo: "Merge a draft profile's PR": the screen now reads "In use now ·
    Standard", the pull request "#482 · Merged" and "Merged: this profile is Standard now, and its local
    copy was removed."
 8. Overview, "Edit setup" opens "Setup summary" ("Setup type: Simple", "Switch to advanced", the
-   machines by role with their addresses, the exclusions, "Polling: Ping every 1 min · offline after 3
-   missed pings in a row · SNMP every 1 min"). The Overview's "Saved setup" lists the versions, newest
-   first ("Version N · what changed · when"), view-only.
+   machines by role with their addresses, "What to monitor" with "Never scan: 10.10.30.0/24" and
+   "Traps: on", "Excluded devices" (the same count as step 4, with the ping-only and unidentified
+   parts named), "Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP every 1
+   min"). The Overview's "Saved setup" lists the versions, newest first ("Version N · what changed ·
+   when"), view-only.
 
 #### A second setup, the Lab
 
@@ -510,19 +550,24 @@ the route as written: another pick, such as moving other devices to ping only, g
    It opens step 1 of a new setup. Pick a region, press the Demo's "Connect the agent now", then
    "Continue".
 2. Demo: "Fill in Acme Retail's ranges and credentials". Step 2 now has the Lab's two ranges,
-   10.10.30.0/24 and 10.10.24.9-10.10.24.12 (4 IPs, "260 IPs to scan · Discovery ≈1 min"), flow, syslog
-   and traps off, and two amber lines, "10.10.30.0/24 overlaps Acme Retail – Production. Devices both
-   setups monitor will show 'Monitored by more than one agent'." and the same for the second range.
-   "Start discovery" stays on: the overlap warns, it doesn't block. Press it.
+   10.10.30.0/24 and 10.10.24.9-10.10.24.12 (4 IPs, "260 IPs to scan · Discovery ≈1 min"), flow and
+   syslog off ("No"), and two amber lines, "10.10.30.0/24 overlaps Acme Retail – Production. Devices
+   both setups monitor will show 'Monitored by more than one agent'." and the same for the second
+   range. "Start discovery" stays on: the overlap warns, it doesn't block. Press it.
 3. Discovery ends in under a minute: "Discovery finished: 68 devices found". "Continue to Exclude
-   devices": "4 devices are also monitored by another agent". Show "Monitored by more than one agent
-   (4)": NY-NYC-HQ01-SW1 to SW4 (10.10.24.9 to 10.10.24.12) read "Also monitored by Acme Retail –
-   Production".
+   devices": "Discovery found 68 devices · 68 answer SNMP · 0 answer ping only", "68 to monitor · 0
+   excluded" and "4 devices are also monitored by another agent". Show "Monitored by more than one agent
+   (4)": NY-NYC-HQ01-SW1 to SW4 (10.10.24.9 to 10.10.24.12) read "Monitored" in amber, and "Also
+   monitored by Acme Retail – Production" shows on hover.
 4. Pick "Acme Retail – Production" in the Setup list at the top and open its Overview. The section
    "Devices more than one agent monitors" says "6 devices are also monitored by another agent · their
    data is sent once by each" with "See them" ("Hide them" once open). The table (Device, IP, Also
    monitored by) lists NY-NYC-HQ01-SW1 to SW4 as "Acme Retail – Lab" and NJ-SEC-DC02-RTR1 and RTR2 as
    "An agent outside your setups".
+5. Pick "Acme Retail – Lab" in the Setup list and press "Resume setup" (it opens step 4). "Continue"
+   twice reaches step 6: "Provision 2 machines · 1 vCPU / 1 GB each" (SNMP polling 68 devices on 1,
+   Failover on 1), the trap address "10.20.1.23 UDP 162" on `lab-netagent-01` (whose card reads "Also
+   holds the trap address") and "Start monitoring (68 devices)".
 
 ### Advanced pass
 
@@ -536,29 +581,33 @@ a simple setup gives none of the four clusters.
    Pick "Simple (recommended)": it is allowed, since nothing advanced is in use yet. Pick "Advanced"
    again.
 2. Pick "US". Pick "Your company's registry" and type `artifactory.acme.com/netops-mirror` in Registry
-   address. "Copy these 2 images, version 2.4.0, into your registry first" lists "Network Agent 2.4.0 ·
-   kTranslate 2.4.0" with "Copy the list", and the command ends in
-   `artifactory.acme.com/netops-mirror/network-agent:2.4.0`. The firewall rules gain "Outbound TCP 443
-   to artifactory.acme.com".
+   address. "Copy this image, version 2.4.0, into your registry first" lists "Network Agent 2.4.0" with
+   "Copy the list", and the command ends in `artifactory.acme.com/netops-mirror/network-agent:2.4.0`. In
+   the firewall rules "Outbound TCP 443 to Docker Hub" gives way to "Outbound TCP 443 to
+   artifactory.acme.com".
 3. Demo: "Connect the agent now", then "Continue".
 
 #### Step 2, What to monitor
 
-1. Demo: "Fill in Acme Retail's ranges and credentials". The three ranges now read "196,558 IPs to scan"
-   with "Never scan skips 50 IPs". Credential 2, the SNMPv3 user, shows "AWS Secrets Manager ·
-   snmp/acme-retail-v3" with the choice "Kept in New Relic" or "In your secret manager" (picked), the
-   manager list (AWS Secrets Manager, Azure Key Vault, GCP Secret Manager) and "Secret name", and the
-   line "Every machine's install command now includes this cloud's access settings, to fill in on the
-   machine." Flow, syslog and traps are on. "Clusters (optional)" lists four lines: "Data center ·
+1. Demo: "Fill in Acme Retail's ranges and credentials". The three ranges now read "196,270 IPs to scan"
+   with "Never scan skips 256 IPs": the line counts only the setup's own Never scan list
+   (10.10.30.0/24), and the total also leaves out Data center's own Never scan. Credential 1, the
+   SNMPv2c community, says "Kept in New Relic". Credential 2, the SNMPv3 user, shows "AWS Secrets
+   Manager · snmp/acme-retail-v3" with the choice "Kept in New Relic" or "In your secret manager"
+   (picked), the manager list (AWS Secrets Manager, Azure Key Vault, GCP Secret Manager) and "Secret
+   name", and the line "Every machine's install command now includes this cloud's access settings, to
+   fill in on the machine." Flow and syslog are on (traps need no question). "Clusters (optional)" lists
+   four lines: "Data center ·
    10.10.0.0/20 + 1 more · own credentials, flow and syslog", "Stores · 10.64.0.0/19 · own credentials",
    "Stores north · 10.64.60.0/25 · the setup's credentials" and "Stores south · 10.64.60.128/25 · the
    setup's credentials".
 2. Open Data center from the Clusters list with its "Edit": the "What to monitor › Edit cluster" screen
-   holds its two ranges (10.10.0.0/20, 10.10.16.0/21), Never scan `10.10.8.61-10.10.8.110`, IP
-   exclusion `10.10.19.0/27`, its own credentials (user `dc-poller`), flow on its own machines at
-   4,000 records a second and syslog at 800 messages a second ("Part of the setup's expected volume,
-   not added to it"). "Save cluster" returns to the list. "+ Add cluster" opens the same screen empty,
-   with "Save cluster" off until the cluster has a name ("Enter a name.").
+   holds its two ranges (10.10.0.0/20, 10.10.16.0/21), Never scan `10.10.8.61-10.10.8.110` and
+   `10.10.19.0/27` ("Never scan skips 82 IPs"; there is no IP exclusion box), its own credentials (user
+   `dc-poller`, "Kept in New Relic"), flow on its own machines at 4,000 records a second and syslog at
+   800 messages a second ("Part of the setup's expected volume, not added to it"). "Save cluster"
+   returns to the list, and "Cancel" does too. "+ Add cluster" opens the same screen empty, with "Save
+   cluster" off until the cluster has a name ("Enter a name.").
 3. Open Data center again and set its flow to `13,000`: "Clusters keep 13,000 flow records a second,
    more than the 12,000 expected in all." shows on the screen and, once saved, under the list. Set it
    back to `4,000`: the message goes.
@@ -578,13 +627,20 @@ a simple setup gives none of the four clusters.
 
 #### Steps 3 to 5
 
-1. Demo: "Skip discovery to the end": "Discovery finished: 10,706 devices found · 10,164 answer SNMP ·
-   542 answer ping only". Data center's Never scan keeps its 50 UPS units from being scanned, so 10,164
-   answer SNMP here and not 10,214. Click "Continue to Exclude devices".
-2. Step 4, Demo: "Add Acme Retail's exclusion rules": "9,788 to monitor · 376 excluded" and the line
-   "Also excluded: 96 devices in 10.10.30.0/24 and Data center's 10.10.19.0/27, set in step 2."
-3. Step 5 as in the simple pass. Open a draft's "View drafted profile" (from step 3 or step 5): here the
-   screen has "Edit in profile builder" beside "View pull request".
+1. Demo: "Skip discovery to the end": "Discovery finished: 10,616 devices found · 10,074 answer SNMP ·
+   542 answer ping only". Data center's Never scan keeps 82 devices from being scanned, so 10,074 answer
+   SNMP here and not 10,156. Step 3 lists the same two "Identity not resolved" rows as the simple pass.
+   Click "Continue to Exclude devices".
+2. Step 4: "10,068 to monitor · 548 excluded". Demo: "Add Acme Retail's exclusion rules": "9,788 to
+   monitor · 828 excluded" (printer first, then Axis). There is no "Also excluded" line. The table has
+   a "Cluster" column ("–" for the HQ devices) and its "Answered to" reads "SNMPv3 secret
+   snmp/acme-retail-v3".
+3. Step 5 as in the simple pass, except that the standard profiles have "Customize" and every profile a
+   "Ping" and an "SNMP" list ("Default"); the three drafts have "View drafted profile" and "Edit". Click
+   "Customize" on "Poly VVX phones": the SNMP profile editor opens, headed "Poly VVX 450 · walk from
+   TX-DAL-STR405-PH1 (10.64.0.3)", with "Save to your account". Save it with no change: the profile's
+   metric count and the plan's machines stay as they were. Open a draft's "View drafted profile" (from
+   step 3 or step 5): here the screen has "Edit in profile builder" beside "View pull request".
 
 #### Step 6, Go live
 
@@ -598,12 +654,12 @@ a simple setup gives none of the four clusters.
    share a machine with another small cluster: name them together in one command, like -e
    NR_CLUSTERS=stores-north,stores-south." (under Stores south it names stores-south first)
 3. The machine list has a row for each: "SNMP polling · Data center · 0 of 3", "Flow · Data center · 0 of
-   3" and "Syslog · Data center · 0 of 1" each with "Point Data center's devices here" over its cards,
-   next to the setup's own rows.
+   3" and "Syslog · Data center · 0 of 1", the flow and syslog ones with "Point Data center's devices
+   here" over their cards, next to the setup's own rows.
 4. Demo: "Connect a cluster's machine", with Data center picked in Cluster, seven times. The first
    three join as its SNMP polling machines (`-02` to `-04`, "For Data center"); `-02` holds Data
-   center's trap address, "Point Data center's SNMP traps here (UDP 162)": "10.30.1.23 UDP 162 on
-   nyc-netagent-02". The next three are its flow machines (`-05` to `-07`, 1,333 records a second,
+   center's trap address ("Also holds Data center's trap address" on its card), "Point Data center's
+   SNMP traps here (UDP 162)": "10.30.1.23 UDP 162 on nyc-netagent-02". The next three are its flow machines (`-05` to `-07`, 1,333 records a second,
    10.30.1.31 to 10.30.1.33 UDP 9995) and the seventh its syslog machine (`-08`, 800 messages a second,
    10.30.1.41 UDP 514).
 5. Pick Stores, press the button once (`-09`), then pick "Stores north + Stores south" and press it once
@@ -621,24 +677,28 @@ a simple setup gives none of the four clusters.
    and each role's address (`-02` holds 10.30.1.23 UDP 162, `-05` to `-07` hold 10.30.1.31 to .33, `-08`
    holds 10.30.1.41). The "Flow and syslog" section draws the setup's flow and syslog and then "How
    Data center's flow reaches New Relic" and its syslog. The alert from step 1 is still listed ("Run
-   the install command again on nyc-netagent-01."). Demo: "Run the command again on the listed
-   machines" clears it.
+   the install command again on nyc-netagent-01."), next to the two problems every Overview starts
+   with (6 devices in 10.64.21.0/26 not answering polls; TX-DAL-DC01-FW1 and FW2 not answering ping).
+   Demo: "Run the command again on the listed machines" clears the alert.
 2. Demo: "Grow the small store clusters": "Stores north and Stores south need more than this machine
    takes. Set up another machine for one of them." with "Add a machine".
 3. Demo: pick `nyc-netagent-05`, one of Data center's flow machines, in "Machine to fail" and press
    "Fail". The alert reads "Data center's machine nyc-netagent-05 is down. The failover machine is
    standing in and took over its flow address 10.30.1.31. Bring nyc-netagent-05 back, or set up another
    machine for Data center." with Data center's command (`-e NR_CLUSTERS=data-center`) and "Replace
-   machine". Press "Replace machine".
+   machine". Press "Replace machine": "Replacing nyc-netagent-05. Run this command on the new machine"
+   with the command, and a few seconds later "Restored from your saved setup (version 7, saved 2 days
+   ago). No re-discovery needed."
 4. Demo: "Make some devices refuse the failover machine": "12 devices in Data center don't accept SNMP
    from the failover machine (10.21.0.18). Add it to their access lists, or they go unpolled while it
    stands in." with "See them".
 5. Demo: "Release a version that isn't in the company's registry yet": "Version 2.4.1 is available. Copy
-   its 2 images into artifactory.acme.com/netops-mirror, then start the upgrade." and "Waiting for the
-   images in your registry (0 of 2 found)", which counts up to 2 in about ten seconds, then "Copy the
-   list" and "Upgrade all". Press "Upgrade all" ("Upgrading to 2.4.1…"), then Demo: "Make a machine
-   fail to get an image": "nyc-netagent-01 can't get kTranslate 2.4.1 from your registry. Check that
-   the image is there and that this machine can sign in to the registry." with "Try again".
+   its image into artifactory.acme.com/netops-mirror, then start the upgrade." and "nyc-netagent-18
+   stands in for each machine while it upgrades." with "Copy the list" and "Upgrade all" (about ten
+   seconds after the release; the walk didn't catch the waiting state before them). Press "Upgrade all"
+   ("Upgrading to 2.4.1…"), then Demo: "Make a machine fail to get an image": "nyc-netagent-01 can't get
+   Network Agent 2.4.1 from your registry. Check that the image is there and that this machine can
+   sign in to the registry." with "Try again".
 6. Demo: "A machine can't read a secret": the alert "nyc-netagent-01 can't read snmp/acme-retail-v3 from
    AWS Secrets Manager." says "48 of its devices answer to none of their other credentials: SNMP polling
    has stopped for them, and ping still shows whether they're online.", with "Edit credentials", and
@@ -651,8 +711,8 @@ a simple setup gives none of the four clusters.
    "Save changes" ("Applies at once, with no restarts. Adds the cluster Warehouse.") and "Discard
    changes". "Discard changes" shows only while there is something it would undo, and "Save changes" is
    off, with its reason, while any credential is unfinished (try "+ Add SNMPv3 user" with no user name,
-   then remove that unfinished credential). Press "Save changes": the summary lists "To add a machine for Warehouse, run this command on it." and
-   the plan stays at 26 machines.
+   then remove that unfinished credential). Press "Save changes": the summary lists "To add a machine
+   for Warehouse, run this command on it." and the plan stays at 26 machines.
 2. Open step 2 again and "Remove" Warehouse before any machine joins for it: it goes at once, and
    Discard doesn't bring it back. (A cluster whose machines have joined can be removed too, but its
    machines stay set up for it, which is in the hand-over's known limits.)
