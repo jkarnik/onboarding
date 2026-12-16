@@ -143,7 +143,7 @@ function live(s: NetworkAgentState): NetworkAgentState {
 // anything that names a cluster at all, since a simple setup has none, and so catches what the list
 // before it doesn't think of.
 const ADVANCED_WORDS: Array<[string, RegExp]> = [
-  ['the registry section', /Where machines get the agent's images/],
+  ['the registry section', /Where machines get the agent's image/],
   ['the Clusters section', /Clusters \(optional\)/],
   ['Add cluster', /Add cluster/],
   ['Save cluster', /Save cluster/],
@@ -163,7 +163,7 @@ const ADVANCED_WORDS: Array<[string, RegExp]> = [
   // address of a simple setup is 10.20.0.<h>.
   ['a cluster address', /(?<![\d.])10\.3\d\.\d{1,3}\.\d{1,3}/],
   ["a cluster's line in the summary", /Cluster [^:\n]+:/],
-  ['an Images line', /Images:/],
+  ['an Image line', /Image:/],
   ['Edit in profile builder', /Edit in profile builder/],
   // Phase 16: a credential in a secret manager is advanced only, so a simple setup shows no choice of it,
   // no line about it in the summary, no firewall rule for it and no placeholder in a command.
@@ -282,7 +282,7 @@ test("a simple setup's step 6 has a row for each role and the setup's own addres
 })
 
 // The summary exists only once monitoring has started. It is Task 4's page too (its Setup type line),
-// so this reads only the words that name a cluster, the Images line and the addresses.
+// so this reads only the words that name a cluster, the Image line and the addresses.
 test("a simple setup's summary shows no part of an advanced one", () => {
   const view = open(live(simple()), SETUP_SUMMARY_PATH)
   expect(screen.getByRole('heading', { name: 'Setup summary' })).toBeInTheDocument()
@@ -304,7 +304,7 @@ test("a simple setup's Overview, with a machine being replaced, shows no part of
 
 test("an advanced setup's step 1 asks where machines get the agent's images", () => {
   open(advanced(), setupPath('install'))
-  expect(screen.getByText("Where machines get the agent's images")).toBeInTheDocument()
+  expect(screen.getByText("Where machines get the agent's image")).toBeInTheDocument()
   expect(screen.getByRole('textbox', { name: 'Registry address' })).toHaveValue(COMPANY_REGISTRY.address)
 })
 
@@ -380,12 +380,12 @@ test("an advanced setup's step 6 has Data center's rows, command, addresses and 
   expect(words).toContain('10.30.1.23')
 })
 
-// The summary of a live advanced setup has the Images line, Data center's line with its own credentials,
+// The summary of a live advanced setup has the Image line, Data center's line with its own credentials,
 // and the command for Data center's machines.
-test("an advanced setup's summary has the Images line and Data center's line", () => {
+test("an advanced setup's summary has the Image line and Data center's line", () => {
   const view = open(live(advanced()), SETUP_SUMMARY_PATH)
   const words = wordsOf(view.container)
-  expect(words).toContain(`Images: ${COMPANY_REGISTRY.address} (version 2.4.0)`)
+  expect(words).toContain(`Image: ${COMPANY_REGISTRY.address} (version 2.4.0)`)
   expect(words).toContain('Secret manager: AWS Secrets Manager · snmp/acme-retail-v3')
   expect(words).toContain(
     'Cluster Data center: 10.10.0.0/20, 10.10.16.0/21 · its own credentials · ' +

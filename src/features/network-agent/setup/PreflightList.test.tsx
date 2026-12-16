@@ -173,7 +173,7 @@ test("the company's registry adds a last row for its images, which passes with t
   render(<PreflightList />)
 
   expect(rows()).toHaveLength(CHECKS.length + 1)
-  expect(within(rows()[CHECKS.length]).getByText('Images found in your registry')).toBeInTheDocument()
+  expect(within(rows()[CHECKS.length]).getByText('Image found in your registry')).toBeInTheDocument()
 
   tick((CHECKS.length + 1) * 2)
 

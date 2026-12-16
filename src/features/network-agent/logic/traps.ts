@@ -73,23 +73,39 @@ export function sendTraps(s: NetworkAgentState): NetworkAgentState {
   return { ...s, devices: { ...s.devices, traps } }
 }
 
-// One sender New devices lists: its address, and whether it has been added, which is when the main list of
-// step 2 as saved (the snapshot in force, or step 2's own answer before the first discovery is done) has a
-// line of the address alone, as Add writes it. A range that covers the address does not count: it may be
-// a range the setup scans and takes the device out of, and nobody has added it. A sender that has been
-// added stays in the list, and the Overview no longer counts it.
+// One sender New devices lists: its address, whether it has been added and whether it is on the setup's
+// Never scan list. It has been added when the main list of step 2 as saved (the snapshot in force, or
+// step 2's own answer before the first discovery is done) has a line of the address alone, as Add
+// writes it, and the address is not on Never scan: Never scan wins over a line of its own, so such an
+// address is never scanned and is not added, whatever its line says. A range that covers the address does
+// not count: it may be a range the setup scans and takes the device out of, and nobody has added it. A
+// sender that has been added stays in the list, and the Overview no longer counts it.
 export interface TrapSender {
   address: string
   added: boolean
+  neverScan: boolean
+}
+
+// What a sender on the setup's Never scan list says beside its Add, which is off for it.
+export const NEVER_SCAN_REASON = 'On Never scan in step 2'
+
+// Whether the address is on the setup's Never scan list as saved (the snapshot in force, or step 2's
+// own answer before the first discovery is done): a line of it or a range that holds it.
+export function onNeverScan(s: NetworkAgentState, address: string): boolean {
+  const number = ipToNumber(address)
+  if (number === null) return false
+  return inTargets(parseTargets(s.discovery.snapshot?.neverScanText ?? s.monitor.neverScanText).entries, number)
 }
 
 // The senders New devices lists for a setup, in the order they sent: its unknown senders less any that
-// another setup in the account monitors (trapSendersToList), each with whether it has been added.
+// another setup in the account monitors (trapSendersToList), each with whether it has been added and
+// whether it is on Never scan.
 export function trapSenders(a: NetworkAgentAccount, s: NetworkAgentState): TrapSender[] {
   const saved = parseTargets(s.discovery.snapshot?.targetsText ?? s.monitor.targetsText).entries
   return trapSendersToList(a, s).map((address) => {
     const number = ipToNumber(address)
-    return { address, added: number !== null && isOwnEntry(saved, number) }
+    const neverScan = onNeverScan(s, address)
+    return { address, added: !neverScan && number !== null && isOwnEntry(saved, number), neverScan }
   })
 }
 
@@ -132,10 +148,12 @@ export function senderAddBlocked(s: NetworkAgentState): boolean {
 // it (applyLiveMonitor), so the snapshot in force holds the address, and a scan of it is under way when no
 // range of the list covered it before. The sender stays in the unknown senders, now marked added. The same
 // state comes back while Add is off (senderAddBlocked), for an address that sent no traps, one that
-// already has a line of its own, and before the first discovery is done, when there is nothing to save to,
-// so a change that is not saved is never left behind.
+// already has a line of its own, one on the setup's Never scan list (Never scan wins, so the address
+// would be marked added and never scanned), and before the first discovery is done, when there is
+// nothing to save to, so a change that is not saved is never left behind.
 export function addSender(s: NetworkAgentState, address: string): NetworkAgentState {
   if (!s.devices.traps.unknownSenders.includes(address) || senderAddBlocked(s)) return s
+  if (onNeverScan(s, address)) return s
   const edited = addTargetAddress(s, address)
   const saved = applyLiveMonitor(edited)
   return saved === edited ? s : saved

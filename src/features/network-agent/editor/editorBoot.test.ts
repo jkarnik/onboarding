@@ -334,3 +334,42 @@ test('a second open without device details drops the earlier ones', async () => 
   }
   expect(editor.errors).toEqual([])
 })
+
+// The METRICS count of the selection list, which is the metrics the profile collects: what the profile
+// ships with at the start (the table's count in step 5), plus the ones added and less the ones taken out.
+// Every standard profile opens the Ruckus walk, whose own start is 110 metrics (23 picked and 87 of its six
+// base profiles), so the count is the profile's own and not the data's.
+const metricsHeading = (editor: Editor): string =>
+  [...editor.document.querySelectorAll('#selected-list .sel-section-header')]
+    .find((header) => header.textContent?.startsWith('METRICS'))?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+
+test('the METRICS count at the start is the count the profile ships with, 22 for the Poly phones and 110 for Ruckus', async () => {
+  const poly = await openEditor({ ...RUCKUS, shippedMetrics: 22 })
+  expect(metricsHeading(poly)).toBe('METRICS 22')
+
+  const ruckus = await openEditor({ ...RUCKUS, shippedMetrics: 110 })
+  expect(metricsHeading(ruckus)).toBe('METRICS 110')
+})
+
+test('the METRICS count moves by one for each metric ticked or taken out', async () => {
+  const editor = await openEditor({ ...RUCKUS, shippedMetrics: 22 })
+  const tick = (name: string) => {
+    const rows = [...editor.document.querySelectorAll('.oid-row')]
+    const row = rows.find((r) => r.querySelector('.oid-name')?.textContent === name && r.querySelector('.oid-checkbox'))
+    row?.querySelector<HTMLInputElement>('.oid-checkbox')?.click()
+  }
+
+  tick('ifInBroadcastPkts')
+  tick('ifInMulticastPkts')
+  expect(metricsHeading(editor)).toBe('METRICS 24')
+
+  // Taking a picked metric out of the list takes one off.
+  editor.document.querySelector<HTMLElement>('#selected-list .sel-remove')?.click()
+  expect(metricsHeading(editor)).toBe('METRICS 23')
+})
+
+test('with no shipped count in the open message the METRICS count is the length of its list', async () => {
+  const editor = await openEditor(RUCKUS)
+
+  expect(metricsHeading(editor)).toBe('METRICS 23')
+})

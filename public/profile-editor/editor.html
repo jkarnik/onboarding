@@ -659,6 +659,14 @@
     // extends preview carries none), so then no row has a boolean `confirmed`. Worked out on every open.
     let WALK_RAN = false;
 
+    // The metrics the profile collects as it ships, from the app's open message (`shippedMetrics`, the count
+    // its row in the app's table shows), or null when the message has none. The METRICS count of the
+    // selection list is this count moved by what the selection collects now against what the data's own start
+    // collects (METRICS_START), so a profile with no change reads the count it ships with: the data is the
+    // one every profile opens, and its own start is not that profile's metrics.
+    let METRICS_SHIPPED = null;
+    let METRICS_START = 0;
+
     // The device the app opened the editor for, kept from its open message; a save names it. sysObjectId
     // is read once, when the message arrives (see sysObjectIdOf), so a save never has to work it out.
     let DEVICE = { name: '', detail: '', sysObjectId: '' };
@@ -752,6 +760,39 @@
           selected.set(o.oid, metaFor(o, sec));
         }
       }));
+    }
+
+    // A metric in the data's terms: the role it suggests is `metric`, and an OID with none is a metric.
+    const isMetricByData = o => (o.suggested_role || 'metric') === 'metric';
+
+    // How many metrics the data's own start collects, which is what the editor opens with when no selection
+    // was saved: the device OIDs it picks itself (auto_selected, once each, in the role it suggests) and
+    // every metric of the profiles it applies (origin `extends`).
+    function metricsAtStart() {
+      const picked = new Set();
+      let n = 0;
+      OID_DATA.forEach(sec => sec.oids.forEach(o => {
+        if (o.origin === 'extends') { if (isMetricByData(o)) n++; }
+        else if (o.origin !== 'extends_available' && o.auto_selected === true && !picked.has(o.oid)) {
+          picked.add(o.oid);
+          if (isMetricByData(o)) n++;
+        }
+      }));
+      return n;
+    }
+
+    // How many metrics the selection collects now: the selected device OIDs whose role is `metric`, and every
+    // metric of the profiles in extends:.
+    function metricsNow() {
+      let n = [...selected.values()].filter(m => m.role === 'metric').length;
+      selectedProfiles.forEach(p => (profileOidMap.get(p) || []).forEach(o => { if (isMetricByData(o)) n++; }));
+      return n;
+    }
+
+    // The count the METRICS header of the selection list reads: the shipped count moved by the change,
+    // never below 0, or the length of the list when the app sent no shipped count.
+    function metricsCount(listed) {
+      return METRICS_SHIPPED === null ? listed : Math.max(0, METRICS_SHIPPED + metricsNow() - METRICS_START);
     }
 
     // A saved selection in the shape saveSelections posts, or null when `value` is not one.
@@ -1237,12 +1278,12 @@
       const metrics = vals.filter(m => m.role === 'metric');
       const tags = vals.filter(m => m.role === 'metric_tag');
 
-      function makeSection(label, items, cls) {
+      function makeSection(label, items, cls, count) {
         const section = document.createElement('div');
         section.className = 'sel-section';
         const hdr = document.createElement('div');
         hdr.className = 'sel-section-header' + (cls ? ' ' + cls : '');
-        hdr.innerHTML = label + ' <span class="sel-section-count">' + items.length + '</span>';
+        hdr.innerHTML = label + ' <span class="sel-section-count">' + (count === undefined ? items.length : count) + '</span>';
         section.appendChild(hdr);
         if (items.length === 0) {
           const empty = document.createElement('div');
@@ -1255,7 +1296,7 @@
         return section;
       }
 
-      list.appendChild(makeSection('METRICS', metrics, ''));
+      list.appendChild(makeSection('METRICS', metrics, '', metricsCount(metrics.length)));
       list.appendChild(makeSection('TAGS', tags, 'tags'));
     }
 
@@ -1392,6 +1433,8 @@
       showWalkControls(WALK_RAN);
 
       initProfiles();
+      METRICS_SHIPPED = Number.isInteger(msg.shippedMetrics) && msg.shippedMetrics >= 0 ? msg.shippedMetrics : null;
+      METRICS_START = metricsAtStart();
       const saved = savedSelectionFrom(msg.selection);
       if (saved) initFromSelection(saved); else initAutoSelected();
       buildTree();   // which applies the filters, all back at their start values

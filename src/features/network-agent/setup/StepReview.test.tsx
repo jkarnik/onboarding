@@ -339,7 +339,8 @@ test('back from the editor reopens the step with the notice', async () => {
   // The profile is the customer's own now: a Local profile with the editor's counts, and the standard
   // profile it extends is greyed below it.
   const local = profileOf('Ruckus ICX switches (Acme)')
-  expect(within(local).getAllByRole('cell')[3].textContent).toBe('2+1 added')
+  // The profile ships with 110 metrics and the selection adds 1 to the data's start: 111.
+  expect(within(local).getAllByRole('cell')[3].textContent).toBe('111+1 added')
   expect(local).toHaveTextContent('extends Ruckus ICX switches · +1 metric')
   expect(local.nextElementSibling).toBe(profileOf('Ruckus ICX switches'))
   expect(profileOf('Ruckus ICX switches')).toHaveTextContent('customized as Ruckus ICX switches (Acme)')

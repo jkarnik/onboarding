@@ -34,7 +34,7 @@ export const PREFLIGHT_CHECKS: Array<{ id: PreflightCheckId; label: string; pass
   { id: 'resources', label: 'Enough CPU and memory', passDetail: machineSize(FIRST_MACHINE) },
   { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
   {
-    id: 'registry', label: 'Images found in your registry',
+    id: 'registry', label: 'Image found in your registry',
     passDetail: imagesFound(AGENT_VERSION),
   },
 ]

@@ -41,12 +41,15 @@ export const readOidData = (dataFile: string): Section[] =>
   JSON.parse(readFileSync(resolve(DATA_DIR, dataFile), 'utf8'))
 
 // The message the app sends to open the editor.
-export const openMessage = (options: { oidData: Section[]; device: Device; selection?: unknown }) => ({
+export const openMessage = (
+  options: { oidData: Section[]; device: Device; selection?: unknown; shippedMetrics?: number },
+) => ({
   source: 'network-agent',
   type: 'open',
   device: options.device,
   oidData: options.oidData,
   selection: options.selection ?? null,
+  ...(options.shippedMetrics === undefined ? {} : { shippedMetrics: options.shippedMetrics }),
 })
 
 export interface Editor {
@@ -118,10 +121,13 @@ export async function openEditor(options: {
   dataFile: string
   device: Device
   selection?: unknown
+  shippedMetrics?: number
 }): Promise<Editor> {
   const editor = await loadEditor()
   const oidData = readOidData(options.dataFile)
-  editor.send(openMessage({ oidData, device: options.device, selection: options.selection }))
+  editor.send(openMessage({
+    oidData, device: options.device, selection: options.selection, shippedMetrics: options.shippedMetrics,
+  }))
   if (editor.errors.length > 0) throw new Error(`The editor failed to open: ${editor.errors.join('; ')}`)
   return editor
 }

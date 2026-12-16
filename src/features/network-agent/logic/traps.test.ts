@@ -6,13 +6,13 @@ import {
 } from './discovery'
 import { moveToPingOnly, snmpAgain } from './exclusions'
 import { firewallRules } from './firewall'
-import { addCredential, removeCredential, setTargetsText } from './monitor'
+import { addCredential, removeCredential, setNeverScanText, setTargetsText } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { profileRows } from './profiles'
 import { deleteSetup } from './setups'
 import { accountOf, discovered, labLive, liveOver, sampleReady, startedFleet } from './testStates'
 import {
-  SENDER_ADD_BLOCKED, addSender, ignoreSender, labTrapSender, sendTraps, senderAddBlocked,
+  NEVER_SCAN_REASON, SENDER_ADD_BLOCKED, addSender, ignoreSender, labTrapSender, sendTraps, senderAddBlocked,
   trapSenders, trapsInForce, trapsLine,
 } from './traps'
 
@@ -131,12 +131,15 @@ test('after Send traps the line reads the traps today and the 3 senders no setup
   })
   // The three are listed, none added yet, and the Lab's is not: another setup monitors it.
   expect(trapSenders(account, production)).toEqual(
-    OUTSIDE_SENDERS.map((address) => ({ address, added: false })),
+    OUTSIDE_SENDERS.map((address) => ({ address, added: false, neverScan: false })),
   )
   expect(production.devices.traps.unknownSenders).toContain(labTrapSender())
   // Without the Lab in the account nothing else monitors it, so it is listed too, not added.
   expect(trapSenders(accountOf(production), production)).toEqual(
-    [...OUTSIDE_SENDERS, labTrapSender()].map((address) => ({ address, added: false })),
+    [
+      ...OUTSIDE_SENDERS.map((address) => ({ address, added: false, neverScan: false })),
+      { address: labTrapSender(), added: false, neverScan: true },
+    ],
   )
 })
 
@@ -174,9 +177,9 @@ test('Add puts the sender in step 2 saved, with a scan under way', () => {
   // The sender stays in the list, now marked added, and the other two are not.
   const account = accountOf(added, labLive())
   expect(trapSenders(account, added)).toEqual([
-    { address: '10.66.1.10', added: true },
-    { address: '10.66.1.11', added: false },
-    { address: '10.66.1.12', added: false },
+    { address: '10.66.1.10', added: true, neverScan: false },
+    { address: '10.66.1.11', added: false, neverScan: false },
+    { address: '10.66.1.12', added: false, neverScan: false },
   ])
   // The line counts only those not added.
   expect(trapsLine(account, added)?.unmonitored).toBe("2 devices sent traps but aren't monitored")
@@ -222,23 +225,35 @@ const aloneAfterDeletingLab = () => {
 test('a sender inside a range the setup never scans is not added, and counts', () => {
   const { production, account } = aloneAfterDeletingLab()
   const lab = labTrapSender()
-  expect(trapSenders(account, production)).toContainEqual({ address: lab, added: false })
+  expect(trapSenders(account, production)).toContainEqual({ address: lab, added: false, neverScan: true })
   expect(trapsLine(account, production)?.unmonitored).toBe("4 devices sent traps but aren't monitored")
 })
 
-test('Add puts a sender a range covers on its own line, and then it reads added', () => {
+// Never scan wins over a range or a line of its own, so the device would never be scanned: Add is off
+// for it, and the count keeps it as a device that sent traps and is not monitored.
+test('Add does nothing for a sender on the setup\'s Never scan list, and the count keeps it', () => {
   const { production, account } = aloneAfterDeletingLab()
   const lab = labTrapSender()
-  const added = addSender(production, lab)
-  expect(added).not.toBe(production)
-  expect(added.discovery.snapshot?.targetsText.split('\n')).toContain(lab)
-  expect(added.monitor.targetsText.split('\n')).toContain(lab)
-  const after = accountOf(added)
-  expect(trapSenders(after, added).filter(({ added: done }) => done)).toEqual([{ address: lab, added: true }])
-  expect(trapsLine(after, added)?.unmonitored).toBe("3 devices sent traps but aren't monitored")
-  // Its own line is there, so a second Add changes nothing.
-  expect(addSender(added, lab)).toBe(added)
-  expect(account.setups).toHaveLength(1)
+
+  expect(NEVER_SCAN_REASON).toBe('On Never scan in step 2')
+  expect(production.monitor.neverScanText).toContain('10.10.30.0/24')
+  expect(addSender(production, lab)).toBe(production)
+  expect(production.monitor.targetsText.split('\n')).not.toContain(lab)
+  expect(trapsLine(account, production)?.unmonitored).toBe("4 devices sent traps but aren't monitored")
+  // The other senders are not on Never scan, and Add still works for them.
+  expect(addSender(production, '10.66.1.10')).not.toBe(production)
+})
+
+test('a sender added, whose address then goes on Never scan, reads not added, and counts again', () => {
+  const { production } = sentInAccount()
+  const added = addSender(production, '10.66.1.10')
+  expect(trapSenders(accountOf(added, labLive()), added)[0]).toEqual({ address: '10.66.1.10', added: true, neverScan: false })
+
+  const never = applyLiveMonitor(setNeverScanText(added, `${added.monitor.neverScanText}\n10.66.1.0/24`))
+  const after = accountOf(never, labLive())
+  expect(trapSenders(after, never)[0]).toEqual({ address: '10.66.1.10', added: false, neverScan: true })
+  expect(trapsLine(after, never)?.unmonitored).toBe("3 devices sent traps but aren't monitored")
+  expect(addSender(never, '10.66.1.10')).toBe(never)
 })
 
 test('Add is off, and changes nothing, while step 2 cannot start a discovery', () => {

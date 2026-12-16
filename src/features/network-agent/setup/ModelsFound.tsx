@@ -12,7 +12,7 @@ import { modelRows, noProfileLine } from '../logic/modelRows'
 import type { ModelRow } from '../logic/modelRows'
 import { setupPath } from '../logic/setup'
 import { countOf, formatCount, ipToNumber } from '../logic/targets'
-import { CANT_IDENTIFY, snmpwalkOf } from '../logic/unidentified'
+import { CANT_IDENTIFY, CANT_IDENTIFY_ONE, snmpwalkOf } from '../logic/unidentified'
 import { HeaderRow } from '../overview/HeaderRow'
 import { CELL, MUTED, TABLE_BOX, tableStyle } from '../overview/tableStyles'
 
@@ -148,7 +148,7 @@ function RowDetails({ row, shown, onMore }: { row: ModelRow; shown: number; onMo
       </ul>
       {walked !== null && (
         <Modal open title={`snmpwalk output · ${walked.hostname} (${walked.ip})`} onClose={() => setWalked(null)}>
-          <p style={{ ...ERROR, fontSize: 14 }}>{CANT_IDENTIFY}</p>
+          <p style={{ ...ERROR, fontSize: 14 }}>{CANT_IDENTIFY_ONE}</p>
           <pre style={WALK}>{snmpwalkOf(walked).join('\n')}</pre>
         </Modal>
       )}

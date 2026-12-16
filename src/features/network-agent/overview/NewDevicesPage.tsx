@@ -12,7 +12,7 @@ import {
 } from '../logic/scheduled'
 import type { PendingDevice } from '../logic/scheduled'
 import {
-  SENDER_ADD_BLOCKED, addSender, ignoreSender, senderAddBlocked, trapSenders, trapsLine,
+  NEVER_SCAN_REASON, SENDER_ADD_BLOCKED, addSender, ignoreSender, senderAddBlocked, trapSenders, trapsLine,
 } from '../logic/traps'
 import type { TrapSender } from '../logic/traps'
 import { noticeText, unrecognizedCards } from '../logic/unrecognized'
@@ -293,8 +293,10 @@ const senderButtonId = (address: string, action: Action) => `new-sender-${addres
 // One sender of the list: its address, the mark that says it sent traps, and Add and Ignore while it has
 // not been added. Once it is added the buttons give way to the words, and the row stays (see Senders).
 // The buttons are the quiet look and act on the first click of a double click only, as a device's do.
-// While Add is off it is disabled and points to the line that says why. Each button points to the row's
-// address as its description, which says whose it is.
+// While Add is off it is disabled and points to the words that say why: the line over the table while step 2
+// has changes that are not saved, or, for an address on the setup's Never scan list, a reason beside the
+// buttons (Never scan wins, so Add would mark the address added and the device would never be scanned). Each
+// button points to the row's address as its description, which says whose it is.
 function SenderRow({
   sender, scanning, blocked, onAdd, onIgnore,
 }: {
@@ -304,8 +306,9 @@ function SenderRow({
   onAdd: () => void
   onIgnore: () => void
 }) {
-  const { address, added } = sender
+  const { address, added, neverScan } = sender
   const nameId = `new-sender-${address}`
+  const reasonId = `new-sender-${address}-reason`
   return (
     <tr>
       <td id={nameId} style={SENDER_CELL}>{address}</td>
@@ -316,8 +319,11 @@ function SenderRow({
         ) : (
           <div style={BUTTONS}>
             <Button
-              id={senderButtonId(address, 'add')} type="button" variant="ghost" disabled={blocked}
-              aria-describedby={blocked ? `${nameId} ${BLOCKED_ID}` : nameId} onClick={onFirstClick(onAdd)}
+              id={senderButtonId(address, 'add')} type="button" variant="ghost" disabled={blocked || neverScan}
+              aria-describedby={
+                neverScan ? `${nameId} ${reasonId}` : blocked ? `${nameId} ${BLOCKED_ID}` : nameId
+              }
+              onClick={onFirstClick(onAdd)}
             >
               Add
             </Button>
@@ -327,6 +333,7 @@ function SenderRow({
             >
               Ignore
             </Button>
+            {neverScan && <span id={reasonId} style={DECIDED}>{NEVER_SCAN_REASON}</span>}
           </div>
         )}
       </td>

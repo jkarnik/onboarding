@@ -148,9 +148,9 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          "The setup lists the images and version to copy into the company's registry first, and " +
+          "The setup lists the image and version to copy into the company's registry first, and " +
           'the command pins that version, so every machine runs what the security team approved. ' +
-          'The checks look for the images.',
+          'The checks look for the image.',
       },
       {
         label: 'Backend',

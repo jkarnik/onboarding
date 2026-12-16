@@ -342,6 +342,36 @@ test('select by range selects the monitored devices in it', async () => {
   expect(excludeButton()).toBeDisabled()
 })
 
+// The line under the range box follows the devices' status now. Moving the range's devices to ping only leaves
+// them monitored, and so they are still counted; a device a rule or the customer excludes after the range was
+// typed is no longer counted, and when none is left the line says so.
+test('the line under the range box follows the status of the range now', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<Found />)
+  const RANGE_20 = '10.10.24.141-10.10.24.160'
+  const ids = devicesInRange(getState(), RANGE_20) ?? []
+  expect(ids).toHaveLength(20)
+
+  await enter(user, rangeBox(), RANGE_20)
+  await user.click(selectButton())
+  expect(screen.getByText(`Selected 20 monitored devices in ${RANGE_20}`)).toBeInTheDocument()
+  await user.click(pingOnlyButton('Ping only 20 selected'))
+
+  // Ping only is monitored: the 20 read Monitored, so the line still counts them, no longer selected.
+  const statuses = (): string[] => [...new Set(
+    excludeRows(getState(), '', 'all').filter(({ id }) => ids.includes(id)).map(({ statusWord }) => statusWord),
+  )]
+  expect(statuses()).toEqual(['Monitored'])
+  expect(screen.getByText(`20 monitored devices in ${RANGE_20}`)).toBeInTheDocument()
+
+  // A rule that takes them out later: they read Excluded, and the line counts none.
+  act(() => updateState((s) => addExclusionRule(s, 'hostname', 'PDU')))
+  const rows = excludeRows(getState(), '', 'all').filter(({ id }) => ids.includes(id))
+  expect(rows.every(({ statusWord }) => statusWord === 'Excluded')).toBe(true)
+  expect(screen.getByText(`No monitored devices in ${RANGE_20}`)).toBeInTheDocument()
+})
+
 test('a wide range counts in thousands, and picks add up', async () => {
   const user = userEvent.setup()
   discovered()

@@ -91,11 +91,11 @@ test('an advanced setup in the EU behind a proxy, with the company registry', ()
     'Setup type: Advanced',
     `Data region: EU · ${LOCKED}`,
     `Proxy: ${PROXY}`,
-    `Images: ${REGISTRY} (version 2.4.0)`,
+    `Image: ${REGISTRY} (version 2.4.0)`,
   ])
 })
 
-test('a simple setup says its type and has no Images line', () => {
+test('a simple setup says its type and has no Image line', () => {
   const s = running()
   expect(section(s, 'install').lines).toEqual([
     'Setup type: Simple', `Data region: US · ${LOCKED}`, 'Proxy: none',
@@ -106,7 +106,7 @@ test('New Relic\'s registry, no proxy', () => {
   const s = advancedLive()
   const own = { ...s, install: { ...s.install, proxy: '', registry: { source: 'new-relic' as const, address: REGISTRY } } }
   expect(section(own, 'install').lines).toEqual([
-    'Setup type: Advanced', `Data region: EU · ${LOCKED}`, 'Proxy: none', "Images: New Relic's registry",
+    'Setup type: Advanced', `Data region: EU · ${LOCKED}`, 'Proxy: none', "Image: New Relic's registry",
   ])
 })
 
@@ -124,14 +124,14 @@ test('the proxy and the registry address are shown trimmed, the address without 
     install: { ...s.install, proxy: `  ${PROXY} `, registry: { source: 'company' as const, address: ` ${REGISTRY}/ ` } },
   }
   expect(section(typed, 'install').lines.slice(2)).toEqual([
-    `Proxy: ${PROXY}`, `Images: ${REGISTRY} (version 2.4.0)`,
+    `Proxy: ${PROXY}`, `Image: ${REGISTRY} (version 2.4.0)`,
   ])
 })
 
 test('a company registry with no address yet says so', () => {
   const s = advancedLive()
   const blank = { ...s, install: { ...s.install, registry: { source: 'company' as const, address: '' } } }
-  expect(section(blank, 'install').lines[3]).toBe("Images: your company's registry · no address yet")
+  expect(section(blank, 'install').lines[3]).toBe("Image: your company's registry · no address yet")
 })
 
 // The address is saved as typed and the next command takes it: nothing in the logic holds it back once
@@ -140,7 +140,7 @@ test('a new registry address, saved after go live, is the one the next command u
   const s = advancedLive()
   expect(s.golive.started).toBe(true)
   const next = setRegistryAddress(s, 'registry.acme.com/mirror')
-  expect(section(next, 'install').lines[3]).toBe('Images: registry.acme.com/mirror (version 2.4.0)')
+  expect(section(next, 'install').lines[3]).toBe('Image: registry.acme.com/mirror (version 2.4.0)')
   const command = installCommand('token-1', commandOptions(next))
   expect(command).toContain('registry.acme.com/mirror/network-agent:2.4.0')
   expect(command).not.toContain(REGISTRY)

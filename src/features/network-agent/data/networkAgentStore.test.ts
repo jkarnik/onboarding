@@ -165,6 +165,17 @@ test('updateState persists and notifies once; returning the same state is a no-o
   expect(listener).toHaveBeenCalledTimes(1)
 })
 
+// The saved state is under a key of its own version. A save from the build before step 2's exclusion
+// ranges and each cluster's exclusion list went (key v1) is not read, so the app starts fresh: it
+// would load with those exclusions dropped, and devices the customer excluded would be monitored.
+test('does not read a save from the build before the exclusion ranges went, and starts fresh', () => {
+  localStorage.setItem('onboarding.networkAgent.v1', JSON.stringify({ ...initialState(), status: 'setup', currentStep: 'monitor' }))
+
+  expect(NETWORK_AGENT_KEY).not.toBe('onboarding.networkAgent.v1')
+  expect(getState()).toEqual(initialState())
+  expect(getState().status).not.toBe('setup')
+})
+
 test('loads defaults for corrupt or partial saved state', () => {
   localStorage.setItem(NETWORK_AGENT_KEY, '{not json')
   expect(getState()).toEqual(initialState())

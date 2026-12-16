@@ -273,3 +273,16 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
 export const PROFILES_IN_USE =
   STANDARD_PROFILES.filter(({ category }) => category !== 'camera').length +
   DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery').length
+
+// The metrics a profile collects as it ships, by its id: a standard profile's and a draft model's.
+// Undefined for an id that is neither. The load of a device counts the metrics its profile has now
+// against these (load.ts), and the editor saves a profile's count as these plus the metrics the
+// customer added or took out (savedCounts, in profileEditor.ts).
+const SHIPPED_METRICS: ReadonlyMap<string, number> = new Map<string, number>([
+  ...STANDARD_PROFILES.map(({ id, metrics }): [string, number] => [id, metrics]),
+  ...DRAFT_MODELS.map(({ id, metrics }): [string, number] => [id, metrics]),
+])
+
+export function shippedMetricsOf(profileId: string): number | undefined {
+  return SHIPPED_METRICS.get(profileId)
+}

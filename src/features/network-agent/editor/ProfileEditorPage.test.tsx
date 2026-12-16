@@ -4,7 +4,7 @@ import { StrictMode } from 'react'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { TestRouter } from '../../../test/router'
 import { getState, updateState } from '../data/networkAgentStore'
-import { DRAFT_MODELS } from '../data/profiles'
+import { DRAFT_MODELS, shippedMetricsOf } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { mergeDraftPr } from '../logic/drafts'
 import { editorTargetFor, saveCustomizedProfile } from '../logic/profileEditor'
@@ -64,6 +64,9 @@ const SELECTION: SavedSelection = {
 }
 // The three metrics are the two picks and the base profile's one, and one of them was added by hand.
 const COUNTS = { metrics: 3, customMetrics: 1 }
+// What a save of SELECTION keeps for a profile. The data's start is 2 metrics (its pick and the base
+// profile's), so the selection adds 1 to the metrics the profile ships with.
+const savedFor = (profileId: string) => ({ metrics: (shippedMetricsOf(profileId) ?? NaN) + 1, customMetrics: 1 })
 
 const READY = { source: 'snmp-profile-editor', type: 'ready' }
 const saveMessage = (selection: unknown = SELECTION) => ({ source: 'snmp-profile-editor', type: 'save', selection })
@@ -288,7 +291,10 @@ test('opens the editor once it is ready', async () => {
 
   expect(post).toHaveBeenCalledTimes(1)
   expect(post).toHaveBeenCalledWith(
-    { source: 'network-agent', type: 'open', device: target?.device, oidData: DATA, selection: null },
+    {
+      source: 'network-agent', type: 'open', device: target?.device, oidData: DATA, selection: null,
+      shippedMetrics: shippedMetricsOf('ruckus-icx'),
+    },
     window.location.origin,
   )
   // A standard profile is drawn from a walk and not from a model, so it names no sysObjectID.
@@ -407,6 +413,7 @@ test('opens a draft with its data file and its sysObjectID', async () => {
       },
       oidData: DATA,
       selection: null,
+      shippedMetrics: shippedMetricsOf('northlink-lte-200'),
     },
     window.location.origin,
   )
@@ -449,7 +456,8 @@ test('saves and goes back', async () => {
   fromEditor(saveMessage())
 
   // The counts are worked out from the data the page loaded.
-  expect(getState().profiles.customized['ruckus-icx']).toEqual({ selection: SELECTION, ...COUNTS })
+  expect(getState().profiles.customized['ruckus-icx']).toEqual({ selection: SELECTION, ...savedFor('ruckus-icx') })
+  expect(savedFor('ruckus-icx').metrics).toBe(111)
   expect(landing()).toBe('/network-agent/profiles {"notice":"Saved to your account"}')
 })
 
@@ -479,7 +487,7 @@ test("saves a draft's changes as a Customized copy under its own id", async () =
 
   fromEditor(saveMessage(selection))
 
-  expect(getState().profiles.customized).toEqual({ 'voltrix-pdu-24': { selection, ...COUNTS } })
+  expect(getState().profiles.customized).toEqual({ 'voltrix-pdu-24': { selection, ...savedFor('voltrix-pdu-24') } })
   // The draft and its pull request are untouched.
   expect(getState().drafts).toBe(draftsBefore)
   expect(landing()).toBe('/network-agent/profiles {"notice":"Saved to your account"}')
@@ -501,7 +509,7 @@ test('a standard profile other than Ruckus opens on the same data file and saves
 
   const selection = { ...SELECTION, device: 'Cisco ASA 5516-X' }
   fromEditor(saveMessage(selection))
-  expect(getState().profiles.customized).toEqual({ 'cisco-asa': { selection, ...COUNTS } })
+  expect(getState().profiles.customized).toEqual({ 'cisco-asa': { selection, ...savedFor('cisco-asa') } })
   expect(landing()).toBe('/network-agent/profiles {"notice":"Saved to your account"}')
 })
 
@@ -629,6 +637,7 @@ test('opens the editor once under React StrictMode, which runs every effect twic
   expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1)
   expect(post).toHaveBeenCalledTimes(1)
   fromEditor(saveMessage())
-  expect(getState().profiles.customized['ruckus-icx']).toEqual({ selection: SELECTION, ...COUNTS })
+  expect(getState().profiles.customized['ruckus-icx']).toEqual({ selection: SELECTION, ...savedFor('ruckus-icx') })
+  expect(savedFor('ruckus-icx').metrics).toBe(111)
   expect(landing()).toBe('/network-agent/profiles {"notice":"Saved to your account"}')
 })

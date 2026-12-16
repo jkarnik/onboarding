@@ -287,13 +287,13 @@ test("updateEverySetup goes through each setup's view", () => {
   expect(getAccount().setups.map(({ machines }) => machines.length)).toEqual([1, 0])
 })
 
-// Round 1 saved its one setup under this key, and the account is saved under it now, so a customer
-// coming back keeps their setup: the load reads a save of the old shape as the first setup.
-test('saves the account under the same key', () => {
+// The account is saved under the v2 key, which the build that took the exclusion ranges out started
+// (a save under v1 is not read, networkAgentStore.test.ts).
+test('saves the account under the v2 key', () => {
   updateState(startSetup)
 
-  expect(NETWORK_AGENT_KEY).toBe('onboarding.networkAgent.v1')
-  expect(JSON.parse(localStorage.getItem('onboarding.networkAgent.v1') ?? '{}')).toEqual({
+  expect(NETWORK_AGENT_KEY).toBe('onboarding.networkAgent.v2')
+  expect(JSON.parse(localStorage.getItem('onboarding.networkAgent.v2') ?? '{}')).toEqual({
     ...initialAccount(), setups: [startSetup(initialState())],
   })
 })
