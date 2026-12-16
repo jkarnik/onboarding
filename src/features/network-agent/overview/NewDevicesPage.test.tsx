@@ -19,7 +19,7 @@ import { setTargetsText } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { UNEXPECTED_TEXT, addScheduled, triggerScheduledDiscovery } from '../logic/scheduled'
 import { DC_IDS, HQ_IDS, accountOf, eventFound, labLive, liveOver, settle, snmpOff } from '../logic/testStates'
-import { SENDER_ADD_BLOCKED, labTrapSender, sendTraps } from '../logic/traps'
+import { NEVER_SCAN_REASON, SENDER_ADD_BLOCKED, labTrapSender, sendTraps } from '../logic/traps'
 import { NewDevicesPage } from './NewDevicesPage'
 
 beforeEach(() => localStorage.clear())
@@ -742,6 +742,31 @@ test("a sender no other setup monitors is listed too, so with the Lab gone the L
   renderPage()
 
   expect(addressesOf()).toEqual([...SENDERS, labTrapSender()])
+})
+
+// The Lab's device is a sender of Production, whose Never scan list holds 10.10.30.0/24: Never scan wins
+// over a line of its own, so Add would mark it added and the device would never be scanned. Add is off
+// for it, with the reason beside it, and Ignore stays.
+test('Add is off for a sender on the setup\'s Never scan list, with the reason beside it, and the count keeps it', async () => {
+  const user = userEvent.setup()
+  updateAccount(() => accountOf(sentProduction()))
+  renderPage()
+  const lab = labTrapSender()
+
+  expect(senderButton(lab, 'Add')).toBeDisabled()
+  expect(senderButton(lab, 'Ignore')).toBeEnabled()
+  expect(senderActions(senderRow(lab)).textContent).toBe(`AddIgnore${NEVER_SCAN_REASON}`)
+  expect(senderButton(lab, 'Add')).toHaveAccessibleDescription(expect.stringContaining(NEVER_SCAN_REASON))
+  // The page-wide line is for unsaved edits of step 2 and does not appear for this.
+  expect(screen.queryByText(SENDER_ADD_BLOCKED)).not.toBeInTheDocument()
+  // The other senders are as they were, with no reason.
+  for (const address of SENDERS) {
+    expect(senderButton(address, 'Add')).toBeEnabled()
+    expect(senderActions(senderRow(address)).textContent).toBe('AddIgnore')
+  }
+  await user.click(senderButton(lab, 'Add'))
+  expect(getState().monitor.targetsText.split('\n')).not.toContain(lab)
+  expect(senderActions(senderRow(lab)).textContent).toBe(`AddIgnore${NEVER_SCAN_REASON}`)
 })
 
 test('the scheduled devices and the senders are on the page together, each in a table of its own', () => {
