@@ -262,6 +262,8 @@ function searchFinds(row: ExcludeRow, needle: string): boolean {
 interface Table {
   readonly rows: ReadonlyArray<Readonly<ExcludeRow>>
   readonly counts: Readonly<Record<ExcludeShow, number>>
+  readonly unchosen: number
+  readonly unidentified: number
   readonly monitored: ReadonlySet<string>
   readonly selectable: ReadonlySet<string>
   readonly byId: ReadonlyMap<string, Readonly<ExcludeRow>>
@@ -295,8 +297,12 @@ function buildTable(s: NetworkAgentState, alsoBy: AlsoBy): Table {
   const pingOnly = new Set<string>()
   const moved = new Set<string>()
   const chosen = new Set<string>()
+  let unchosen = 0
+  let unidentified = 0
   rows.forEach((row, i) => {
     byId.set(row.id, row)
+    if (row.status === 'not-monitored') unchosen++
+    if (row.status === 'unidentified') unidentified++
     if (SHOW_FILTERS.monitored(row)) monitored.add(row.id)
     if (isLocked(row)) return
     selectable.add(row.id)
@@ -307,7 +313,7 @@ function buildTable(s: NetworkAgentState, alsoBy: AlsoBy): Table {
     if (how === 'ping-you') moved.add(row.id)
     if (how === 'ping-added') chosen.add(row.id)
   })
-  return { rows, counts: countsOf(rows), monitored, selectable, byId, pingOnly, moved, chosen, asked: [] }
+  return { rows, counts: countsOf(rows), unchosen, unidentified, monitored, selectable, byId, pingOnly, moved, chosen, asked: [] }
 }
 
 // Who else monitors a device comes from the account and not from the state, so what the rows of a
@@ -490,4 +496,17 @@ export function excludeLineCounts(
     excluded: counts.excluded,
     pingOnly: pingOnly.size,
   }
+}
+
+// Of the devices step 4 reads Excluded, the two parts that neither a rule nor the customer explains:
+// the devices that answer only ping and nobody has chosen to monitor (`pingOnlyNotChosen`), and the
+// devices discovery cannot identify (`unidentified`). The rest of the excluded are a rule's or the
+// customer's. The setup summary names them beside the same count as the count line (excluded, from
+// excludeLineCounts), so the two agree and the count has no part nothing explains.
+export function excludedWithoutChoice(
+  s: NetworkAgentState,
+  alsoBy: AlsoBy = NOT_SHARED,
+): Readonly<{ pingOnlyNotChosen: number; unidentified: number }> {
+  const { unchosen, unidentified } = tableOf(s, alsoBy)
+  return { pingOnlyNotChosen: unchosen, unidentified }
 }

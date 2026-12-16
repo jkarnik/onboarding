@@ -341,10 +341,12 @@ export function previewNewRule(
   return matchingOf(s).open.filter(matches).length
 }
 
-// How many devices discovery has found, how many of them are monitored and how many are excluded,
-// by a rule or by the customer, as far as this setup's own exclusions go. The last two add up to
-// the first. Step 4's count line and its Show choices (excludeShowCounts) give the same numbers,
-// since a device another agent monitors too is monitored here.
+// How many devices that answer SNMP discovery has found, how many of them are monitored and how many
+// are excluded, by a rule or by the customer or because discovery cannot identify them, as far as this
+// setup's own exclusions go. The last two add up to the first. These are the devices that answer SNMP
+// only: step 4's count line and its Show choices (excludeShowCounts) also count the devices that answer
+// only ping, which are excluded until the customer chooses them, so they are larger by those. For the
+// numbers on screen, ask excludeLineCounts (excludeRows.ts).
 export function excludeCounts(
   s: NetworkAgentState,
 ): { found: number; monitored: number; excluded: number } {

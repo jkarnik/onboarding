@@ -2,7 +2,8 @@ import type { Cluster, NetworkAgentState, PollSetting } from '../types'
 import { clustersInForce, keptVolume } from './clusters'
 import { credentialProblem } from './credentials'
 import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedMonitor } from './discovery'
-import { excludeCounts, ruleMatches, rulePreviews } from './exclusions'
+import { excludedWithoutChoice, excludeLineCounts } from './excludeRows'
+import { ruleMatches, rulePreviews } from './exclusions'
 import { flowDevices, interfaceKept, isFlowLive } from './flowSources'
 import { commandAddress, installVersion, regionLocked } from './install'
 import { machineGroups } from './machineGroups'
@@ -15,7 +16,7 @@ import { commandSecrets, managerWords, secretCredentials } from './secretManager
 import { FLOW_PATH, setupPath } from './setup'
 import { NO_VOLUME, ROLE_LABELS, VOLUME_NOUN, provisionHeader, volumeText } from './sizing'
 import type { DataKind } from './sizing'
-import { countOf, countTargetLines, formatCount, parseTargets } from './targets'
+import { answerCounts, countOf, countTargetLines, formatCount, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 import { trapsInForce } from './traps'
 
@@ -275,14 +276,20 @@ function decisionCounts(s: NetworkAgentState): { byYou: number; exceptions: numb
   return { byYou, exceptions }
 }
 
-// Step 4's count of the devices excluded and where the exclusion comes from: "344 devices excluded · 2
-// rules · 0 by you · 0 exceptions". The first is the count of step 4 (excludeCounts), a rule's or the
-// customer's, and the rest say how many rules step 4 made, how many devices the customer excluded
-// themselves and how many a rule excludes that they included again.
+// Step 4's count of the devices excluded and where the exclusion comes from: "828 devices excluded · 542
+// answer ping only · 6 can't be identified · 2 rules · 0 by you · 0 exceptions". The first is the count of
+// step 4's own line (excludeLineCounts), the same words and the same number: every device found that is not
+// monitored, which includes the devices that answer only ping and nobody has chosen. The next two name the
+// parts of it that no rule and no choice of the customer explains, those and the devices discovery cannot
+// identify (excludedWithoutChoice), each left out at 0. The rest say how many rules step 4 made, how many
+// devices the customer excluded themselves and how many a rule excludes that they included again.
 function excludedLine(s: NetworkAgentState): string {
   const { byYou, exceptions } = decisionCounts(s)
+  const { pingOnlyNotChosen, unidentified } = excludedWithoutChoice(s)
   return [
-    `${countOf(excludeCounts(s).excluded, 'device')} excluded`,
+    `${countOf(excludeLineCounts(s).excluded, 'device')} excluded`,
+    ...(pingOnlyNotChosen > 0 ? [answerCounts(0, pingOnlyNotChosen)[1]] : []),
+    ...(unidentified > 0 ? [`${formatCount(unidentified)} can't be identified`] : []),
     countOf(rulePreviews(s).length, 'rule'),
     `${formatCount(byYou)} by you`,
     countOf(exceptions, 'exception'),

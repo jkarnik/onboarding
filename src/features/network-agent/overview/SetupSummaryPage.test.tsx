@@ -105,7 +105,9 @@ test('lists the eight sections, each with its lines', () => {
     'Traps: on',
     'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
-  expect(linesOf('Excluded devices')).toEqual(['286 devices excluded · 2 rules · 0 by you · 0 exceptions'])
+  expect(linesOf('Excluded devices')).toEqual([
+    "828 devices excluded · 542 answer ping only · 6 can't be identified · 2 rules · 0 by you · 0 exceptions",
+  ])
   expect(linesOf('Profiles and polling')).toEqual([
     'Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP every 1 min',
     '3 Local profiles',
@@ -360,12 +362,12 @@ test('the devices a scan finds are counted when it ends, and the scan says how m
   updateState(() => scanning(base, '10.64.0.0/16'))
   renderPage()
   const excluded = () => linesOf('Excluded devices')[0]
-  expect(excluded()).toMatch(/^46 devices excluded · /)
+  expect(excluded()).toMatch(/^338 devices excluded · /)
 
   tick(EXTRA_SCAN_TICKS)
 
   expect(notesOf('What to monitor')).toEqual(['Found 7,190 new devices in 10.64.0.0/16.'])
-  expect(excluded()).toMatch(/^286 devices excluded · /)
+  expect(excluded()).toMatch(/^828 devices excluded · /)
 })
 
 // The scan and the note about unsaved changes change under the open page, and a screen reader says what
