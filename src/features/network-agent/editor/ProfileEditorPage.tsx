@@ -5,6 +5,7 @@ import { buttonLinkStyle } from '../../../components/ui/Button'
 import { getState, updateState } from '../data/networkAgentStore'
 import { isRecord } from '../data/normalizeHelpers'
 import { normalizeSelection } from '../data/normalizeProfiles'
+import { shippedMetricsOf } from '../data/profiles'
 import {
   backLabelFor, backPathFrom, editorTargetFor, isOidData, loadingLine, saveCustomizedProfile,
   savedCounts,
@@ -17,9 +18,11 @@ import type { EditorTarget, OidData } from '../logic/profileEditor'
 // between this page and the frame it holds, at this origin, each message naming its sender in
 // `source`:
 //   editor -> app  { source: 'snmp-profile-editor', type: 'ready' }, once for each page it loads;
-//   app -> editor  { source: 'network-agent', type: 'open', device, oidData, selection };
+//   app -> editor  { source: 'network-agent', type: 'open', device, oidData, selection, shippedMetrics };
 //   editor -> app  { source: 'snmp-profile-editor', type: 'save', selection }, on "Save to your account".
 // `device` is { name, detail, sysObjectId }: the line the editor shows, and the sysObjectID it saves.
+// `shippedMetrics` is the metrics the profile ships with, the count of its row in the Profiles table, which the
+// editor's METRICS count starts from (every standard profile opens the same data, whose own start is not it).
 // The page fetches the profile's OID data, posts `open` to each editor page that says it can hear,
 // once it has the data, and on a save keeps the selection as a Customized profile and goes back with
 // a notice. If only the frame reloads, its new page says ready again and is opened again, as the first.
@@ -126,7 +129,10 @@ function EditorFrame({ target, back }: { target: EditorTarget; back: string }) {
   useEffect(() => {
     const win = frame.current?.contentWindow
     if (data === null || pagesReady === pagesOpened || !win) return
-    const open = { source: APP_NAME, type: 'open', device: target.device, oidData: data, selection: target.selection }
+    const open = {
+      source: APP_NAME, type: 'open', device: target.device, oidData: data, selection: target.selection,
+      shippedMetrics: shippedMetricsOf(target.profileId),
+    }
     win.postMessage(open, window.location.origin)
     setPagesOpened(pagesReady)
   }, [data, pagesReady, pagesOpened, target])

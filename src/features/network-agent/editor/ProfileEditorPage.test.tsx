@@ -291,7 +291,10 @@ test('opens the editor once it is ready', async () => {
 
   expect(post).toHaveBeenCalledTimes(1)
   expect(post).toHaveBeenCalledWith(
-    { source: 'network-agent', type: 'open', device: target?.device, oidData: DATA, selection: null },
+    {
+      source: 'network-agent', type: 'open', device: target?.device, oidData: DATA, selection: null,
+      shippedMetrics: shippedMetricsOf('ruckus-icx'),
+    },
     window.location.origin,
   )
   // A standard profile is drawn from a walk and not from a model, so it names no sysObjectID.
@@ -410,6 +413,7 @@ test('opens a draft with its data file and its sysObjectID', async () => {
       },
       oidData: DATA,
       selection: null,
+      shippedMetrics: shippedMetricsOf('northlink-lte-200'),
     },
     window.location.origin,
   )
