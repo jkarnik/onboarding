@@ -15,11 +15,14 @@ import type { Device, UnidentifiedAnswer } from './inventory'
 export const IDENTITY_NOT_RESOLVED = 'Identity not resolved'
 export const NO_PROFILE_CAN_BE_BUILT = 'No profile can be built'
 
-// The error, word for word. Step 3 says it under the devices of a kind and in the snmpwalk panel, and
-// step 4 gives it as the reason in the Status tooltip of each of them.
+// The error, word for word. Step 3 says it under the devices of a kind, and step 4 gives it as the reason
+// in the Status tooltip of each of them.
 export const CANT_IDENTIFY =
   "We couldn't identify these devices, so we can't build a profile for them. Send the snmpwalk output " +
   'to your Account Executive along with the device Vendor, Model, and MIBs for help creating a profile.'
+
+// The same words in the snmpwalk panel of one device, which is about "this device" and not "these devices".
+export const CANT_IDENTIFY_ONE = CANT_IDENTIFY.replace('these devices', 'this device')
 
 // The two answers the devices give: the generic Net-SNMP agent of a Linux appliance, and nothing at all.
 const NET_SNMP: UnidentifiedAnswer = {

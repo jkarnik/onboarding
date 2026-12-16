@@ -272,6 +272,8 @@ const ZERO_OID_ROW = 'Identity not resolved · sysObjectID 0.0'
 const CANT_IDENTIFY =
   "We couldn't identify these devices, so we can't build a profile for them. Send the snmpwalk output " +
   'to your Account Executive along with the device Vendor, Model, and MIBs for help creating a profile.'
+// The same words in the panel of one device, which is about "this device".
+const CANT_IDENTIFY_ONE = CANT_IDENTIFY.replace('these devices', 'this device')
 
 test('devices that cannot be identified are two rows that say no profile can be built, after the drafts', () => {
   renderList(finished())
@@ -320,7 +322,12 @@ test('the link opens a panel with the device\'s snmpwalk output and the error, a
   await user.click(screen.getByRole('button', { name: 'View snmpwalk output of NJ-SEC-DC02-ENV2' }))
 
   const panel = screen.getByRole('dialog', { name: 'snmpwalk output · NJ-SEC-DC02-ENV2 (10.10.19.201)' })
-  expect(within(panel).getByText(CANT_IDENTIFY)).toBeInTheDocument()
+  expect(within(panel).getByText(CANT_IDENTIFY_ONE)).toBeInTheDocument()
+  expect(within(panel).queryByText(CANT_IDENTIFY)).not.toBeInTheDocument()
+  expect(CANT_IDENTIFY_ONE).toBe(
+    "We couldn't identify this device, so we can't build a profile for them. Send the snmpwalk output " +
+      'to your Account Executive along with the device Vendor, Model, and MIBs for help creating a profile.',
+  )
   expect(panel.querySelector('pre')?.textContent).toBe([
     'SNMPv2-MIB::sysDescr.0 = STRING: ',
     'SNMPv2-MIB::sysObjectID.0 = OID: 0.0',
