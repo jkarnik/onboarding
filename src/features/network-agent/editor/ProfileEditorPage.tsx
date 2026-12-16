@@ -7,7 +7,7 @@ import { isRecord } from '../data/normalizeHelpers'
 import { normalizeSelection } from '../data/normalizeProfiles'
 import {
   backLabelFor, backPathFrom, editorTargetFor, isOidData, loadingLine, saveCustomizedProfile,
-  selectionCounts,
+  savedCounts,
 } from '../logic/profileEditor'
 import type { EditorTarget, OidData } from '../logic/profileEditor'
 
@@ -160,7 +160,7 @@ function EditorFrame({ target, back }: { target: EditorTarget; back: string }) {
       if (message.type !== 'save' || !opened || data === null) return
       const selection = normalizeSelection(message.selection)
       if (selection === null) return
-      const customized = { selection, ...selectionCounts(data, selection) }
+      const customized = { selection, ...savedCounts(data, selection, target.profileId) }
       updateState((s) => saveCustomizedProfile(s, target.profileId, customized))
       navigate(back, { state: { notice: SAVED_NOTICE } })
     }

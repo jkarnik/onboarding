@@ -1,5 +1,5 @@
 import { isRecord } from '../data/normalizeHelpers'
-import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
+import { DRAFT_MODELS, STANDARD_PROFILES, shippedMetricsOf } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, SavedSelection } from '../types'
 import { foundDevices, isMerged, standardNameOf } from './discovery'
@@ -85,6 +85,8 @@ function metricsCollected(oidData: OidData, selection: SavedSelection): Set<stri
 // (startSelectionOf), so these are a device OID the data does not pick, or picks as a tag, that the
 // customer made a metric, and the metrics of a base profile the data offers and does not apply.
 // Taking something out of the start takes it out of `metrics` and adds nothing to `customMetrics`.
+// These counts are of the data alone. A profile is saved with savedCounts, which measures them from
+// what the profile ships with.
 export function selectionCounts(
   oidData: OidData,
   selection: SavedSelection,
@@ -96,6 +98,25 @@ export function selectionCounts(
     if (!started.has(metric)) customMetrics++
   }
   return { metrics: collected.size, customMetrics }
+}
+
+// What a profile is saved with: the counts the Profiles table shows and the load of its devices
+// follows. Every standard profile opens on the same OID data, so the metrics that data selects are not
+// the profile's own, and its count is worked out from what it ships with (data/profiles.ts): the
+// metrics it ships with, plus the ones the selection collects beyond the data's start, less the ones
+// it no longer collects. A save that changes nothing is the data's start, so it keeps the count the
+// profile ships with, and adding or taking out n metrics moves the count by n. The count stops at 0
+// for a selection that takes out more than the profile has. `customMetrics` is as selectionCounts
+// gives it.
+export function savedCounts(
+  oidData: OidData,
+  selection: SavedSelection,
+  profileId: string,
+): { metrics: number; customMetrics: number } {
+  const { metrics, customMetrics } = selectionCounts(oidData, selection)
+  const started = metricsCollected(oidData, startSelectionOf(oidData)).size
+  const shipped = shippedMetricsOf(profileId) ?? started
+  return { metrics: Math.max(0, shipped + metrics - started), customMetrics }
 }
 
 // The selection the editor starts from when a profile has none saved, which is the data's own: the

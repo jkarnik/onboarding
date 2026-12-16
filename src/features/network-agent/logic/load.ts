@@ -1,4 +1,4 @@
-import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
+import { shippedMetricsOf } from '../data/profiles'
 import type { NetworkAgentState } from '../types'
 import { deviceCluster } from './clusters'
 import { effectiveMonitoring } from './deviceRows'
@@ -79,14 +79,6 @@ export interface LoadedDevice {
 // customer can change (the polling slice), though both are 60 to begin with.
 const BASE_POLLING_SECONDS = 60
 
-// The metrics every profile collects as it ships, by profile id: the standard profiles and the
-// draft models together, as the Profiles table lists them. A load counts a profile's metrics now
-// against these.
-const SHIPPED_METRICS: ReadonlyMap<string, number> = new Map<string, number>([
-  ...STANDARD_PROFILES.map(({ id, metrics }): [string, number] => [id, metrics]),
-  ...DRAFT_MODELS.map(({ id, metrics }): [string, number] => [id, metrics]),
-])
-
 // For each profile in use, by profile id, how the metrics it collects now compare with the metrics
 // it ships with: 1 for a profile as it ships, 2 for one saved with twice as many. What it collects
 // now is its row in the Profiles table, so a Customized profile counts what it was saved with. Each
@@ -95,7 +87,7 @@ const SHIPPED_METRICS: ReadonlyMap<string, number> = new Map<string, number>([
 function metricsFactors(s: NetworkAgentState): ReadonlyMap<string, number> {
   const factors = new Map<string, number>()
   for (const { id, metrics } of profileRows(s)) {
-    const shipped = SHIPPED_METRICS.get(id)
+    const shipped = shippedMetricsOf(id)
     factors.set(id, shipped === undefined ? 1 : metrics / shipped)
   }
   return factors
