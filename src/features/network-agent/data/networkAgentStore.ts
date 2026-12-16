@@ -7,10 +7,11 @@ import type { NetworkAgentAccount, NetworkAgentState } from '../types'
 import { initialAccount, initialState } from './initialState'
 import { normalizeAccount } from './normalizeAccount'
 
-// The key round 1 saved its one setup under. The account is saved under it too, and
-// normalizeAccount loads a save of the old shape as the account's first setup, so a customer who
-// comes back keeps the setup they had.
-export const NETWORK_AGENT_KEY = 'onboarding.networkAgent.v1'
+// The key the account is saved under. It is v2 since the build that took step 2's "Exclude IP ranges"
+// and each cluster's exclusion list out: a save from before (v1) loads with those exclusions dropped,
+// so devices the customer had excluded would be monitored and the numbers would drift. That save is
+// not read, and the app starts fresh. Nothing is migrated.
+export const NETWORK_AGENT_KEY = 'onboarding.networkAgent.v2'
 
 // initialState() is in initialState.ts. It is exported from here too, so the code and the tests that
 // take it from the store keep working.
