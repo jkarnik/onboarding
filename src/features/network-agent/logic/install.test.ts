@@ -365,7 +365,7 @@ test('lists the seven preflight checks in order, with the copy for each', () => 
     { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
     // Only with the company's registry (preflightChecks).
     {
-      id: 'registry', label: 'Images found in your registry',
+      id: 'registry', label: 'Image found in your registry',
       passDetail: 'Network Agent 2.4.0 found',
     },
   ])
@@ -448,7 +448,7 @@ test("the registry check runs only with the company's registry", () => {
   expect(preflightChecks(s).map((c) => c.id)).not.toContain('registry')
   const withRegistry = { ...s, install: { ...s.install, registry: { source: 'company' as const, address: 'r' } } }
   const list = preflightChecks(withRegistry)
-  expect(list[list.length - 1]).toMatchObject({ id: 'registry', label: 'Images found in your registry' })
+  expect(list[list.length - 1]).toMatchObject({ id: 'registry', label: 'Image found in your registry' })
 })
 
 test('the registry check is the last one: it runs after the clock and the list is not done before it', () => {

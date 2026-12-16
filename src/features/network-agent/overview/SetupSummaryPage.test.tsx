@@ -750,8 +750,8 @@ test('Switch to advanced sets the mode, adds one version and turns the button in
   expect(typeLine()).toHaveTextContent('Setup type: Advanced')
   expect(switchTo('simple')).toBeEnabled()
   expect(screen.queryByRole('button', { name: 'Switch to advanced' })).not.toBeInTheDocument()
-  // The advanced setup's Images line has joined the section, under the setup type.
-  expect(linesOf('Install')[3]).toMatch(/^Images: /)
+  // The advanced setup's Image line has joined the section, under the setup type.
+  expect(linesOf('Install')[3]).toMatch(/^Image: /)
   expect(switchTo('simple')).toHaveFocus()
 })
 

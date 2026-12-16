@@ -679,10 +679,10 @@ describe("step 1's notes for the additions", () => {
     expect(boxOf('Data region')).toContainElement(screen.getByLabelText('Data region'))
     expect(boxOf('Proxy')).toContainElement(screen.getByLabelText('Send data through a proxy (optional)'))
     expect(boxOf('Company image registry')).toContainElement(
-      screen.getByRole('heading', { name: "Where machines get the agent's images" }),
+      screen.getByRole('heading', { name: "Where machines get the agent's image" }),
     )
     expect(boxOf('The company registry')).toContainElement(
-      screen.getByRole('radiogroup', { name: "Where machines get the agent's images" }),
+      screen.getByRole('radiogroup', { name: "Where machines get the agent's image" }),
     )
   })
 })
@@ -1020,7 +1020,7 @@ test("a company registry picked after go live is checked, and Continue stays on"
   await user.click(screen.getByLabelText("Your company's registry"))
   await user.type(screen.getByLabelText('Registry address'), 'artifactory.acme.com/netops-mirror')
 
-  expect(screen.getByText('Images found in your registry')).toBeInTheDocument()
+  expect(screen.getByText('Image found in your registry')).toBeInTheDocument()
   expect(screen.getByText('Waiting')).toBeInTheDocument()
   expect(continueButton()).toBeDisabled()
 
@@ -1060,7 +1060,7 @@ describe("the company registry's address", () => {
     act(() => updateState(connectInRegion))
     tick(ALL_CHECKS_TICKS + 10)
 
-    expect(screen.getByText('Images found in your registry')).toBeInTheDocument()
+    expect(screen.getByText('Image found in your registry')).toBeInTheDocument()
     expect(screen.getByText('Waiting')).toBeInTheDocument()
     expect(screen.queryByText(/Network Agent 2\.4\.0 found/)).not.toBeInTheDocument()
     expect(screen.queryByText(ALL_PASSED)).not.toBeInTheDocument()

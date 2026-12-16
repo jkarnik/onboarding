@@ -28,7 +28,7 @@ import { RecoveryPanel } from './RecoveryPanel'
 // Deployment plan), each a list of its lines and the links to the page or step that changes it. The Name
 // section is a field, with Save beside it, in place of a list (NameField), and the page keeps only what is
 // typed in it. Install says step 1's settings: its Setup type line has Switch to advanced, or Switch to
-// simple, at its end (SetupTypeSwitch), and with the company's registry its Images line has Edit address
+// simple, at its end (SetupTypeSwitch), and with the company's registry its Image line has Edit address
 // at its end, which opens a field in the line (EditAddress). Under the machines, the command that
 // adds a machine is followed by one for each cluster in force, which carries the cluster's id. The
 // sections, their lines and their links come from the saved demo through the logic (setupSummary), so the
@@ -217,11 +217,11 @@ const ADDRESS_HINT = 'Machines use the saved address from their next image pull.
 const SWITCH: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' }
 const REASON: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
-// The field Edit address opens takes a row of its own under the Images line, with Save and Cancel under it.
+// The field Edit address opens takes a row of its own under the Image line, with Save and Cancel under it.
 const EDITOR: CSSProperties = { flexBasis: '100%' }
 const EDITOR_BUTTONS: CSSProperties = { display: 'flex', gap: 8 }
 
-// Edit address, at the end of the Images line of a company registry: it opens a field with the address
+// Edit address, at the end of the Image line of a company registry: it opens a field with the address
 // the setup has, and Save keeps the one typed (setRegistryAddress, which is as usable once the setup is
 // live as before), so the machines use it from their next image pull and every command after this one
 // names it. Nothing is saved until Save, Save is off while the address is as it was and while it is
@@ -347,12 +347,12 @@ export function SetupSummaryPage() {
   if (!state.golive.started) return <Navigate to={OVERVIEW_PATH} replace />
 
   // The control at the end of a line of Install: the switch by the setup type line, and Edit address by
-  // the Images line of a company registry (New Relic's has no address to edit, and a simple setup has no
-  // Images line).
+  // the Image line of a company registry (New Relic's has no address to edit, and a simple setup has no
+  // Image line).
   const installControl = (line: string): ReactNode =>
     line.startsWith('Setup type: ')
       ? <SetupTypeSwitch />
-      : line.startsWith('Images: ') && state.install.registry.source === 'company' ? <EditAddress /> : null
+      : line.startsWith('Image: ') && state.install.registry.source === 'company' ? <EditAddress /> : null
 
   return (
     <NotesLayout>

@@ -11,7 +11,7 @@ import { SETUP_NOTES } from '../notes/setupNotes'
 import type { ImageRegistry } from '../types'
 import { InstallField } from './InstallField'
 
-const HEADING = "Where machines get the agent's images"
+const HEADING = "Where machines get the agent's image"
 
 // The two places, in the order they are shown. New Relic's is checked for a new setup.
 const SOURCES: Array<{ source: ImageRegistry['source']; label: string }> = [

@@ -65,7 +65,7 @@ const editAddress = () => within(sectionOf('Install')).getByRole('button', { nam
 const addressField = () => within(sectionOf('Install')).getByRole('textbox', { name: /^Registry address/ })
 const save = () => within(sectionOf('Install')).getByRole('button', { name: 'Save' })
 
-test('the Install section lists the settings of step 1, and Edit address sits by the Images line', () => {
+test('the Install section lists the settings of step 1, and Edit address sits by the Image line', () => {
   updateState(() => advancedLive())
   renderPage()
 
@@ -73,14 +73,14 @@ test('the Install section lists the settings of step 1, and Edit address sits by
     'Setup type: AdvancedSwitch to simpleRemove the company registry first.',
     'Data region: EU · Locked: machines send their data there',
     'Proxy: http://proxy.acme.com:3128',
-    `Images: ${REGISTRY} (version 2.4.0)Edit address`,
+    `Image: ${REGISTRY} (version 2.4.0)Edit address`,
   ])
   const images = within(sectionOf('Install')).getAllByRole('listitem')[3]
   expect(within(images).getByRole('button', { name: 'Edit address' })).toBeInTheDocument()
   expect(screen.getAllByRole('heading', { level: 2 })[1]).toHaveTextContent('Install')
 })
 
-test('a simple setup has no Images line and no Edit address', () => {
+test('a simple setup has no Image line and no Edit address', () => {
   updateState(() => running())
   renderPage()
 
@@ -95,7 +95,7 @@ test('New Relic\'s registry has no address to edit', () => {
   updateState(() => advancedLive({ registry: { source: 'new-relic', address: '' } }))
   renderPage()
 
-  expect(linesOf('Install')[3]).toBe("Images: New Relic's registry")
+  expect(linesOf('Install')[3]).toBe("Image: New Relic's registry")
   expect(screen.queryByRole('button', { name: 'Edit address' })).not.toBeInTheDocument()
 })
 
@@ -121,7 +121,7 @@ test('Edit address opens a field with the address, and Save keeps the new one', 
   await user.click(save())
 
   expect(getState().install.registry.address).toBe(NEW_ADDRESS)
-  expect(linesOf('Install')[3]).toBe(`Images: ${NEW_ADDRESS} (version 2.4.0)Edit address`)
+  expect(linesOf('Install')[3]).toBe(`Image: ${NEW_ADDRESS} (version 2.4.0)Edit address`)
   expect(screen.queryByRole('textbox', { name: /^Registry address/ })).not.toBeInTheDocument()
   expect(editAddress()).toHaveFocus()
 })
@@ -237,7 +237,7 @@ test('an address that is blank can not be saved, and the field says why', async 
   expect(save()).toBeDisabled()
 })
 
-test('a change of the address elsewhere shows in the Images line', () => {
+test('a change of the address elsewhere shows in the Image line', () => {
   updateState(() => advancedLive())
   renderPage()
   act(() => updateState((s) => ({ ...s, install: { ...s.install, registry: { ...s.install.registry, address: NEW_ADDRESS } } })))

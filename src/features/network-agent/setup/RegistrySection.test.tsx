@@ -35,12 +35,12 @@ test('the company registry lists the images to copy first, and the command uses 
 test('a simple setup has no registry choice', () => {
   updateState((s) => setInstallRegion(s, 'US'))
   render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
-  expect(screen.queryByText("Where machines get the agent's images")).not.toBeInTheDocument()
+  expect(screen.queryByText("Where machines get the agent's image")).not.toBeInTheDocument()
 })
 
 test("New Relic's registry is checked by default, and has no address to type or images to copy", () => {
   renderAdvanced()
-  expect(screen.getByText("Where machines get the agent's images")).toBeInTheDocument()
+  expect(screen.getByText("Where machines get the agent's image")).toBeInTheDocument()
   expect(screen.getByLabelText("New Relic's registry")).toBeChecked()
   expect(screen.getByLabelText("Your company's registry")).not.toBeChecked()
   expect(screen.queryByLabelText('Registry address')).not.toBeInTheDocument()

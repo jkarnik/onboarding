@@ -32,7 +32,7 @@ import { trapsInForce } from './traps'
 // One section of the page. `links` are the ways to the steps and pages that change it, each with the
 // words it is shown with and the address it opens. `name` is what a screen reader calls the link when
 // its words alone would not say what it edits ("Edit"). Name, Install and Machines have no links: the
-// page edits the name in a field of its own, Edit address on the Images line of Install is the page's
+// page edits the name in a field of its own, Edit address on the Image line of Install is the page's
 // own, and so are the commands that add a machine (one for each cluster in force too) and the banner of
 // a machine that stopped responding, with its Replace machine.
 // `notes` are the lines that change while the page is open, or tell of something not saved yet, which
@@ -56,7 +56,7 @@ const textsOf = (entries: readonly TargetEntry[]): string => entries.map(({ text
 // advanced setup only, where the machines get the images. A simple setup shows no registry at all, as
 // step 1 doesn't. The company's registry is its address, as the command names it (trimmed, no closing
 // slash), with the version the machines run now (installVersion); a company registry with no address
-// yet says so. The page puts Edit address at the end of the Images line, for the company's registry.
+// yet says so. The page puts Edit address at the end of the Image line, for the company's registry.
 const REGION_LOCK = 'Locked: machines send their data there'
 
 function installLines(s: NetworkAgentState): string[] {
@@ -71,7 +71,7 @@ function installLines(s: NetworkAgentState): string[] {
     `Setup type: ${s.mode === 'advanced' ? 'Advanced' : 'Simple'}`,
     regionLocked(s) ? `Data region: ${where} · ${REGION_LOCK}` : `Data region: ${where}`,
     `Proxy: ${proxy.trim() === '' ? 'none' : proxy.trim()}`,
-    ...(s.mode === 'advanced' ? [`Images: ${images}`] : []),
+    ...(s.mode === 'advanced' ? [`Image: ${images}`] : []),
   ]
 }
 
