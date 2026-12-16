@@ -352,7 +352,7 @@ describe('Change a credential on the devices', () => {
     expect(screen.getAllByText(SWITCHED)).toHaveLength(1)
   })
 
-  test('another answers to none: its alert says it is no longer polled, once, with the link to the credentials', async () => {
+  test('another answers to none: its alert says it is no longer polled and Problems list it', async () => {
     const user = userEvent.setup()
     updateState(() => liveOver())
     renderOverview()
@@ -360,12 +360,16 @@ describe('Change a credential on the devices', () => {
 
     await user.click(button(CHANGE))
 
-    // Once: the alert, with a link to step 2's credentials that the sentence describes. Spec §5 had it also
-    // listed under Problems as a device issue, which showed the same sentence twice, so it is the alert alone.
-    const alert = screen.getByText(NONE)
-    expect(screen.getAllByText(NONE)).toHaveLength(1)
+    // Twice: the alert, with a link to step 2's credentials that the sentence describes, and, as §5 says,
+    // "also listed under Problems as a device issue", with that label.
+    const [first, second] = screen.getAllByText(NONE)
+    expect(screen.getAllByText(NONE)).toHaveLength(2)
     expect(screen.getByRole('link', { name: 'Edit credentials' })).toHaveAccessibleDescription(NONE)
-    expect(within(alert.parentElement as HTMLElement).queryByText('Device or network issue')).toBeNull()
+    const rowOf = (el: HTMLElement) => within(el.parentElement as HTMLElement)
+    const firstIsAlert = rowOf(first).queryByText('Device or network issue') === null
+    const [alert, problem] = firstIsAlert ? [first, second] : [second, first]
+    expect(rowOf(alert).queryByText('Device or network issue')).toBeNull()
+    expect(rowOf(problem).getByText('Device or network issue')).toBeInTheDocument()
   })
 
   // §5: "One works: polling carries on with it, step 4 shows the new one". Step 4's table has the credential

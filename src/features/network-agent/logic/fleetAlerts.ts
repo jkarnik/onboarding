@@ -2,6 +2,7 @@ import type { Cluster, NetworkAgentState } from '../types'
 import { failoverNames, machineAddress } from './allowList'
 import { carriedClusters, clusterPlans, clusterWaiting, keepsKind } from './clusterPlan'
 import { clustersInForce, heldKindsOf, possessive } from './clusters'
+import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
 import { listenersInForce } from './discovery'
 import { loadsInCluster, loadsOutsideClusters } from './load'
@@ -97,18 +98,25 @@ function noPingProblem(hostnames: readonly string[]): Problem[] {
   return [deviceProblem(text, hostnames)]
 }
 
+// The devices that no longer answer to any of their credentials, one problem for each alert, with the
+// words of the alert: SNMP polling of the device has stopped, though ping still says whether it is online.
+// An alert for several devices, with their count, lists them. A device that switched to another credential
+// is polled all the same, and has its alert alone.
+function credentialProblems(s: NetworkAgentState): Problem[] {
+  return credentialAlerts(s).filter(({ switched }) => !switched)
+    .map(({ text, devices }) => deviceProblem(text, devices))
+}
+
 // The device problems, once monitoring has started: the devices that went offline, those that stopped
-// answering SNMP, the store that doesn't answer its polls, the devices that don't answer ping and those that
-// refuse the failover machine. The devices that answer to none of their credentials are no problem here: their
-// alert (credentialAlerts.ts) is the Overview's one line about them, with its link to the credentials, and a
-// problem with the same words would show them twice.
+// answering SNMP, the store that doesn't answer its polls, the devices that don't answer ping, those
+// that answer to none of their credentials and those that refuse the failover machine.
 // Nothing is said of a device whose status is unknown, which the failure banner tells of.
 function deviceProblems(s: NetworkAgentState): Problem[] {
   if (!s.golive.started) return []
   const { offline, snmpStopped, noPing } = deviceProblemLists(s)
   return [
     ...offlineProblem(s, offline), ...snmpStoppedProblem(snmpStopped), ...storeProblems(s),
-    ...noPingProblem(noPing), ...refuseFailoverProblems(s),
+    ...noPingProblem(noPing), ...credentialProblems(s), ...refuseFailoverProblems(s),
   ]
 }
 
@@ -387,7 +395,7 @@ export function refuseFailoverSample(s: NetworkAgentState): NetworkAgentState {
 // The machines that can't read a secret, once monitoring has started: one problem for each secret, its
 // alert's headline ("nyc-netagent-01 can't read snmp/acme-retail-v3 from AWS Secrets Manager."), and the
 // alert's other lines are for the Overview's alert to say (secretAlerts, secretAccess.ts). The devices
-// the cut moved raise no alert of their own either (credentialAlerts read answeredTo), so one cause is
+// the cut moved raise no problem of their own (credentialProblems read answeredTo), so one cause is
 // one problem.
 function secretProblems(s: NetworkAgentState): Problem[] {
   return secretAlerts(s).map(({ lines }) => agentProblem(lines[0]))

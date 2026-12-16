@@ -43,8 +43,7 @@ const withChanges = (
 test('one device switches credential and one answers none, each with its alert', () => {
   const s = changeDeviceCredentials(lived())
   expect(credentialAlerts(s).map((a) => a.text)).toEqual([SWITCHED, NONE])
-  // The alert is the one place that says it, with its link to the credentials: it is no device problem.
-  expect(problems(s).some((p) => p.text === NONE)).toBe(false)
+  expect(problems(s).some((p) => p.text === NONE)).toBe(true)
 })
 
 test('the device that answers none stays online from ping', () => {
@@ -170,14 +169,14 @@ test("a setup's list names the second user, and a cluster not ending in s takes 
 })
 
 // With one credential in the list there is none to switch to: polling stops, as when none works, so
-// the alert says that, and it is the one line about the device (no device problem repeats it).
+// the alert says that, and the device is a problem.
 test('a device with no other credential to switch to is told as one that answers none', () => {
   const s = clustered()
   const north = firstIn(s, 'north')!
   const changed = withChanges(s, { [north.id]: 'switched' })
   const text = `${north.hostname} no longer answers to any of North's credentials.`
   expect(credentialAlerts(changed)).toEqual([{ deviceId: north.id, text, switched: false }])
-  expect(problems(changed).some((p) => p.text === text)).toBe(false)
+  expect(problems(changed).some((p) => p.text === text)).toBe(true)
 })
 
 // Credentials edited after discovery (09 Task 3). A device found stays found whatever the credentials
@@ -208,8 +207,9 @@ test('removing cred-1 leaves the devices that only it answered with no answer, i
   expect(alerts).toEqual([
     { deviceId: none[0].id, text: NO_ANSWER(none.length), switched: false, devices: hostnamesOf(none) },
   ])
-  // The alert is the only line that says it, so it is no device problem as well, and every device is still found.
-  expect(problems(removed).some(({ text }) => text === NO_ANSWER(none.length))).toBe(false)
+  // The problem is the alert's words with the devices, and every device is still found.
+  expect(problems(removed)).toContainEqual(
+    expect.objectContaining({ text: NO_ANSWER(none.length), devices: hostnamesOf(none) }))
   expect(foundDevices(removed)).toHaveLength(foundDevices(lived()).length)
   // Saving the removal changes nothing more.
   expect(credentialAlerts(saved(removed))).toEqual(alerts)
@@ -360,7 +360,7 @@ test('removing both credentials raises one alert with the count of every device'
   expect(credentialAlerts(both)).toEqual([
     { deviceId: none[0].id, text: NO_ANSWER(none.length), switched: false, devices: hostnamesOf(none) },
   ])
-  expect(problems(both).filter((p) => p.text.includes('answer to any of'))).toEqual([])
+  expect(problems(both).filter((p) => p.text.includes('answer to any of'))).toHaveLength(1)
 })
 
 // A setup that went live polling with the community alone, so the data centers and the head office's gear

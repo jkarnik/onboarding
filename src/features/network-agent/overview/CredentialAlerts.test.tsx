@@ -81,7 +81,7 @@ test('with no credential changed there is no row, and the rows come when the Dem
 // On the Overview the alerts stand after the banner of a machine that stopped responding and before the
 // problems, so the device that answers none is told of twice: by its alert, and by the problem that
 // follows. nyc-netagent-02 fails and the failover machine takes its work.
-test('on the Overview the alerts follow the recovery panel, and a device that answers none is told once', () => {
+test('on the Overview the alerts follow the recovery panel and come before the problems', () => {
   updateState(() => advance(failMachine(changeDeviceCredentials(lived()), 'nyc-netagent-02')))
   render(
     <TestRouter initialEntries={['/network-agent']}>
@@ -93,14 +93,12 @@ test('on the Overview the alerts follow the recovery panel, and a device that an
 
   const banner = screen.getByText((_, element) =>
     element?.getAttribute('role') === 'status' && /nyc-netagent-02 stopped responding/.test(element.textContent ?? ''))
-  // Once: the alert, with its link to the credentials, and no problem that repeats it.
-  const alert = screen.getByText(NONE)
-  expect(screen.getAllByText(NONE)).toHaveLength(1)
-  expect(screen.getByRole('link', { name: 'Edit credentials' })).toHaveAccessibleDescription(NONE)
+  const [alert, problem] = screen.getAllByText(NONE)
   const follows = (earlier: HTMLElement, later: HTMLElement) =>
     Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
   expect(follows(banner, screen.getByText(SWITCHED))).toBe(true)
   expect(follows(screen.getByText(SWITCHED), alert)).toBe(true)
+  expect(follows(alert, problem)).toBe(true)
 })
 
 // Removing cred-1 leaves thousands of devices with no answer: one row for them with their count, "See them"
