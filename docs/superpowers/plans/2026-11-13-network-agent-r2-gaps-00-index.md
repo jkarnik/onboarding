@@ -577,7 +577,7 @@ a simple setup gives none of the four clusters.
 
 #### Step 1, Install
 
-1. Click "Start setup", then pick "Advanced". Step 1 gains "Where machines get the agent's images".
+1. Click "Start setup", then pick "Advanced". Step 1 gains "Where machines get the agent's image".
    Pick "Simple (recommended)": it is allowed, since nothing advanced is in use yet. Pick "Advanced"
    again.
 2. Pick "US". Pick "Your company's registry" and type `artifactory.acme.com/netops-mirror` in Registry
