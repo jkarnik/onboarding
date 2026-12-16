@@ -659,8 +659,8 @@ a simple setup gives none of the four clusters.
 4. Demo: "Connect a cluster's machine", with Data center picked in Cluster, seven times. The first
    three join as its SNMP polling machines (`-02` to `-04`, "For Data center"); `-02` holds Data
    center's trap address ("Also holds Data center's trap address" on its card), "Point Data center's
-   SNMP traps here (UDP 162)": "10.30.1.23 UDP 162 on nyc-netagent-02". The next three are its flow machines (`-05` to `-07`, 1,333 records a second,
-   10.30.1.31 to 10.30.1.33 UDP 9995) and the seventh its syslog machine (`-08`, 800 messages a second,
+   SNMP traps here (UDP 162)": "10.30.1.23 UDP 162 on nyc-netagent-02". The next three are its flow
+   machines (`-05` to `-07`, 1,333 records a second, 10.30.1.31 to 10.30.1.33 UDP 9995) and the seventh its syslog machine (`-08`, 800 messages a second,
    10.30.1.41 UDP 514).
 5. Pick Stores, press the button once (`-09`), then pick "Stores north + Stores south" and press it once
    (`-10`, "For Stores north and Stores south"). The list header reads "… connected · Stores north and
